@@ -7890,6 +7890,52 @@ async def api_judge_config_get(request: Request):
         return JSONResponse({"ok": False, "message": f"判型配置读取失败：{e}"}, status_code=502)
 
 
+class JudgeConfigWriteRequest(BaseModel):
+    fields: Dict[str, Any] = {}
+
+
+def _judge_write_error(exc: ValueError):
+    """记录不存在是 404，其余 ValueError（重复、表不存在、字段不合法）是 400。"""
+    msg = str(exc)
+    status = 404 if msg == "记录不存在" else 400
+    return JSONResponse({"ok": False, "detail": msg}, status_code=status)
+
+
+@app.post("/api/judge/config/{table_key}")
+async def api_judge_config_create(table_key: str, req: JudgeConfigWriteRequest, request: Request):
+    """新增一条判型配置。需登录。主键重复 400。"""
+    user_info, err = _business_auth(request)
+    if err:
+        return err
+    try:
+        from app import business
+        record_id = business.create_judge_record(table_key, req.fields or {})
+        return {"ok": True, "record_id": record_id}
+    except ValueError as e:
+        return _judge_write_error(e)
+    except Exception as e:
+        print(f"[judge-config] 新增失败: {e}")
+        return JSONResponse({"ok": False, "detail": f"新增失败：{e}"}, status_code=502)
+
+
+@app.put("/api/judge/config/{table_key}/{record_id}")
+async def api_judge_config_update(table_key: str, record_id: str,
+                                  req: JudgeConfigWriteRequest, request: Request):
+    """修改一条判型配置。需登录。记录不存在 404。"""
+    user_info, err = _business_auth(request)
+    if err:
+        return err
+    try:
+        from app import business
+        business.update_judge_record(table_key, record_id, req.fields or {})
+        return {"ok": True}
+    except ValueError as e:
+        return _judge_write_error(e)
+    except Exception as e:
+        print(f"[judge-config] 修改失败: {e}")
+        return JSONResponse({"ok": False, "detail": f"修改失败：{e}"}, status_code=502)
+
+
 # Serve frontend - 按确定性优先级选择第一个存在的目录（仓库根 frontend 为权威版本）
 _candidate_dirs = [
     os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "frontend"),  # <repo>/frontend（权威，优先）

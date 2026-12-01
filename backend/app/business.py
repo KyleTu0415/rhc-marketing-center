@@ -984,3 +984,154 @@ def fetch_judge_config(force_refresh=False):
     _judge_cfg_cache["data"] = data
     _judge_cfg_cache["ts"] = now
     return dict(data)
+
+
+_JUDGE_WRITE_TABLES = {
+    "keywords": {
+        "config_key": "判型词表",
+        "id_fn": judge_keywords_table_id,
+        "schema": JUDGE_KEYWORDS_FIELDS,
+        "primary": ("词条", "词类"),
+    },
+    "search_terms": {
+        "config_key": "搜索词表",
+        "id_fn": judge_terms_table_id,
+        "schema": JUDGE_TERMS_FIELDS,
+        "primary": ("词条", "词类"),
+    },
+    "domains": {
+        "config_key": "域名名单",
+        "id_fn": judge_domains_table_id,
+        "schema": JUDGE_DOMAINS_FIELDS,
+        "primary": ("域名", "名单类型"),
+    },
+    "roles": {
+        "config_key": "判型角色",
+        "id_fn": judge_roles_table_id,
+        "schema": JUDGE_ROLES_FIELDS,
+        "primary": ("角色编号",),
+    },
+    "rules": {
+        "config_key": "判型规则",
+        "id_fn": judge_rules_table_id,
+        "schema": JUDGE_RULES_FIELDS,
+        "primary": ("规则编号",),
+    },
+}
+
+
+def _judge_spec(table_key):
+    spec = _JUDGE_WRITE_TABLES.get(table_key)
+    if not spec:
+        raise ValueError("未知的配置表")
+    return spec
+
+
+def _clear_judge_cache():
+    _judge_cfg_cache["data"] = None
+    _judge_cfg_cache["ts"] = 0.0
+
+
+def _judge_key_part(value):
+    return _tv(value).strip()
+
+
+def _judge_primary_tuple(row, primary):
+    return tuple(_judge_key_part(row.get(name)) for name in primary)
+
+
+def _judge_write_fields(schema, fields, keep_empty_text=False):
+    """把前端字段收成飞书字段。未知字段丢掉。单选不在选项里抛 ValueError。"""
+    if not isinstance(fields, dict):
+        raise ValueError("字段格式不正确")
+    allowed = {f["field_name"]: f for f in schema}
+    out = {}
+    for name, value in fields.items():
+        fdef = allowed.get(name)
+        if not fdef:
+            continue
+        typ = fdef["type"]
+        if typ == 7:
+            out[name] = bool(value)
+        elif typ == 2:
+            if value is None or value == "":
+                continue
+            num = _judge_number(value)
+            if num is None:
+                raise ValueError(f"{name}必须是数字")
+            out[name] = num
+        elif typ == 3:
+            text = _judge_key_part(value)
+            options = {o["name"] for o in (fdef.get("property") or {}).get("options") or []}
+            if text not in options:
+                raise ValueError(f"{name}不在可选范围内")
+            out[name] = text
+        else:
+            if value is None:
+                continue
+            text = _judge_key_part(value)
+            if text == "" and not keep_empty_text:
+                continue
+            out[name] = text
+    return out
+
+
+def _judge_require_primary(fields, primary):
+    missing = [name for name in primary if not _judge_key_part(fields.get(name))]
+    if missing:
+        raise ValueError("请填写" + "、".join(missing))
+
+
+def _judge_rows(table_key):
+    spec = _judge_spec(table_key)
+    tid = spec["id_fn"](create_if_missing=False)
+    if not tid:
+        raise ValueError("表不存在")
+    rows = fetch_judge_config().get(spec["config_key"]) or []
+    return spec, tid, rows
+
+
+def _feishu_write_ok(resp, action):
+    if resp.get("code") in (0, None):
+        return
+    raise RuntimeError(f"{action}失败: {resp.get('code')} {resp.get('msg')}")
+
+
+def create_judge_record(table_key: str, fields: dict) -> str:
+    """新增一条判型配置。返回 record_id。主键重复抛 ValueError。"""
+    spec, tid, rows = _judge_rows(table_key)
+    payload = _judge_write_fields(spec["schema"], fields, keep_empty_text=False)
+    _judge_require_primary(payload, spec["primary"])
+    if "启用" not in payload:
+        payload["启用"] = True
+    key = _judge_primary_tuple(payload, spec["primary"])
+    for row in rows:
+        if _judge_primary_tuple(row, spec["primary"]) == key:
+            raise ValueError("该条已存在")
+    from app.main import FEISHU_ATK
+    resp = _feishu_api(
+        "POST", f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records",
+        {"fields": payload})
+    _feishu_write_ok(resp, "新增判型配置")
+    record_id = ((resp.get("data") or {}).get("record") or {}).get("record_id") or ""
+    if not record_id:
+        raise RuntimeError(f"新增判型配置失败: {resp}")
+    _clear_judge_cache()
+    return record_id
+
+
+def update_judge_record(table_key: str, record_id: str, fields: dict) -> None:
+    """修改一条判型配置。记录不存在抛 ValueError。"""
+    spec, tid, rows = _judge_rows(table_key)
+    record_id = (record_id or "").strip()
+    if not record_id or not any(row.get("record_id") == record_id for row in rows):
+        raise ValueError("记录不存在")
+    payload = _judge_write_fields(spec["schema"], fields, keep_empty_text=True)
+    if not payload:
+        raise ValueError("没有要修改的内容")
+    from app.main import FEISHU_ATK
+    resp = _feishu_api(
+        "PUT", f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records/{record_id}",
+        {"fields": payload})
+    _feishu_write_ok(resp, "修改判型配置")
+    _clear_judge_cache()
