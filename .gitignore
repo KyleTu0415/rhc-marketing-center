@@ -7,3 +7,7 @@ backend/app/judge/last_run.json
 .venv/
 __pycache__/
 *.pyc
+
+# 本地线索备份和判型试跑输出
+backup/
+judge_v30_result.json
