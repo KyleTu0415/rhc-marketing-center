@@ -7936,6 +7936,23 @@ async def api_judge_config_update(table_key: str, record_id: str,
         return JSONResponse({"ok": False, "detail": f"修改失败：{e}"}, status_code=502)
 
 
+@app.delete("/api/judge/config/{table_key}/{record_id}")
+async def api_judge_config_delete(table_key: str, record_id: str, request: Request):
+    """删除一条判型配置。需登录。记录不存在 404。"""
+    user_info, err = _business_auth(request)
+    if err:
+        return err
+    try:
+        from app import business
+        business.delete_judge_record(table_key, record_id)
+        return {"ok": True}
+    except ValueError as e:
+        return _judge_write_error(e)
+    except Exception as e:
+        print(f"[judge-config] 删除失败: {e}")
+        return JSONResponse({"ok": False, "detail": f"删除失败：{e}"}, status_code=502)
+
+
 # Serve frontend - 按确定性优先级选择第一个存在的目录（仓库根 frontend 为权威版本）
 _candidate_dirs = [
     os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "frontend"),  # <repo>/frontend（权威，优先）

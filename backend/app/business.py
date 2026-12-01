@@ -1083,11 +1083,19 @@ def _judge_require_primary(fields, primary):
 
 
 def _judge_rows(table_key):
+    """只读当前这张表。page_size=500 一次拿完，不走五张表缓存。"""
     spec = _judge_spec(table_key)
     tid = spec["id_fn"](create_if_missing=False)
     if not tid:
         raise ValueError("表不存在")
-    rows = fetch_judge_config().get(spec["config_key"]) or []
+    from app.main import FEISHU_ATK
+    resp = _feishu_api(
+        "GET", f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records?page_size=500")
+    rows = []
+    for it in (resp.get("data") or {}).get("items") or []:
+        row = {"record_id": it.get("record_id") or ""}
+        row.update(_judge_record(it.get("fields") or {}, spec["schema"]))
+        rows.append(row)
     return spec, tid, rows
 
 
@@ -1134,4 +1142,31 @@ def update_judge_record(table_key: str, record_id: str, fields: dict) -> None:
         "PUT", f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records/{record_id}",
         {"fields": payload})
     _feishu_write_ok(resp, "修改判型配置")
+    _clear_judge_cache()
+
+
+def delete_judge_record(table_key: str, record_id: str) -> None:
+    """删除一条判型配置。记录不存在抛 ValueError。不重拉五张表。"""
+    spec = _judge_spec(table_key)
+    tid = spec["id_fn"](create_if_missing=False)
+    if not tid:
+        raise ValueError("表不存在")
+    record_id = (record_id or "").strip()
+    if not record_id:
+        raise ValueError("记录不存在")
+    from app.main import FEISHU_ATK
+    path = f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records/{record_id}"
+    try:
+        resp = _feishu_api("DELETE", path)
+    except RuntimeError as e:
+        text = str(e)
+        if "HTTP 404" in text or "1254043" in text:
+            raise ValueError("记录不存在")
+        raise
+    code = resp.get("code")
+    if code not in (0, None):
+        msg = str(resp.get("msg") or "")
+        if code == 1254043 or "not found" in msg.lower() or "不存在" in msg:
+            raise ValueError("记录不存在")
+        raise RuntimeError(f"删除判型配置失败: {code} {msg}")
     _clear_judge_cache()
