@@ -33,6 +33,11 @@ CUSTOMERS_TABLE_NAME = "客户表"
 ORDERS_TABLE_NAME = "订单表"
 MAILS_TABLE_NAME = "邮件记录"
 CONFIG_TABLE_NAME = "系统配置"
+JUDGE_KEYWORDS_TABLE_NAME = "判型词表"
+JUDGE_TERMS_TABLE_NAME = "搜索词表"
+JUDGE_DOMAINS_TABLE_NAME = "域名名单"
+JUDGE_ROLES_TABLE_NAME = "判型角色"
+JUDGE_RULES_TABLE_NAME = "判型规则"
 
 _tid_cache = {}
 
@@ -787,3 +792,195 @@ def funnel_pi_stats():
                 if (p.get("status") or "").strip() == "已成交"
                 or (p.get("fulfill_status") or "").strip() == "已成交")
     return {"pi": pi_n, "won": won_n}
+
+
+# ============================================================
+# 商机判型配置
+# ============================================================
+
+JUDGE_KEYWORDS_FIELDS = [
+    {"field_name": "词条", "type": 1},
+    {"field_name": "词类", "type": 3,
+     "property": {"options": [
+         {"name": "兽医标记"}, {"name": "设备"}, {"name": "配件"}, {"name": "耗材"},
+         {"name": "药品"}, {"name": "畜牧"}, {"name": "诊所"}, {"name": "平台"},
+         {"name": "中国海外"}, {"name": "制造商"},
+     ]}},
+    {"field_name": "启用", "type": 7},
+    {"field_name": "备注", "type": 1},
+]
+
+JUDGE_TERMS_FIELDS = [
+    {"field_name": "词条", "type": 1},
+    {"field_name": "词类", "type": 3,
+     "property": {"options": [
+         {"name": "角色组合"}, {"name": "英文词"}, {"name": "竞品型号"}, {"name": "动物"},
+     ]}},
+    {"field_name": "启用", "type": 7},
+    {"field_name": "备注", "type": 1},
+]
+
+JUDGE_DOMAINS_FIELDS = [
+    {"field_name": "域名", "type": 1},
+    {"field_name": "名单类型", "type": 3,
+     "property": {"options": [
+         {"name": "本地域名"}, {"name": "品牌域名"}, {"name": "内容黑名单"}, {"name": "目录站"},
+     ]}},
+    {"field_name": "启用", "type": 7},
+    {"field_name": "备注", "type": 1},
+]
+
+JUDGE_ROLES_FIELDS = [
+    {"field_name": "角色编号", "type": 1},
+    {"field_name": "角色标识", "type": 1},
+    {"field_name": "角色名", "type": 1},
+    {"field_name": "判定", "type": 3,
+     "property": {"options": [
+         {"name": "直接相关"}, {"name": "待确认"}, {"name": "不相关"},
+     ]}},
+    {"field_name": "定义", "type": 1},
+    {"field_name": "判据", "type": 1},
+    {"field_name": "排序", "type": 2},
+    {"field_name": "启用", "type": 7},
+]
+
+JUDGE_RULES_FIELDS = [
+    {"field_name": "规则编号", "type": 1},
+    {"field_name": "规则名", "type": 1},
+    {"field_name": "判定", "type": 3,
+     "property": {"options": [
+         {"name": "直接相关"}, {"name": "待确认"}, {"name": "不相关"},
+     ]}},
+    {"field_name": "判据", "type": 1},
+    {"field_name": "典型案例", "type": 1},
+    {"field_name": "排序", "type": 2},
+    {"field_name": "启用", "type": 7},
+]
+
+
+def judge_keywords_table_id(create_if_missing=True):
+    tid = _find_table_id(JUDGE_KEYWORDS_TABLE_NAME)
+    if not tid and create_if_missing:
+        tid = _create_table(JUDGE_KEYWORDS_TABLE_NAME, JUDGE_KEYWORDS_FIELDS)
+    return tid
+
+
+def judge_terms_table_id(create_if_missing=True):
+    tid = _find_table_id(JUDGE_TERMS_TABLE_NAME)
+    if not tid and create_if_missing:
+        tid = _create_table(JUDGE_TERMS_TABLE_NAME, JUDGE_TERMS_FIELDS)
+    return tid
+
+
+def judge_domains_table_id(create_if_missing=True):
+    tid = _find_table_id(JUDGE_DOMAINS_TABLE_NAME)
+    if not tid and create_if_missing:
+        tid = _create_table(JUDGE_DOMAINS_TABLE_NAME, JUDGE_DOMAINS_FIELDS)
+    return tid
+
+
+def judge_roles_table_id(create_if_missing=True):
+    tid = _find_table_id(JUDGE_ROLES_TABLE_NAME)
+    if not tid and create_if_missing:
+        tid = _create_table(JUDGE_ROLES_TABLE_NAME, JUDGE_ROLES_FIELDS)
+    return tid
+
+
+def judge_rules_table_id(create_if_missing=True):
+    tid = _find_table_id(JUDGE_RULES_TABLE_NAME)
+    if not tid and create_if_missing:
+        tid = _create_table(JUDGE_RULES_TABLE_NAME, JUDGE_RULES_FIELDS)
+    return tid
+
+
+def _judge_enabled(value):
+    """复选框读回来可能是 True、False 或 None。None 当启用。
+    不用 _tv：它会把 True 收成字符串 "True"。"""
+    if value is None:
+        return True
+    if isinstance(value, bool):
+        return value
+    return bool(value)
+
+
+def _judge_number(value):
+    """数字字段。飞书有时把 type=2 读成字符串，这里收成 int。"""
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            value = float(text) if "." in text else int(text)
+        except ValueError:
+            return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(value) if value.is_integer() else value
+    return None
+
+
+def _judge_record(fields, schema):
+    row = {}
+    for fdef in schema:
+        name = fdef["field_name"]
+        raw = fields.get(name)
+        if fdef["type"] == 7:
+            row[name] = _judge_enabled(raw)
+        elif fdef["type"] == 2:
+            row[name] = _judge_number(raw)
+        else:
+            row[name] = _tv(raw)
+    return row
+
+
+def _read_judge_table(table_id_fn, schema):
+    """只读。表不存在返回 []，不建表。"""
+    tid = table_id_fn(create_if_missing=False)
+    if not tid:
+        return []
+    from app.main import FEISHU_ATK
+    items, pt = [], None
+    while True:
+        path = f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records?page_size=100"
+        if pt:
+            path += f"&page_token={pt}"
+        resp = _feishu_api("GET", path)
+        d = resp.get("data") or {}
+        for it in d.get("items") or []:
+            row = {"record_id": it.get("record_id") or ""}
+            row.update(_judge_record(it.get("fields") or {}, schema))
+            items.append(row)
+        if not d.get("has_more"):
+            break
+        pt = d.get("page_token")
+        if not pt:
+            break
+    return items
+
+
+_judge_cfg_cache = {"data": None, "ts": 0.0}
+
+
+def fetch_judge_config(force_refresh=False):
+    """读取五张判型配置表。任何一张不存在则该项为 []，不自动建表。"""
+    now = time.time()
+    if not force_refresh and _judge_cfg_cache["data"] is not None \
+            and now - _judge_cfg_cache["ts"] < 30:
+        return dict(_judge_cfg_cache["data"])
+    data = {
+        "market": "TR",
+        "market_name": "土耳其",
+        "rules_version": "V3.0",
+        "updated_at": datetime.now(CST).strftime("%Y-%m-%dT%H:%M:%S"),
+        "判型词表": _read_judge_table(judge_keywords_table_id, JUDGE_KEYWORDS_FIELDS),
+        "搜索词表": _read_judge_table(judge_terms_table_id, JUDGE_TERMS_FIELDS),
+        "域名名单": _read_judge_table(judge_domains_table_id, JUDGE_DOMAINS_FIELDS),
+        "判型角色": _read_judge_table(judge_roles_table_id, JUDGE_ROLES_FIELDS),
+        "判型规则": _read_judge_table(judge_rules_table_id, JUDGE_RULES_FIELDS),
+    }
+    _judge_cfg_cache["data"] = data
+    _judge_cfg_cache["ts"] = now
+    return dict(data)

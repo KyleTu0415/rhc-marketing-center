@@ -7870,6 +7870,21 @@ async def api_batch_region(req: BatchRegionRequest, request: Request):
     return {"ok": True, "updated": updated, "errors": errors, "total": len(req.items)}
 
 
+@app.get("/api/judge/config")
+async def api_judge_config_get(request: Request):
+    """商机判型配置读取。需登录，只读。"""
+    user_info, err = _business_auth(request)
+    if err:
+        return err
+    try:
+        from app import business
+        cfg = business.fetch_judge_config()
+        return {"ok": True, "config": cfg}
+    except Exception as e:
+        print(f"[judge-config] 读取失败: {e}")
+        return JSONResponse({"ok": False, "message": f"判型配置读取失败：{e}"}, status_code=502)
+
+
 # Serve frontend - 按确定性优先级选择第一个存在的目录（仓库根 frontend 为权威版本）
 _candidate_dirs = [
     os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "frontend"),  # <repo>/frontend（权威，优先）
