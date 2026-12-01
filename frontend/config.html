@@ -78,6 +78,9 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 .btn-primary{background:var(--color-primary);color:#fff}
 .btn-primary:hover{background:var(--color-primary-dark)}
 .btn-primary:disabled{opacity:.6;cursor:not-allowed}
+.btn-judge-run{background:#555;color:#fff}
+.btn-judge-run:hover{background:#444}
+.btn-judge-run:disabled{opacity:.6;cursor:not-allowed}
 .btn-outline{border:1px solid var(--color-border);color:var(--color-text-secondary);background:var(--color-surface)}
 .btn-outline:hover{border-color:var(--color-primary);color:var(--color-primary)}
 .btn-sm{padding:6px 12px;font-size:12px}
@@ -207,6 +210,15 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 .judge-modal.open{display:flex}
 .judge-modal-mask{position:absolute;inset:0;background:rgba(26,26,26,.35)}
 .judge-modal-box{position:relative;width:480px;max-width:calc(100vw - 32px);max-height:calc(100vh - 48px);overflow:auto;background:var(--color-surface);border-radius:var(--radius-md);padding:20px;box-shadow:var(--shadow-lg)}
+.judge-modal-box.judge-preview-box{width:640px}
+.judge-doc-note{margin:4px 0 0;font-size:13px;color:#999}
+.page-header .judge-doc-note{margin:4px 0 0;font-size:13px;color:#999}
+.judge-preview-line{margin:0 0 8px;font-size:14px;line-height:1.6}
+.judge-preview-muted{margin:8px 0 0;font-size:13px;color:#999}
+.judge-preview-table{width:100%;border-collapse:collapse;margin-top:12px;font-size:13px}
+.judge-preview-table th{text-align:left;padding:8px 10px;border-bottom:1px solid var(--color-border);font-weight:700;color:#333}
+.judge-preview-table td{padding:8px 10px;border-bottom:1px solid var(--color-border-light);vertical-align:top}
+.judge-preview-evidence{display:block;margin-top:4px;font-size:12px;color:#999;line-height:1.5}
 .judge-modal-box h3{font-size:16px;margin-bottom:16px}
 .judge-field{margin-bottom:12px}
 .judge-field label{display:block;margin-bottom:4px;font-size:12px;color:var(--color-text-secondary)}
@@ -573,11 +585,15 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 
     <section class="page" id="page-judge">
       <div class="page-header">
-        <h2 id="judge-title">判型词表</h2>
+        <div>
+          <h2 id="judge-title">判型词表</h2>
+          <p class="judge-doc-note" id="judge-doc-note" hidden>本表是说明文档，不参与程序判定。改这里不会影响判型结果。</p>
+        </div>
       </div>
       <div class="judge-toolbar">
         <button class="btn btn-primary" onclick="judgeOpenCreate()">新增</button>
         <input type="text" id="judge-search" placeholder="搜索..." oninput="judgeRenderTable()">
+        <button class="btn btn-judge-run" type="button" id="judge-preview-btn" onclick="judgePreview()">试跑</button>
         <select id="judge-filter-cat" class="judge-filter" aria-label="分类" onchange="judgeRenderTable()"><option value="">全部</option></select>
         <select id="judge-filter-on" class="judge-filter" aria-label="启用状态" onchange="judgeRenderTable()">
           <option value="">全部</option>
@@ -595,6 +611,16 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
           <div class="judge-modal-actions">
             <button class="btn btn-outline" type="button" onclick="judgeClose()">取消</button>
             <button class="btn btn-primary" type="button" id="judge-save-btn" onclick="judgeSave()">保存</button>
+          </div>
+        </div>
+      </div>
+      <div class="judge-modal" id="judge-preview-modal">
+        <div class="judge-modal-mask" onclick="judgePreviewClose()"></div>
+        <div class="judge-modal-box judge-preview-box">
+          <h3>试跑结果</h3>
+          <div id="judge-preview-body"></div>
+          <div class="judge-modal-actions">
+            <button class="btn btn-outline" type="button" onclick="judgePreviewClose()">关闭</button>
           </div>
         </div>
       </div>
@@ -1207,6 +1233,8 @@ function judgeSyncTitle(){
   var title = document.getElementById('judge-title');
   var spec = JUDGE_TABLES[judgeCurrent];
   if(title && spec) title.textContent = spec.name;
+  var note = document.getElementById('judge-doc-note');
+  if(note) note.hidden = !(judgeCurrent==='roles' || judgeCurrent==='rules');
 }
 function judgeMarkNav(){
   var parent = document.getElementById('nav-judge');
@@ -1578,6 +1606,64 @@ function judgeToggle(btn, recordId){
       judgeBusyRecord = null;
       judgeRenderTable();
       showToast('操作失败：网络异常','error');
+    });
+}
+function judgePreviewClose(){
+  var modal = document.getElementById('judge-preview-modal');
+  if(modal) modal.classList.remove('open');
+}
+function judgeRenderPreview(data){
+  var v = data.verdicts || {};
+  var html = '';
+  if(!data.has_baseline){
+    html += '<p class="judge-preview-line">首次试跑，已记录为基线。改了配置再点一次就能看到影响。</p>';
+  }else{
+    html += '<p class="judge-preview-line">跑了 '+data.total+' 家，本次变化 '+(data.changed||0)+' 家</p>';
+  }
+  html += '<p class="judge-preview-line">直接相关 '+(v['直接相关']||0)+' · 待确认 '+(v['待确认']||0)+' · 不相关 '+(v['不相关']||0)+'</p>';
+  html += '<p class="judge-preview-muted">网页快照：2026-12-01</p>';
+  var changes = data.changes || [];
+  if(data.has_baseline && !changes.length){
+    html += '<p class="judge-preview-muted">配置没变，判定结果跟上次一致</p>';
+  }
+  if(changes.length){
+    var shown = changes.slice(0, 20);
+    html += '<table class="judge-preview-table"><thead><tr><th>域名</th><th>改前</th><th>改后</th></tr></thead><tbody>';
+    for(var i=0;i<shown.length;i++){
+      var row = shown[i];
+      html += '<tr><td>'+escHtml(row.domain||'')+'</td><td>'+escHtml(row.before||'')+'</td><td>'+escHtml(row.after||'')+'</td></tr>';
+      html += '<tr><td colspan="3"><span class="judge-preview-evidence">'+escHtml(row.evidence||'')+'</span></td></tr>';
+    }
+    html += '</tbody></table>';
+    if(changes.length>20){
+      html += '<p class="judge-preview-muted">还有 '+(changes.length-20)+' 家，见控制台</p>';
+      console.log('试跑其余变化', changes.slice(20));
+    }
+  }
+  document.getElementById('judge-preview-body').innerHTML = html;
+  document.getElementById('judge-preview-modal').classList.add('open');
+}
+function judgePreview(){
+  var btn = document.getElementById('judge-preview-btn');
+  if(!btn || btn.disabled) return;
+  btn.disabled = true;
+  btn.textContent = '跑批中...';
+  fetch('/api/judge/preview', {method:'POST', headers:accAuthHeaders()})
+    .then(function(r){ return r.json().then(function(j){ return {status:r.status, data:j}; }); })
+    .then(function(res){
+      btn.disabled = false;
+      btn.textContent = '试跑';
+      if(res.status===401){ window.location.href='login.html'; return; }
+      if(!res.data || res.data.total==null){
+        showToast((res.data && res.data.detail) || '试跑失败','error');
+        return;
+      }
+      judgeRenderPreview(res.data);
+    })
+    .catch(function(){
+      btn.disabled = false;
+      btn.textContent = '试跑';
+      showToast('试跑失败：网络异常','error');
     });
 }
 

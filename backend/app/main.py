@@ -7953,6 +7953,94 @@ async def api_judge_config_delete(table_key: str, record_id: str, request: Reque
         return JSONResponse({"ok": False, "detail": f"删除失败：{e}"}, status_code=502)
 
 
+# ---------- 判型试跑 ----------
+
+_JUDGE_SNAPSHOT = None
+_JUDGE_LAST_RUN = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                               'judge', 'last_run.json')
+
+
+def _load_judge_snapshot():
+    global _JUDGE_SNAPSHOT
+    if _JUDGE_SNAPSHOT is None:
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                            'judge', 'pages_v30.json')
+        _JUDGE_SNAPSHOT = json.load(open(path, encoding='utf-8'))
+    return _JUDGE_SNAPSHOT
+
+
+@app.get("/api/judge/preview/status")
+def judge_preview_status():
+    """看上次试跑是什么时候，有多少家"""
+    if not os.path.exists(_JUDGE_LAST_RUN):
+        return {"has_baseline": False}
+    data = json.load(open(_JUDGE_LAST_RUN, encoding='utf-8'))
+    return {
+        "has_baseline": True,
+        "run_at": data.get("run_at"),
+        "total": data.get("total"),
+        "verdicts": data.get("verdicts"),
+    }
+
+
+@app.post("/api/judge/preview")
+def judge_preview():
+    """用当前飞书配置跑全量，跟上次结果对比"""
+    from app.judge.judge_v30 import Judge
+    from app.judge.config_builder import build_market_config
+
+    market = build_market_config()
+    j = Judge(market=market)
+    snapshot = _load_judge_snapshot()
+
+    results = []
+    verdict_count = {"直接相关": 0, "待确认": 0, "不相关": 0}
+    for rec in snapshot:
+        r = j.judge(rec)
+        results.append({
+            "domain": r["domain"],
+            "verdict": r["verdict"],
+            "role": r["role"],
+            "evidence": r["evidence"],
+        })
+        if r["verdict"] in verdict_count:
+            verdict_count[r["verdict"]] += 1
+
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    changes = []
+    has_baseline = os.path.exists(_JUDGE_LAST_RUN)
+    if has_baseline:
+        last = json.load(open(_JUDGE_LAST_RUN, encoding="utf-8"))
+        last_map = {x["domain"]: x for x in last.get("results", [])}
+        for r in results:
+            old = last_map.get(r["domain"])
+            if old and old["verdict"] != r["verdict"]:
+                changes.append({
+                    "domain": r["domain"],
+                    "before": old["verdict"],
+                    "after": r["verdict"],
+                    "role": r["role"],
+                    "evidence": r["evidence"],
+                })
+
+    json.dump({
+        "run_at": now,
+        "total": len(results),
+        "verdicts": verdict_count,
+        "results": results,
+    }, open(_JUDGE_LAST_RUN, "w", encoding="utf-8"), ensure_ascii=False)
+
+    return {
+        "run_at": now,
+        "total": len(results),
+        "verdicts": verdict_count,
+        "has_baseline": has_baseline,
+        "changed": len(changes),
+        "changes": changes,
+    }
+
+
 # Serve frontend - 按确定性优先级选择第一个存在的目录（仓库根 frontend 为权威版本）
 _candidate_dirs = [
     os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "frontend"),  # <repo>/frontend（权威，优先）

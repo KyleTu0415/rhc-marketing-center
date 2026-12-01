@@ -986,6 +986,40 @@ def fetch_judge_config(force_refresh=False):
     return dict(data)
 
 
+def _read_judge_records(tid, schema, page_size=500):
+    """只拉记录，不查字段。page_size=500 时现有数据一页就够。"""
+    if not tid:
+        return []
+    from app.main import FEISHU_ATK
+    items, pt = [], None
+    while True:
+        path = f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records?page_size={page_size}"
+        if pt:
+            path += f"&page_token={pt}"
+        resp = _feishu_api("GET", path)
+        d = resp.get("data") or {}
+        for it in d.get("items") or []:
+            row = {"record_id": it.get("record_id") or ""}
+            row.update(_judge_record(it.get("fields") or {}, schema))
+            items.append(row)
+        if not d.get("has_more"):
+            break
+        pt = d.get("page_token")
+        if not pt:
+            break
+    return items
+
+
+def fetch_judge_market_tables():
+    """试跑用。只读判型词表和域名名单，不读搜索词表、判型角色、判型规则。"""
+    return {
+        "判型词表": _read_judge_records(
+            judge_keywords_table_id(create_if_missing=False), JUDGE_KEYWORDS_FIELDS),
+        "域名名单": _read_judge_records(
+            judge_domains_table_id(create_if_missing=False), JUDGE_DOMAINS_FIELDS),
+    }
+
+
 _JUDGE_WRITE_TABLES = {
     "keywords": {
         "config_key": "判型词表",

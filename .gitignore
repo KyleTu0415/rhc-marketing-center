@@ -1,5 +1,8 @@
 # Local ops scripts with credentials
 ops/
+
+# 判型试跑基线，每台机器各自生成
+backend/app/judge/last_run.json
 .DS_Store
 .venv/
 __pycache__/
