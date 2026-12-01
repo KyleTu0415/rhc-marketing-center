@@ -78,6 +78,9 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 .btn-primary{background:var(--color-primary);color:#fff}
 .btn-primary:hover{background:var(--color-primary-dark)}
 .btn-primary:disabled{opacity:.6;cursor:not-allowed}
+.btn-judge-run{background:#555;color:#fff}
+.btn-judge-run:hover{background:#444}
+.btn-judge-run:disabled{opacity:.6;cursor:not-allowed}
 .btn-outline{border:1px solid var(--color-border);color:var(--color-text-secondary);background:var(--color-surface)}
 .btn-outline:hover{border-color:var(--color-primary);color:var(--color-primary)}
 .btn-sm{padding:6px 12px;font-size:12px}
@@ -169,12 +172,71 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
   .sidebar-nav .nav-item.active{border-bottom-color:var(--color-primary)}
   .content-area{padding:16px}
 }
+/* ===== 判型配置 ===== */
+.nav-judge-sub{display:none}
+.nav-judge-sub.open{display:block}
+.nav-judge-sub .nav-item{padding-left:40px;font-size:14px;font-weight:500}
+.nav-judge-sub .nav-item::before{content:'';width:4px;height:4px;border-radius:50%;background:currentColor;opacity:.75;flex-shrink:0}
+.nav-judge-count{margin-left:auto;font-size:12px;font-variant-numeric:tabular-nums;color:var(--color-text-tertiary)}
+.nav-judge-sub .nav-item.active .nav-judge-count{color:var(--color-primary)}
+.judge-toolbar{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.judge-toolbar input{width:220px}
+.judge-filter{width:120px;height:34px;padding:0 8px;border-radius:var(--radius-sm)}
+.judge-toolbar input{height:34px;padding-top:0;padding-bottom:0}
+.judge-filter.is-on{border-color:var(--color-primary);box-shadow:0 0 0 3px rgba(200,16,46,0.12)}
+.judge-count{color:var(--color-text-secondary);font-size:12px}
+.judge-table-wrap{background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-md);overflow:auto;max-height:calc(100vh - 230px)}
+.judge-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:14px;line-height:1.5}
+.judge-table th{position:sticky;top:0;z-index:1;background:var(--color-bg);text-align:left;padding:10px 12px;border-bottom:1px solid var(--color-border);font-size:14px;font-weight:700;color:#333;white-space:nowrap}
+.judge-table td{padding:10px 12px;border-bottom:1px solid var(--color-border-light);vertical-align:top;font-size:14px;line-height:1.5;overflow-wrap:break-word}
+.judge-col-judge{width:96px;white-space:nowrap}
+.judge-col-id{width:100px;white-space:nowrap}
+.judge-col-code{width:200px;white-space:nowrap}
+.judge-col-rule-name{width:200px;white-space:nowrap}
+.judge-col-def{width:148px}
+.judge-col-cat{width:200px;white-space:nowrap}
+.judge-col-list{width:220px;white-space:nowrap}
+.judge-col-role-name{width:132px;white-space:nowrap}
+.judge-col-sort,.judge-col-on{width:64px;text-align:center;white-space:nowrap}
+.judge-col-ops{width:140px;white-space:nowrap}
+.judge-table tbody tr:hover td{background:var(--color-primary-xlight)}
+.judge-table tr.judge-row-off td{color:var(--color-text-tertiary)}
+.judge-ops{white-space:nowrap}
+.judge-ops button{margin-right:8px;color:var(--color-primary);font-weight:600}
+.judge-ops button.judge-del{color:var(--color-danger)}
+.judge-ops button:hover{text-decoration:underline}
+.judge-empty{padding:28px 16px;text-align:center;color:var(--color-text-secondary)}
+.judge-modal{display:none;position:fixed;inset:0;z-index:1500;align-items:center;justify-content:center}
+.judge-modal.open{display:flex}
+.judge-modal-mask{position:absolute;inset:0;background:rgba(26,26,26,.35)}
+.judge-modal-box{position:relative;width:480px;max-width:calc(100vw - 32px);max-height:calc(100vh - 48px);overflow:auto;background:var(--color-surface);border-radius:var(--radius-md);padding:20px;box-shadow:var(--shadow-lg)}
+.judge-modal-box.judge-preview-box{width:640px}
+.judge-doc-note{margin:4px 0 0;font-size:13px;color:#999}
+.page-header .judge-doc-note{margin:4px 0 0;font-size:13px;color:#999}
+.judge-preview-line{margin:0 0 8px;font-size:14px;line-height:1.6}
+.judge-preview-muted{margin:8px 0 0;font-size:13px;color:#999}
+.judge-preview-table{width:100%;border-collapse:collapse;margin-top:12px;font-size:13px}
+.judge-preview-table th{text-align:left;padding:8px 10px;border-bottom:1px solid var(--color-border);font-weight:700;color:#333}
+.judge-preview-table td{padding:8px 10px;border-bottom:1px solid var(--color-border-light);vertical-align:top}
+.judge-preview-evidence{display:block;margin-top:4px;font-size:12px;color:#999;line-height:1.5}
+.judge-modal-box h3{font-size:16px;margin-bottom:16px}
+.judge-field{margin-bottom:12px}
+.judge-field label{display:block;margin-bottom:4px;font-size:12px;color:var(--color-text-secondary)}
+.judge-field input,.judge-field select,.judge-field textarea{width:100%}
+.judge-field textarea{min-height:72px;resize:vertical}
+.judge-field input:disabled,.judge-field select:disabled{background:var(--color-bg);color:var(--color-text-tertiary)}
+.judge-check{display:flex;align-items:center;gap:8px}
+.judge-check input{width:auto}
+.judge-modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
+@media(max-width:860px){
+  .nav-judge-sub,.nav-judge-sub.open{display:none}
+}
 </style>
 </head>
 <body>
 <div class="app-layout">
 <nav class="sidebar" aria-label="主导航">
-  <div class="sidebar-logo"><img src="https://iili.io/CZ0tVNn.png" alt="RHC Medical"></div>
+  <div class="sidebar-logo"><img src="/assets/rhc-logo-full.png" alt="RHC Medical"></div>
   <div class="sidebar-nav">
     <div class="nav-section">规则配置中心</div>
     <div class="nav-item active" data-page="grading" onclick="switchPage('grading',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg><span>客户分级规则</span></div>
@@ -183,6 +245,20 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
     <div class="nav-item" data-page="email" onclick="switchPage('email',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg><span>企业邮箱</span></div>
     <div class="nav-item" data-page="news" onclick="switchPage('news',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/><path d="M18 14h-8"/><path d="M15 18h-5"/><path d="M10 6h8v4h-8V6z"/></svg><span>新闻偏好</span></div>
     <div class="nav-item" data-page="accounts" onclick="switchPage('accounts',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span>账号管理</span></div>
+    <div class="nav-item" id="nav-judge" data-page="judge" onclick="judgeToggleNav()" role="button" tabindex="0" aria-expanded="false">
+      <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M9 11l3 3L22 4"/>
+        <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+      </svg>
+      <span>判型配置</span>
+    </div>
+    <div class="nav-judge-sub" id="judge-nav-sub">
+      <div class="nav-item" data-judge="keywords" onclick="judgeNavPick('keywords')" role="button" tabindex="0"><span>判型词表</span><span class="nav-judge-count" data-judge-count="keywords">0</span></div>
+      <div class="nav-item" data-judge="search_terms" onclick="judgeNavPick('search_terms')" role="button" tabindex="0"><span>搜索词表</span><span class="nav-judge-count" data-judge-count="search_terms">0</span></div>
+      <div class="nav-item" data-judge="domains" onclick="judgeNavPick('domains')" role="button" tabindex="0"><span>域名名单</span><span class="nav-judge-count" data-judge-count="domains">0</span></div>
+      <div class="nav-item" data-judge="roles" onclick="judgeNavPick('roles')" role="button" tabindex="0"><span>判型角色</span><span class="nav-judge-count" data-judge-count="roles">0</span></div>
+      <div class="nav-item" data-judge="rules" onclick="judgeNavPick('rules')" role="button" tabindex="0"><span>判型规则</span><span class="nav-judge-count" data-judge-count="rules">0</span></div>
+    </div>
     <div class="nav-item nav-item-back-home" onclick="window.location.href='panel.html'" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg><span>返回门户</span></div>
   </div>
 </nav>
@@ -507,6 +583,49 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
       </div>
     </section>
 
+    <section class="page" id="page-judge">
+      <div class="page-header">
+        <div>
+          <h2 id="judge-title">判型词表</h2>
+          <p class="judge-doc-note" id="judge-doc-note" hidden>本表是说明文档，不参与程序判定。改这里不会影响判型结果。</p>
+        </div>
+      </div>
+      <div class="judge-toolbar">
+        <button class="btn btn-primary" onclick="judgeOpenCreate()">新增</button>
+        <input type="text" id="judge-search" placeholder="搜索..." oninput="judgeRenderTable()">
+        <button class="btn btn-judge-run" type="button" id="judge-preview-btn" onclick="judgePreview()">试跑</button>
+        <select id="judge-filter-cat" class="judge-filter" aria-label="分类" onchange="judgeRenderTable()"><option value="">全部</option></select>
+        <select id="judge-filter-on" class="judge-filter" aria-label="启用状态" onchange="judgeRenderTable()">
+          <option value="">全部</option>
+          <option value="on">启用中</option>
+          <option value="off">已停用</option>
+        </select>
+        <span class="judge-count" id="judge-count"></span>
+      </div>
+      <div class="judge-table-wrap" id="judge-table-wrap"></div>
+      <div class="judge-modal" id="judge-modal">
+        <div class="judge-modal-mask" onclick="judgeClose()"></div>
+        <div class="judge-modal-box">
+          <h3 id="judge-modal-title">新增一条</h3>
+          <div id="judge-modal-form"></div>
+          <div class="judge-modal-actions">
+            <button class="btn btn-outline" type="button" onclick="judgeClose()">取消</button>
+            <button class="btn btn-primary" type="button" id="judge-save-btn" onclick="judgeSave()">保存</button>
+          </div>
+        </div>
+      </div>
+      <div class="judge-modal" id="judge-preview-modal">
+        <div class="judge-modal-mask" onclick="judgePreviewClose()"></div>
+        <div class="judge-modal-box judge-preview-box">
+          <h3>试跑结果</h3>
+          <div id="judge-preview-body"></div>
+          <div class="judge-modal-actions">
+            <button class="btn btn-outline" type="button" onclick="judgePreviewClose()">关闭</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
     </main>
 </div>
 </div>
@@ -560,7 +679,12 @@ function switchPage(name,el){
   document.getElementById('page-'+name).classList.add('active');
   var items=document.querySelectorAll('.sidebar-nav .nav-item');
   for(var j=0;j<items.length;j++)items[j].classList.remove('active');
-  if(el)el.classList.add('active');
+  if(name==='judge'){
+    judgeMarkNav();
+    if(!judgeData) judgeLoad();
+  }else if(el){
+    el.classList.add('active');
+  }
   document.querySelector('.content-area').scrollTop=0;
 }
 function num(id){return parseInt(document.getElementById(id).value,10)||0}
@@ -983,6 +1107,565 @@ function saveEmailConfig(){
 
 initAccounts();
 loadEmailConfig();
+
+// ============ 判型配置 ============
+var JUDGE_TABLES = {
+  keywords: {
+    name: '判型词表',
+    primaryKeys: ['词条', '词类'],
+    fields: [
+      {name: '词条', type: 'text', required: true},
+      {name: '词类', type: 'select', required: true,
+       options: ['兽医标记','设备','配件','耗材','药品','畜牧','诊所','平台','中国海外','制造商']},
+      {name: '备注', type: 'text'},
+      {name: '启用', type: 'checkbox'}
+    ]
+  },
+  search_terms: {
+    name: '搜索词表',
+    primaryKeys: ['词条', '词类'],
+    fields: [
+      {name: '词条', type: 'text', required: true},
+      {name: '词类', type: 'select', required: true,
+       options: ['角色组合','英文词','竞品型号','动物']},
+      {name: '备注', type: 'text'},
+      {name: '启用', type: 'checkbox'}
+    ]
+  },
+  domains: {
+    name: '域名名单',
+    primaryKeys: ['域名', '名单类型'],
+    fields: [
+      {name: '域名', type: 'text', required: true},
+      {name: '名单类型', type: 'select', required: true,
+       options: ['本地域名','品牌域名','内容黑名单','目录站']},
+      {name: '备注', type: 'text'},
+      {name: '启用', type: 'checkbox'}
+    ]
+  },
+  roles: {
+    name: '判型角色',
+    primaryKeys: ['角色编号'],
+    fields: [
+      {name: '角色编号', type: 'text', required: true},
+      {name: '角色标识', type: 'text', required: true},
+      {name: '角色名', type: 'text', required: true},
+      {name: '判定', type: 'select', required: true,
+       options: ['直接相关','待确认','不相关']},
+      {name: '定义', type: 'text'},
+      {name: '判据', type: 'text'},
+      {name: '排序', type: 'number'},
+      {name: '启用', type: 'checkbox'}
+    ]
+  },
+  rules: {
+    name: '判型规则',
+    primaryKeys: ['规则编号'],
+    fields: [
+      {name: '规则编号', type: 'text', required: true},
+      {name: '规则名', type: 'text', required: true},
+      {name: '判定', type: 'select', required: true,
+       options: ['直接相关','待确认','不相关']},
+      {name: '判据', type: 'text'},
+      {name: '典型案例', type: 'text', table: false},
+      {name: '排序', type: 'number'},
+      {name: '启用', type: 'checkbox'}
+    ]
+  }
+};
+var JUDGE_API_KEYS = {
+  keywords: '判型词表',
+  search_terms: '搜索词表',
+  domains: '域名名单',
+  roles: '判型角色',
+  rules: '判型规则'
+};
+var judgeData = null;
+var judgeCurrent = 'keywords';
+var judgeNavOpen = false;
+var judgeEditing = null;
+var judgeLoading = false;
+var judgeSaving = false;
+var judgeBusyRecord = null;
+
+function judgeDetail(data){
+  if(!data) return '操作失败';
+  if(typeof data.detail==='string' && data.detail) return data.detail;
+  return data.message || '操作失败';
+}
+function judgeFind(recordId){
+  var rows = (judgeData && judgeData[judgeCurrent]) || [];
+  for(var i=0;i<rows.length;i++){
+    if(rows[i].record_id===recordId) return rows[i];
+  }
+  return null;
+}
+function judgeLoad(){
+  if(judgeLoading) return;
+  judgeLoading = true;
+  var wrap = document.getElementById('judge-table-wrap');
+  if(wrap && !judgeData) wrap.innerHTML = '<div class="judge-empty">读取中…</div>';
+  fetch('/api/judge/config',{headers:accAuthHeaders(),cache:'no-store'})
+    .then(function(r){return r.json().then(function(j){return {status:r.status,data:j}})})
+    .then(function(res){
+      judgeLoading = false;
+      if(res.status===401){ window.location.href='login.html'; return; }
+      if(!res.data || !res.data.ok){
+        showToast(judgeDetail(res.data),'error');
+        if(wrap) wrap.innerHTML = '<div class="judge-empty">'+escHtml(judgeDetail(res.data))+'</div>';
+        return;
+      }
+      var cfg = res.data.config || {};
+      var next = {};
+      Object.keys(JUDGE_API_KEYS).forEach(function(key){
+        next[key] = cfg[JUDGE_API_KEYS[key]] || [];
+      });
+      judgeData = next;
+      judgeRenderTables();
+      judgeRenderTable();
+    })
+    .catch(function(){
+      judgeLoading = false;
+      showToast('读取失败：网络异常','error');
+    });
+}
+function judgeSyncTitle(){
+  var title = document.getElementById('judge-title');
+  var spec = JUDGE_TABLES[judgeCurrent];
+  if(title && spec) title.textContent = spec.name;
+  var note = document.getElementById('judge-doc-note');
+  if(note) note.hidden = !(judgeCurrent==='roles' || judgeCurrent==='rules');
+}
+function judgeMarkNav(){
+  var parent = document.getElementById('nav-judge');
+  var current = document.querySelector('#judge-nav-sub .nav-item[data-judge="'+judgeCurrent+'"]');
+  if(current) current.classList.add('active');
+  if(parent && !judgeNavOpen) parent.classList.add('active');
+  if(parent) parent.setAttribute('aria-expanded', judgeNavOpen ? 'true' : 'false');
+}
+function judgeRenderTables(){
+  Object.keys(JUDGE_TABLES).forEach(function(key){
+    var n = (judgeData && judgeData[key] ? judgeData[key].length : 0);
+    var el = document.querySelector('[data-judge-count="'+key+'"]');
+    if(el) el.textContent = String(n);
+  });
+}
+function judgeSwitch(key){
+  if(!JUDGE_TABLES[key]) return;
+  judgeCurrent = key;
+  var search = document.getElementById('judge-search');
+  if(search) search.value = '';
+  var cat = document.getElementById('judge-filter-cat');
+  var onf = document.getElementById('judge-filter-on');
+  if(cat){ cat.value = ''; cat.removeAttribute('data-sig'); }
+  if(onf) onf.value = '';
+  judgeSyncTitle();
+  judgeRenderTables();
+  judgeRenderTable();
+}
+function judgeToggleNav(){
+  judgeNavOpen = !judgeNavOpen;
+  var sub = document.getElementById('judge-nav-sub');
+  if(sub) sub.classList.toggle('open', judgeNavOpen);
+  if(!JUDGE_TABLES[judgeCurrent]) judgeCurrent = 'keywords';
+  judgeSyncTitle();
+  switchPage('judge', null);
+}
+function judgeNavPick(key){
+  judgeSwitch(key);
+  switchPage('judge', null);
+}
+function judgeFilterField(){
+  if(judgeCurrent==='keywords' || judgeCurrent==='search_terms') return '词类';
+  if(judgeCurrent==='domains') return '名单类型';
+  if(judgeCurrent==='roles' || judgeCurrent==='rules') return '判定';
+  return '';
+}
+function judgeMarkFilter(sel){
+  if(!sel) return;
+  if(sel.value) sel.classList.add('is-on');
+  else sel.classList.remove('is-on');
+}
+function judgeFillCatFilter(){
+  var sel = document.getElementById('judge-filter-cat');
+  if(!sel) return;
+  var field = judgeFilterField();
+  var rows = (judgeData && judgeData[judgeCurrent]) || [];
+  var seen = {};
+  var values = [];
+  for(var i=0;i<rows.length;i++){
+    var text = String(rows[i][field]==null?'':rows[i][field]).trim();
+    if(!text || seen[text]) continue;
+    seen[text] = 1;
+    values.push(text);
+  }
+  values.sort(function(a,b){ return a.localeCompare(b,'zh'); });
+  var sig = field + '\n' + values.join('\n');
+  var prev = sel.value;
+  if(sel.getAttribute('data-sig') !== sig){
+    var html = '<option value="">全部</option>';
+    for(var j=0;j<values.length;j++) html += '<option value="'+escHtml(values[j])+'">'+escHtml(values[j])+'</option>';
+    sel.innerHTML = html;
+    sel.setAttribute('data-sig', sig);
+    sel.value = seen[prev] ? prev : '';
+  }
+  sel.setAttribute('aria-label', field || '分类');
+  judgeMarkFilter(sel);
+}
+function judgeMatch(row, q){
+  if(q){
+    var spec = JUDGE_TABLES[judgeCurrent];
+    var hit = false;
+    for(var i=0;i<spec.fields.length;i++){
+      var f = spec.fields[i];
+      var text = f.type==='checkbox' ? (row[f.name] ? '是' : '否') : String(row[f.name]==null?'':row[f.name]);
+      if(text.toLowerCase().indexOf(q)!==-1){ hit = true; break; }
+    }
+    if(!hit) return false;
+  }
+  var field = judgeFilterField();
+  var cat = document.getElementById('judge-filter-cat');
+  if(cat && cat.value && String(row[field]==null?'':row[field]).trim() !== cat.value) return false;
+  var onf = document.getElementById('judge-filter-on');
+  if(onf && onf.value==='on' && !row['启用']) return false;
+  if(onf && onf.value==='off' && row['启用']) return false;
+  return true;
+}
+function judgeColClass(name){
+  if(name==='判定') return 'judge-col-judge';
+  if(name==='角色编号' || name==='规则编号') return 'judge-col-id';
+  if(name==='角色标识') return 'judge-col-code';
+  if(name==='规则名') return 'judge-col-rule-name';
+  if(name==='词类') return 'judge-col-cat';
+  if(name==='名单类型') return 'judge-col-list';
+  if(name==='角色名') return 'judge-col-role-name';
+  if(name==='定义') return 'judge-col-def';
+  if(name==='排序') return 'judge-col-sort';
+  if(name==='启用') return 'judge-col-on';
+  return '';
+}
+function judgeRenderTable(){
+  var wrap = document.getElementById('judge-table-wrap');
+  var countEl = document.getElementById('judge-count');
+  if(!wrap || !JUDGE_TABLES[judgeCurrent]) return;
+  judgeSyncTitle();
+  if(!judgeData){
+    wrap.innerHTML = '<div class="judge-empty">读取中…</div>';
+    if(countEl) countEl.textContent = '';
+    return;
+  }
+  var spec = JUDGE_TABLES[judgeCurrent];
+  judgeFillCatFilter();
+  var cat = document.getElementById('judge-filter-cat');
+  var onf = document.getElementById('judge-filter-on');
+  judgeMarkFilter(onf);
+  var q = (document.getElementById('judge-search').value || '').trim().toLowerCase();
+  var rows = judgeData[judgeCurrent] || [];
+  var shown = [];
+  for(var i=0;i<rows.length;i++) if(judgeMatch(rows[i], q)) shown.push(rows[i]);
+  var filtering = !!(q || (cat && cat.value) || (onf && onf.value));
+  if(countEl) countEl.textContent = filtering ? (shown.length+' / '+rows.length+' 条') : (rows.length+' 条');
+  var tableFields = [];
+  for(var t=0;t<spec.fields.length;t++) if(spec.fields[t].table!==false) tableFields.push(spec.fields[t]);
+  var html = '<table class="judge-table"><thead><tr>';
+  for(var c=0;c<tableFields.length;c++){
+    var thCls = judgeColClass(tableFields[c].name);
+    html += '<th'+(thCls?' class="'+thCls+'"':'')+'>'+escHtml(tableFields[c].name)+'</th>';
+  }
+  html += '<th class="judge-col-ops">操作</th></tr></thead><tbody>';
+  if(!shown.length){
+    html += '<tr><td class="judge-empty" colspan="'+(tableFields.length+1)+'">没有匹配的记录</td></tr>';
+  }
+  for(var r=0;r<shown.length;r++){
+    var row = shown[r];
+    html += '<tr class="'+(row['启用']?'':'judge-row-off')+'">';
+    for(var k=0;k<tableFields.length;k++){
+      var f = tableFields[k];
+      var val = f.type==='checkbox' ? (row[f.name] ? '是' : '否') : (row[f.name]==null?'':row[f.name]);
+      var tdCls = judgeColClass(f.name);
+      html += '<td'+(tdCls?' class="'+tdCls+'"':'')+'>'+escHtml(val)+'</td>';
+    }
+    var rid = escHtml(row.record_id);
+    var busy = judgeBusyRecord === row.record_id;
+    html += '<td class="judge-ops judge-col-ops"><button type="button" onclick="judgeOpenEdit(\''+rid+'\')">编辑</button>'
+      + '<button type="button" onclick="judgeToggle(this,\''+rid+'\')"'+(busy?' disabled':'')+'>'+(busy?'处理中':(row['启用']?'停用':'启用'))+'</button>'
+      + '<button type="button" class="judge-del" onclick="judgeDelete(this,\''+rid+'\')"'+(busy?' disabled':'')+'>'+(busy?'处理中':'删除')+'</button></td>';
+    html += '</tr>';
+  }
+  html += '</tbody></table>';
+  wrap.innerHTML = html;
+}
+function judgeFieldInput(field, value, disabled){
+  var req = field.required ? ' data-required="1"' : '';
+  var dis = disabled ? ' disabled' : '';
+  if(field.type==='select'){
+    var html = '<select data-judge-field="'+escHtml(field.name)+'" data-judge-type="select"'+req+dis+'>';
+    html += '<option value="">请选择</option>';
+    for(var i=0;i<field.options.length;i++){
+      var opt = field.options[i];
+      html += '<option value="'+escHtml(opt)+'"'+(opt===value?' selected':'')+'>'+escHtml(opt)+'</option>';
+    }
+    return html + '</select>';
+  }
+  if(field.type==='checkbox'){
+    return '<label class="judge-check"><input type="checkbox" data-judge-field="'+escHtml(field.name)+'" data-judge-type="checkbox"'+(value?' checked':'')+dis+'>启用</label>';
+  }
+  if(field.type==='number'){
+    var num = value==null ? '' : value;
+    return '<input type="number" data-judge-field="'+escHtml(field.name)+'" data-judge-type="number" value="'+escHtml(num)+'"'+req+dis+'>';
+  }
+  var longText = field.name==='定义' || field.name==='判据' || field.name==='典型案例';
+  if(longText){
+    return '<textarea data-judge-field="'+escHtml(field.name)+'" data-judge-type="text"'+req+dis+'>'+escHtml(value||'')+'</textarea>';
+  }
+  return '<input type="text" data-judge-field="'+escHtml(field.name)+'" data-judge-type="text" value="'+escHtml(value||'')+'"'+req+dis+'>';
+}
+function judgeOpenForm(recordId){
+  var spec = JUDGE_TABLES[judgeCurrent];
+  var row = recordId ? judgeFind(recordId) : null;
+  if(recordId && !row){ showToast('记录不存在','error'); return; }
+  judgeEditing = recordId || null;
+  document.getElementById('judge-modal-title').textContent = recordId ? '编辑' : '新增一条';
+  var html = '';
+  for(var i=0;i<spec.fields.length;i++){
+    var f = spec.fields[i];
+    var locked = !!(recordId && spec.primaryKeys.indexOf(f.name)!==-1);
+    var value = row ? row[f.name] : (f.type==='checkbox' ? true : '');
+    html += '<div class="judge-field"><label>'+escHtml(f.name)+(f.required?' *':'')+'</label>'
+      + judgeFieldInput(f, value, locked) + '</div>';
+  }
+  document.getElementById('judge-modal-form').innerHTML = html;
+  var btn = document.getElementById('judge-save-btn');
+  btn.disabled = false;
+  btn.textContent = '保存';
+  document.getElementById('judge-modal').classList.add('open');
+}
+function judgeOpenCreate(){ judgeOpenForm(null); }
+function judgeOpenEdit(recordId){ judgeOpenForm(recordId); }
+function judgeClose(){
+  document.getElementById('judge-modal').classList.remove('open');
+  judgeEditing = null;
+}
+function judgeCollect(){
+  var spec = JUDGE_TABLES[judgeCurrent];
+  var nodes = document.querySelectorAll('#judge-modal-form [data-judge-field]');
+  var fields = {};
+  for(var i=0;i<nodes.length;i++){
+    var el = nodes[i];
+    var name = el.getAttribute('data-judge-field');
+    var type = el.getAttribute('data-judge-type');
+    if(type==='checkbox'){
+      fields[name] = !!el.checked;
+    }else if(type==='number'){
+      var raw = el.value.trim();
+      if(raw!==''){
+        var num = Number(raw);
+        if(isNaN(num)) return {error:'请填写数字：'+name};
+        fields[name] = num;
+      }
+    }else{
+      fields[name] = el.value.trim();
+    }
+    if(!judgeEditing && el.getAttribute('data-required') && type!=='checkbox' && !String(fields[name]||'').trim()){
+      return {error:'请填写'+name};
+    }
+  }
+  return {fields:fields, spec:spec};
+}
+function judgePatchRow(recordId, fields){
+  var row = judgeFind(recordId);
+  if(!row) return;
+  var keys = Object.keys(fields);
+  for(var i=0;i<keys.length;i++) row[keys[i]] = fields[keys[i]];
+}
+function judgeRestoreSaveBtn(){
+  var btn = document.getElementById('judge-save-btn');
+  if(!btn) return;
+  btn.disabled = false;
+  btn.textContent = '保存';
+}
+function judgeSave(){
+  if(judgeSaving) return;
+  var collected = judgeCollect();
+  if(collected.error){ showToast(collected.error,'error'); return; }
+  var btn = document.getElementById('judge-save-btn');
+  judgeSaving = true;
+  btn.disabled = true;
+  btn.textContent = '处理中';
+  var editing = judgeEditing;
+  var url = '/api/judge/config/'+encodeURIComponent(judgeCurrent);
+  var method = 'POST';
+  if(editing){
+    url += '/'+encodeURIComponent(editing);
+    method = 'PUT';
+  }
+  fetch(url,{
+    method:method,
+    headers:Object.assign({'Content-Type':'application/json'},accAuthHeaders()),
+    body:JSON.stringify({fields:collected.fields})
+  }).then(function(r){return r.json().then(function(j){return {status:r.status,data:j}})})
+    .then(function(res){
+      judgeSaving = false;
+      judgeRestoreSaveBtn();
+      if(res.status===401){ window.location.href='login.html'; return; }
+      if(res.data && res.data.ok){
+        if(editing){
+          judgePatchRow(editing, collected.fields);
+          showToast('已保存','success');
+          judgeClose();
+          judgeRenderTable();
+        }else{
+          var recordId = res.data.record_id;
+          var created = {record_id: recordId};
+          var createdKeys = Object.keys(collected.fields);
+          for(var ci=0;ci<createdKeys.length;ci++) created[createdKeys[ci]] = collected.fields[createdKeys[ci]];
+          if(created['启用']==null) created['启用'] = true;
+          if(!judgeData[judgeCurrent]) judgeData[judgeCurrent] = [];
+          judgeData[judgeCurrent].push(created);
+          showToast('已新增','success');
+          judgeClose();
+          judgeRenderTables();
+          judgeRenderTable();
+        }
+        return;
+      }
+      showToast(judgeDetail(res.data),'error');
+    })
+    .catch(function(){
+      judgeSaving = false;
+      judgeRestoreSaveBtn();
+      showToast('保存失败：网络异常','error');
+    });
+}
+function judgeDelete(btn, recordId){
+  if(judgeSaving) return;
+  if(!confirm('删除后不可恢复，确定删除吗？')) return;
+  var rows = (judgeData && judgeData[judgeCurrent]) || [];
+  var idx = -1;
+  for(var i=0;i<rows.length;i++){
+    if(rows[i].record_id===recordId){ idx = i; break; }
+  }
+  if(idx<0){ showToast('记录不存在','error'); return; }
+  judgeSaving = true;
+  judgeBusyRecord = recordId;
+  btn.disabled = true;
+  btn.textContent = '处理中';
+  fetch('/api/judge/config/'+encodeURIComponent(judgeCurrent)+'/'+encodeURIComponent(recordId),{
+    method:'DELETE',
+    headers:accAuthHeaders()
+  }).then(function(r){return r.json().then(function(j){return {status:r.status,data:j}})})
+    .then(function(res){
+      judgeSaving = false;
+      judgeBusyRecord = null;
+      if(res.status===401){ window.location.href='login.html'; return; }
+      if(res.data && res.data.ok){
+        rows.splice(idx, 1);
+        showToast('已删除','success');
+        judgeRenderTables();
+        judgeRenderTable();
+        return;
+      }
+      judgeRenderTable();
+      showToast(judgeDetail(res.data),'error');
+    })
+    .catch(function(){
+      judgeSaving = false;
+      judgeBusyRecord = null;
+      judgeRenderTable();
+      showToast('删除失败：网络异常','error');
+    });
+}
+function judgeToggle(btn, recordId){
+  var row = judgeFind(recordId);
+  if(!row || judgeSaving) return;
+  var next = !row['启用'];
+  judgeSaving = true;
+  judgeBusyRecord = recordId;
+  btn.disabled = true;
+  btn.textContent = '处理中';
+  fetch('/api/judge/config/'+encodeURIComponent(judgeCurrent)+'/'+encodeURIComponent(recordId),{
+    method:'PUT',
+    headers:Object.assign({'Content-Type':'application/json'},accAuthHeaders()),
+    body:JSON.stringify({fields:{'启用':next}})
+  }).then(function(r){return r.json().then(function(j){return {status:r.status,data:j}})})
+    .then(function(res){
+      judgeSaving = false;
+      judgeBusyRecord = null;
+      if(res.status===401){ window.location.href='login.html'; return; }
+      if(res.data && res.data.ok){
+        row['启用'] = next;
+        showToast(next ? '已启用' : '已停用','success');
+        judgeRenderTable();
+        return;
+      }
+      judgeRenderTable();
+      showToast(judgeDetail(res.data),'error');
+    })
+    .catch(function(){
+      judgeSaving = false;
+      judgeBusyRecord = null;
+      judgeRenderTable();
+      showToast('操作失败：网络异常','error');
+    });
+}
+function judgePreviewClose(){
+  var modal = document.getElementById('judge-preview-modal');
+  if(modal) modal.classList.remove('open');
+}
+function judgeRenderPreview(data){
+  var v = data.verdicts || {};
+  var html = '';
+  if(!data.has_baseline){
+    html += '<p class="judge-preview-line">首次试跑，已记录为基线。改了配置再点一次就能看到影响。</p>';
+  }else{
+    html += '<p class="judge-preview-line">跑了 '+data.total+' 家，本次变化 '+(data.changed||0)+' 家</p>';
+  }
+  html += '<p class="judge-preview-line">直接相关 '+(v['直接相关']||0)+' · 待确认 '+(v['待确认']||0)+' · 不相关 '+(v['不相关']||0)+'</p>';
+  html += '<p class="judge-preview-muted">网页快照：2026-12-01</p>';
+  var changes = data.changes || [];
+  if(data.has_baseline && !changes.length){
+    html += '<p class="judge-preview-muted">配置没变，判定结果跟上次一致</p>';
+  }
+  if(changes.length){
+    var shown = changes.slice(0, 20);
+    html += '<table class="judge-preview-table"><thead><tr><th>域名</th><th>改前</th><th>改后</th></tr></thead><tbody>';
+    for(var i=0;i<shown.length;i++){
+      var row = shown[i];
+      html += '<tr><td>'+escHtml(row.domain||'')+'</td><td>'+escHtml(row.before||'')+'</td><td>'+escHtml(row.after||'')+'</td></tr>';
+      html += '<tr><td colspan="3"><span class="judge-preview-evidence">'+escHtml(row.evidence||'')+'</span></td></tr>';
+    }
+    html += '</tbody></table>';
+    if(changes.length>20){
+      html += '<p class="judge-preview-muted">还有 '+(changes.length-20)+' 家，见控制台</p>';
+      console.log('试跑其余变化', changes.slice(20));
+    }
+  }
+  document.getElementById('judge-preview-body').innerHTML = html;
+  document.getElementById('judge-preview-modal').classList.add('open');
+}
+function judgePreview(){
+  var btn = document.getElementById('judge-preview-btn');
+  if(!btn || btn.disabled) return;
+  btn.disabled = true;
+  btn.textContent = '跑批中...';
+  fetch('/api/judge/preview', {method:'POST', headers:accAuthHeaders()})
+    .then(function(r){ return r.json().then(function(j){ return {status:r.status, data:j}; }); })
+    .then(function(res){
+      btn.disabled = false;
+      btn.textContent = '试跑';
+      if(res.status===401){ window.location.href='login.html'; return; }
+      if(!res.data || res.data.total==null){
+        showToast((res.data && res.data.detail) || '试跑失败','error');
+        return;
+      }
+      judgeRenderPreview(res.data);
+    })
+    .catch(function(){
+      btn.disabled = false;
+      btn.textContent = '试跑';
+      showToast('试跑失败：网络异常','error');
+    });
+}
 
 
 </script>
