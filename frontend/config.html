@@ -183,12 +183,17 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 .judge-filter.is-on{border-color:var(--color-primary);box-shadow:0 0 0 3px rgba(200,16,46,0.12)}
 .judge-count{color:var(--color-text-secondary);font-size:12px}
 .judge-table-wrap{background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-md);overflow:auto;max-height:calc(100vh - 230px)}
-.judge-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:15px;line-height:1.6}
-.judge-table th{position:sticky;top:0;z-index:1;background:var(--color-bg);text-align:left;padding:12px 14px;border-bottom:1px solid var(--color-border);font-size:14px;font-weight:700;color:#333;white-space:nowrap}
-.judge-table td{padding:12px 14px;border-bottom:1px solid var(--color-border-light);vertical-align:top;font-size:15px;line-height:1.6;overflow-wrap:break-word}
+.judge-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:14px;line-height:1.5}
+.judge-table th{position:sticky;top:0;z-index:1;background:var(--color-bg);text-align:left;padding:10px 12px;border-bottom:1px solid var(--color-border);font-size:14px;font-weight:700;color:#333;white-space:nowrap}
+.judge-table td{padding:10px 12px;border-bottom:1px solid var(--color-border-light);vertical-align:top;font-size:14px;line-height:1.5;overflow-wrap:break-word}
 .judge-col-judge{width:96px;white-space:nowrap}
 .judge-col-id{width:100px;white-space:nowrap}
-.judge-col-code{width:160px;white-space:nowrap}
+.judge-col-code{width:200px;white-space:nowrap}
+.judge-col-rule-name{width:200px;white-space:nowrap}
+.judge-col-def{width:148px}
+.judge-col-cat{width:200px;white-space:nowrap}
+.judge-col-list{width:220px;white-space:nowrap}
+.judge-col-role-name{width:132px;white-space:nowrap}
 .judge-col-sort,.judge-col-on{width:64px;text-align:center;white-space:nowrap}
 .judge-col-ops{width:140px;white-space:nowrap}
 .judge-table tbody tr:hover td{background:var(--color-primary-xlight)}
@@ -1302,6 +1307,11 @@ function judgeColClass(name){
   if(name==='判定') return 'judge-col-judge';
   if(name==='角色编号' || name==='规则编号') return 'judge-col-id';
   if(name==='角色标识') return 'judge-col-code';
+  if(name==='规则名') return 'judge-col-rule-name';
+  if(name==='词类') return 'judge-col-cat';
+  if(name==='名单类型') return 'judge-col-list';
+  if(name==='角色名') return 'judge-col-role-name';
+  if(name==='定义') return 'judge-col-def';
   if(name==='排序') return 'judge-col-sort';
   if(name==='启用') return 'judge-col-on';
   return '';
