@@ -258,6 +258,11 @@ async def no_cache_middleware(request, call_next):
         resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
         resp.headers["Pragma"] = "no-cache"
         resp.headers["Expires"] = "0"
+    # Starlette 只给 text/* 加 charset。application/json 不带字符集时，
+    # 浏览器会按 GBK 解读 UTF-8 正文，中文变成乱码。所有 JSON 接口在这里统一补上。
+    ctype = resp.headers.get("content-type", "")
+    if ctype.startswith("application/json") and "charset=" not in ctype.lower():
+        resp.headers["content-type"] = "application/json; charset=utf-8"
     return resp
 
 app.add_middleware(
