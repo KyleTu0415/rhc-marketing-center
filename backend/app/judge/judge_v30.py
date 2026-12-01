@@ -363,7 +363,7 @@ class Judge:
 
         # 平台特征在导航栏里，要用全文判
         f_plat_hits, f_plat_n = self.count(all_text, self.kw.get('platform') or [])
-        if f_plat_n >= 2:
+        if f_plat_n >= 2 and dev_n < 8:
             out.update({
                 'role': '平台与目录站', 'verdict': '不相关', 'step': 4,
                 'evidence': '平台特征词命中 %d 次：%s'
