@@ -183,9 +183,14 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 .judge-filter.is-on{border-color:var(--color-primary);box-shadow:0 0 0 3px rgba(200,16,46,0.12)}
 .judge-count{color:var(--color-text-secondary);font-size:12px}
 .judge-table-wrap{background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-md);overflow:auto;max-height:calc(100vh - 230px)}
-.judge-table{width:100%;border-collapse:collapse}
-.judge-table th{position:sticky;top:0;z-index:1;background:var(--color-surface);text-align:left;padding:10px 12px;border-bottom:1px solid var(--color-border);font-size:12px;font-weight:600;color:var(--color-text-secondary);white-space:nowrap}
-.judge-table td{padding:8px 12px;border-bottom:1px solid var(--color-border-light);vertical-align:top;word-break:break-word}
+.judge-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:15px;line-height:1.6}
+.judge-table th{position:sticky;top:0;z-index:1;background:var(--color-bg);text-align:left;padding:12px 14px;border-bottom:1px solid var(--color-border);font-size:14px;font-weight:700;color:#333;white-space:nowrap}
+.judge-table td{padding:12px 14px;border-bottom:1px solid var(--color-border-light);vertical-align:top;font-size:15px;line-height:1.6;overflow-wrap:break-word}
+.judge-col-judge{width:96px;white-space:nowrap}
+.judge-col-id{width:100px;white-space:nowrap}
+.judge-col-code{width:160px;white-space:nowrap}
+.judge-col-sort,.judge-col-on{width:64px;text-align:center;white-space:nowrap}
+.judge-col-ops{width:140px;white-space:nowrap}
 .judge-table tbody tr:hover td{background:var(--color-primary-xlight)}
 .judge-table tr.judge-row-off td{color:var(--color-text-tertiary)}
 .judge-ops{white-space:nowrap}
@@ -564,7 +569,6 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
     <section class="page" id="page-judge">
       <div class="page-header">
         <h2 id="judge-title">判型词表</h2>
-        <p>判断一家网站卖什么、值不值得跟，靠这五张表。改完立即生效，下一次判型就用新配置。</p>
       </div>
       <div class="judge-toolbar">
         <button class="btn btn-primary" onclick="judgeOpenCreate()">新增</button>
@@ -1132,7 +1136,7 @@ var JUDGE_TABLES = {
       {name: '判定', type: 'select', required: true,
        options: ['直接相关','待确认','不相关']},
       {name: '判据', type: 'text'},
-      {name: '典型案例', type: 'text'},
+      {name: '典型案例', type: 'text', table: false},
       {name: '排序', type: 'number'},
       {name: '启用', type: 'checkbox'}
     ]
@@ -1294,6 +1298,14 @@ function judgeMatch(row, q){
   if(onf && onf.value==='off' && row['启用']) return false;
   return true;
 }
+function judgeColClass(name){
+  if(name==='判定') return 'judge-col-judge';
+  if(name==='角色编号' || name==='规则编号') return 'judge-col-id';
+  if(name==='角色标识') return 'judge-col-code';
+  if(name==='排序') return 'judge-col-sort';
+  if(name==='启用') return 'judge-col-on';
+  return '';
+}
 function judgeRenderTable(){
   var wrap = document.getElementById('judge-table-wrap');
   var countEl = document.getElementById('judge-count');
@@ -1315,23 +1327,29 @@ function judgeRenderTable(){
   for(var i=0;i<rows.length;i++) if(judgeMatch(rows[i], q)) shown.push(rows[i]);
   var filtering = !!(q || (cat && cat.value) || (onf && onf.value));
   if(countEl) countEl.textContent = filtering ? (shown.length+' / '+rows.length+' 条') : (rows.length+' 条');
+  var tableFields = [];
+  for(var t=0;t<spec.fields.length;t++) if(spec.fields[t].table!==false) tableFields.push(spec.fields[t]);
   var html = '<table class="judge-table"><thead><tr>';
-  for(var c=0;c<spec.fields.length;c++) html += '<th>'+escHtml(spec.fields[c].name)+'</th>';
-  html += '<th>操作</th></tr></thead><tbody>';
+  for(var c=0;c<tableFields.length;c++){
+    var thCls = judgeColClass(tableFields[c].name);
+    html += '<th'+(thCls?' class="'+thCls+'"':'')+'>'+escHtml(tableFields[c].name)+'</th>';
+  }
+  html += '<th class="judge-col-ops">操作</th></tr></thead><tbody>';
   if(!shown.length){
-    html += '<tr><td class="judge-empty" colspan="'+(spec.fields.length+1)+'">没有匹配的记录</td></tr>';
+    html += '<tr><td class="judge-empty" colspan="'+(tableFields.length+1)+'">没有匹配的记录</td></tr>';
   }
   for(var r=0;r<shown.length;r++){
     var row = shown[r];
     html += '<tr class="'+(row['启用']?'':'judge-row-off')+'">';
-    for(var k=0;k<spec.fields.length;k++){
-      var f = spec.fields[k];
+    for(var k=0;k<tableFields.length;k++){
+      var f = tableFields[k];
       var val = f.type==='checkbox' ? (row[f.name] ? '是' : '否') : (row[f.name]==null?'':row[f.name]);
-      html += '<td>'+escHtml(val)+'</td>';
+      var tdCls = judgeColClass(f.name);
+      html += '<td'+(tdCls?' class="'+tdCls+'"':'')+'>'+escHtml(val)+'</td>';
     }
     var rid = escHtml(row.record_id);
     var busy = judgeBusyRecord === row.record_id;
-    html += '<td class="judge-ops"><button type="button" onclick="judgeOpenEdit(\''+rid+'\')">编辑</button>'
+    html += '<td class="judge-ops judge-col-ops"><button type="button" onclick="judgeOpenEdit(\''+rid+'\')">编辑</button>'
       + '<button type="button" onclick="judgeToggle(this,\''+rid+'\')"'+(busy?' disabled':'')+'>'+(busy?'处理中':(row['启用']?'停用':'启用'))+'</button>'
       + '<button type="button" class="judge-del" onclick="judgeDelete(this,\''+rid+'\')"'+(busy?' disabled':'')+'>'+(busy?'处理中':'删除')+'</button></td>';
     html += '</tr>';
