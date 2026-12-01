@@ -1,3 +1,4 @@
-
-# Local ops scripts with credentials
-ops/
+.DS_Store
+.venv/
+__pycache__/
+*.pyc
