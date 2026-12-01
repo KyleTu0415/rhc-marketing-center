@@ -545,7 +545,7 @@ function showAntibotGuide(opts){
     <main class="content-area">
     <section class="page active" id="page-signals">
     <div class="page-header">
-      <div><h2>商机信号</h2><p>点击「搜索新线索」主动发现潜在客户；新线索搜索完成后即进入公海池，刷新页面后可在下方「今日新入池」快速查看</p></div>
+      <div><h2>商机信号</h2><p>信号库 = 系统自动搜索并打标的待认领客户</p></div>
     </div>
     <!-- 主动获客行：始终可见 -->
     <div class="card" id="search-results-card">
@@ -565,13 +565,13 @@ function showAntibotGuide(opts){
     </div>
     <div class="card">
       <div class="card-header" style="flex-wrap:wrap;gap:8px 16px;justify-content:space-between;align-items:center">
-        <h3>公海线索池</h3>
+        <h3>信号库</h3>
         <span class="card-sub sig-stats" id="public-pool-stats">加载中…</span>
       </div>
       <div class="card-body" style="padding-top:0">
         <div id="public-pool-filters" style="display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:10px 0 12px;font-size:12.5px"></div>
         <div id="public-pool-list">
-          <div class="loading-state"><div class="spin"></div><div>正在加载公海线索…</div></div>
+          <div class="loading-state"><div class="spin"></div><div>正在加载信号库…</div></div>
         </div>
       </div>
     </div>
@@ -2902,10 +2902,10 @@ function loadPublicPool(forceRefresh, _retryAttempt){
     return;
   }
   if(el)el.innerHTML='<div class="loading-state"><div class="spin"></div><div>'
-    +(_retryAttempt>0?('服务重启中，正在自动重连（'+_retryAttempt+'/'+MAX_RETRY+'）…'):'正在加载公海线索…')
+    +(_retryAttempt>0?('服务重启中，正在自动重连（'+_retryAttempt+'/'+MAX_RETRY+'）…'):'正在加载信号库…')
     +'</div></div>';
   if(stats)stats.textContent='加载中…';
-  fetch('/api/leads/public',{headers:authHeaders(),cache:'no-store'})
+  fetch(publicPoolUrl(),{headers:authHeaders(),cache:'no-store'})
     .then(function(r){
       if(r.status===401)throw new Error('UNAUTHORIZED');
       if(!r.ok)throw new Error('HTTP '+r.status);
@@ -2914,19 +2914,6 @@ function loadPublicPool(forceRefresh, _retryAttempt){
     .then(function(d){
       if(!d||d.ok===false)throw new Error('bad payload');
       publicPoolLeads=Array.isArray(d.items)?d.items:(Array.isArray(d)?d:[]);
-      // Sort by score descending
-      /* 优化5：已认领线索位置锁定，仅未认领线索按评分排序 */
-        (function(){
-          var claimed=[],unclaimed=[];
-          for(var i=0;i<publicPoolLeads.length;i++){
-            var l=publicPoolLeads[i];
-            var cs=l['认领状态']||l.claim_status||'';
-            var cb=l['认领人']||l.claimer||l.claimed_by||'';
-            if(cs==='已认领'||cb)claimed.push(l);else unclaimed.push(l);
-          }
-          unclaimed.sort(function(a,b){return _sortByPriorityThenScore(a,b)});
-          publicPoolLeads=claimed.concat(unclaimed);
-        })();
       publicPoolLoaded=true;
       // 写入缓存
       publicPoolCache={items:publicPoolLeads.slice(),timestamp:Date.now()};
@@ -2945,9 +2932,9 @@ function loadPublicPool(forceRefresh, _retryAttempt){
       }
       if(el){
         if(msg==='UNAUTHORIZED'){
-          el.innerHTML='<div class="empty-state"><div class="es-icon">'+SIGNAL_ICON_WARN+'</div><div class="es-title">登录已过期</div><div class="es-desc">请先登录后查看公海线索。</div><div style="margin-top:14px"><a class="btn btn-primary btn-sm" href="login.html">去登录</a></div></div>';
+          el.innerHTML='<div class="empty-state"><div class="es-icon">'+SIGNAL_ICON_WARN+'</div><div class="es-title">登录已过期</div><div class="es-desc">请先登录后查看信号库。</div><div style="margin-top:14px"><a class="btn btn-primary btn-sm" href="login.html">去登录</a></div></div>';
         }else{
-          el.innerHTML='<div class="empty-state"><div class="es-icon">'+SIGNAL_ICON_WARN+'</div><div class="es-title">公海线索加载失败</div><div class="es-desc">可能是网络异常或服务暂不可用，请重试。</div><div style="margin-top:14px"><button class="btn btn-primary btn-sm" onclick="loadPublicPool(true,0)">重试加载</button></div></div>';
+          el.innerHTML='<div class="empty-state"><div class="es-icon">'+SIGNAL_ICON_WARN+'</div><div class="es-title">信号库加载失败</div><div class="es-desc">可能是网络异常或服务暂不可用，请重试。</div><div style="margin-top:14px"><button class="btn btn-primary btn-sm" onclick="loadPublicPool(true,0)">重试加载</button></div></div>';
         }
       }
       if(stats)stats.textContent='';
@@ -3008,7 +2995,8 @@ function normalizeLead(ld){
   var n={raw:ld};
   n.rid=leadPick(ld,['record_id','_record_id','id']);
   n.score=parseInt(leadPick(ld,['综合评分','score']),10)||0;
-  n.company=leadPick(ld,['公司名','公司机构','company_name','company'])||leadPick(ld,['标题','title'])||'（未知公司）';
+  n.company=leadPick(ld,['公司/机构','公司名','公司机构','company_name','company'])||leadPick(ld,['线索标题','标题','title'])||'（未知公司）';
+  n.verdict=leadPick(ld,['判型结果','verdict']);
   n.country=leadPick(ld,['国家','country']);
   if(!n.country){
     var region=leadPick(ld,['国家/地区','地区','region']);
@@ -3139,8 +3127,11 @@ function renderLeadCard(ld,scope){
   return h;
 }
 
-/* 公海池筛选（纯前端）：time=all/today/week，grade=all/A/B/C */
-var poolFilter={time:'all',grade:'all',priority:'all'};
+/* 信号库筛选：显示范围走接口，入池时间/评级/优先级仍在前端筛 */
+var poolFilter={time:'all',grade:'all',priority:'all',verdict:'all'};
+function publicPoolUrl(){
+  return '/api/leads/public?verdict_filter='+encodeURIComponent(poolFilter.verdict||'all');
+}
 function _poolDate(s){
   if(!s)return null;
   var m=String(s).trim().match(/(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[ T](\d{1,2}):(\d{1,2}))?/);
@@ -3175,9 +3166,16 @@ function renderPoolFilters(){
     '<span style="width:1px;height:16px;background:#eee"></span>'+
     seg('评级','grade',[{v:'all',t:'全部'},{v:'A',t:'A级'},{v:'B',t:'B级'},{v:'C',t:'C级'}])+
     '<span style="width:1px;height:16px;background:#eee"></span>'+
-    seg('市场优先级','priority',[{v:'all',t:'全部'},{v:'P0',t:'P0 重点'},{v:'P1',t:'P1 成熟'},{v:'P2',t:'P2 其他'},{v:'待识别',t:'待识别'}]);
+    seg('市场优先级','priority',[{v:'all',t:'全部'},{v:'P0',t:'P0 重点'},{v:'P1',t:'P1 成熟'},{v:'P2',t:'P2 其他'},{v:'待识别',t:'待识别'}])+
+    '<span style="width:1px;height:16px;background:#eee"></span>'+
+    seg('显示范围','verdict',[{v:'all',t:'全部'},{v:'qualified',t:'直接相关 + 待确认'},{v:'excluded',t:'仅不相关'}]);
   box.querySelectorAll('button[data-pf]').forEach(function(b){
-    b.onclick=function(){poolFilter[b.getAttribute('data-pf')]=b.getAttribute('data-v');renderPublicPool();};
+    b.onclick=function(){
+      var key=b.getAttribute('data-pf');
+      poolFilter[key]=b.getAttribute('data-v');
+      if(key==='verdict'){publicPoolCache=null;loadPublicPool(true);}
+      else renderPublicPool();
+    };
   });
 }
 function applyPoolFilters(leads){
@@ -3203,9 +3201,10 @@ function renderPublicPool(){
   var claimerName=getClaimerName();
   var filtered=applyPoolFilters(publicPoolLeads);
   var filtering=(poolFilter.time!=='all'||poolFilter.grade!=='all'||poolFilter.priority!=='all');
-  if(stats)stats.textContent=filtering
-    ?('筛选后 '+filtered.length+' / 共 '+publicPoolLeads.length+' 条公海线索')
-    :('共 '+publicPoolLeads.length+' 条公海线索 · P0优先 → 质量分降序');
+  var verdictOn=poolFilter.verdict&&poolFilter.verdict!=='all';
+  if(stats)stats.textContent=(filtering||verdictOn)
+    ?('筛选后 '+filtered.length+' / 共 '+publicPoolLeads.length+' 条信号')
+    :('共 '+publicPoolLeads.length+' 条信号 · 直接相关优先');
   if(!publicPoolLeads.length){
     el.innerHTML='<div class="empty-state"><div class="es-icon">'+SIGNAL_ICON_RSS+'</div><div class="es-title">暂无可认领的商机</div><div class="es-desc">点击「搜索新线索」，系统将实时全网检索南美/非洲/欧洲/东南亚的兽用器械买家。新线索搜索完成后即进入公海池，可在下方「今日新入池」中快速查看。</div></div>';
     return;
@@ -3228,6 +3227,7 @@ function renderCompactPoolCard(ld,claimerName){
   // 第一行：分数+标题
   h+='<div class="lpc-compact-row1">';
   h+=scoreBadgeHtml(n.score);
+  if(n.verdict)h+='<span class="lpc-claim-tag lpc-claim-free" style="font-size:10px">'+esc(n.verdict)+'</span>';
   if(n.grade)h+=gradeChipHtml(n.grade);
   h+='<span style="font-size:14px;font-weight:600;color:var(--color-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0" title="'+esc(n.company)+'">'+esc(n.company)+'</span>';
   if(n.isClaimed){
@@ -3339,7 +3339,7 @@ function enrichLead(rid,btn){
       }
       // 强制重拉公海，拉完同步重绘顶部「搜索结果」区，修按钮卡在"补全中"
       publicPoolCache=null;
-      fetch('/api/leads/public',{headers:authHeaders(),cache:'no-store'})
+      fetch(publicPoolUrl(),{headers:authHeaders(),cache:'no-store'})
         .then(function(r){return r.json();})
         .then(function(pd){
           if(pd&&pd.ok!==false&&Array.isArray(pd.items)){
@@ -3387,7 +3387,7 @@ function startEnrichmentPolling(){
       enrichmentPollGraceUntil=0;
       return;
     }
-    fetch('/api/leads/public',{headers:authHeaders(),cache:'no-store'})
+    fetch(publicPoolUrl(),{headers:authHeaders(),cache:'no-store'})
       .then(function(r){
         if(!r.ok)throw new Error('HTTP '+r.status);
         return r.json();
@@ -3395,18 +3395,6 @@ function startEnrichmentPolling(){
       .then(function(d){
         if(!d||d.ok===false)return;
         publicPoolLeads=Array.isArray(d.items)?d.items:(Array.isArray(d)?d:[]);
-        /* 优化5：已认领线索位置锁定，仅未认领线索按评分排序 */
-        (function(){
-          var claimed=[],unclaimed=[];
-          for(var i=0;i<publicPoolLeads.length;i++){
-            var l=publicPoolLeads[i];
-            var cs=l['认领状态']||l.claim_status||'';
-            var cb=l['认领人']||l.claimer||l.claimed_by||'';
-            if(cs==='已认领'||cb)claimed.push(l);else unclaimed.push(l);
-          }
-          unclaimed.sort(function(a,b){return _sortByPriorityThenScore(a,b)});
-          publicPoolLeads=claimed.concat(unclaimed);
-        })();
         publicPoolCache={items:publicPoolLeads.slice(),timestamp:Date.now()};
         renderPublicPool();
         rerenderSearchResultsFromPool(); // 顶部「搜索结果」与公海同步，补全状态不残留
@@ -3439,8 +3427,7 @@ function claimLead(rid,btn){
       loadMyCustomers(true);
       updateMcBadge();
     }else if(res.status===409){
-      var by=(res.data&&res.data.claimed_by)||'他人';
-      showToast('该线索已被 '+esc(by)+' 认领','error');
+      showToast((res.data&&res.data.message)||'该信号已被认领','error');
       publicPoolCache=null;
       loadPublicPool(true);
     }else if(res.status===401){

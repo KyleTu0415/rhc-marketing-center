@@ -763,6 +763,9 @@ LEADS_FIELD_MAP = {
     "系统排除": "系统排除",
     "市场优先级": "市场优先级",
     "观察标签": "观察标签",
+    "判型结果": "判型结果",
+    "判型角色": "判型角色",
+    "判型证据": "判型证据",
 }
 LEAD_ACTIVE_STATUS = ("跟进中", "已转客户")
 LEAD_STATUS_OPTIONS = ("跟进中", "已转客户", "已释放")
@@ -5794,6 +5797,135 @@ async def api_leads_search(request: Request, req: Optional[LeadSearchRequest] = 
             "message": "搜索已开始，请稍候查看结果"}
 
 
+_JUDGE_VERDICTS = ("直接相关", "待确认", "不相关")
+_JUDGE_ROLES = (
+    "兽用设备经销商", "兽用设备制造商", "非兽用设备商", "物资与耗材商", "药品商",
+    "医疗机构", "平台与目录站", "中国厂商海外站", "无法辨析",
+)
+_VERDICT_RANK = {"直接相关": 0, "待确认": 1, "不相关": 2}
+_judge_worker = None
+
+
+def _judge_engine():
+    """判型实例只建一次。用本地词表，不读飞书配置表。"""
+    global _judge_worker
+    if _judge_worker is None:
+        from app.judge.judge_v30 import Judge
+        _judge_worker = Judge()
+    return _judge_worker
+
+
+def _lead_site_url(rec: dict) -> str:
+    for key in ("官网", "website", "原文链接", "url"):
+        value = str(rec.get(key) or "").strip()
+        if value:
+            return value
+    return ""
+
+
+def _home_url(url: str) -> str:
+    from urllib.parse import urlparse
+    raw = (url or "").strip()
+    if raw and "://" not in raw:
+        raw = "https://" + raw
+    parsed = urlparse(raw)
+    host = (parsed.netloc or "").strip()
+    if not host:
+        return ""
+    scheme = parsed.scheme if parsed.scheme in ("http", "https") else "https"
+    return f"{scheme}://{host}/"
+
+
+def _judge_domain(home: str) -> str:
+    from urllib.parse import urlparse
+    host = (urlparse(home).netloc or "").lower()
+    if host.startswith("www."):
+        host = host[4:]
+    return host
+
+
+def _write_judge_fields(record_id: str, verdict: str, role: str, evidence: str):
+    if verdict not in _JUDGE_VERDICTS:
+        verdict = "待确认"
+    if role not in _JUDGE_ROLES:
+        role = "无法辨析"
+    _update_leads_record(record_id, {
+        "判型结果": verdict,
+        "判型角色": role,
+        "判型证据": (evidence or "")[:2000],
+    })
+
+
+def _judge_one_lead(rec: dict, judge):
+    """抓首页和最多 4 个产品页，判型后回写。单条失败写成待确认，不向外抛。"""
+    from app.judge.html_extract import find_product_links, html_to_judge_page
+
+    record_id = str(rec.get("record_id") or rec.get("_record_id") or "").strip()
+    if not record_id:
+        return
+    try:
+        home = _home_url(_lead_site_url(rec))
+        if not home:
+            raise RuntimeError("没有官网地址")
+        html = _http_get(home, timeout=12)
+        if not (html or "").strip():
+            raise RuntimeError("页面为空")
+        home_page = html_to_judge_page(html, home)
+        home_page["level"] = "home"
+        pages = [home_page]
+        for link in find_product_links(html, home, limit=4):
+            try:
+                sub = _http_get(link, timeout=12)
+            except Exception as sub_err:
+                print(f"[judge] 产品页抓取失败 {link}: {sub_err}")
+                continue
+            if not (sub or "").strip():
+                continue
+            product_page = html_to_judge_page(sub, link)
+            product_page["level"] = "product"
+            pages.append(product_page)
+        result = judge.judge({"domain": _judge_domain(home), "pages": pages})
+        _write_judge_fields(
+            record_id,
+            result.get("verdict") or "",
+            result.get("role") or "",
+            result.get("evidence") or "",
+        )
+    except Exception as e:
+        reason = str(e).strip() or type(e).__name__
+        print(f"[judge] 线索判型失败 {record_id}: {reason}")
+        _write_judge_fields(record_id, "待确认", "无法辨析", f"官网抓取失败：{reason}")
+
+
+def judge_new_leads(lead_records):
+    """并发判型一批新线索。同时最多 5 条，单条失败不阻塞其余。"""
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    records = [
+        r for r in (lead_records or [])
+        if str(r.get("record_id") or r.get("_record_id") or "").strip()
+    ]
+    if not records:
+        return
+    judge = _judge_engine()
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        futures = [pool.submit(_judge_one_lead, rec, judge) for rec in records]
+        for future in as_completed(futures):
+            try:
+                future.result()
+            except Exception as e:
+                print(f"[judge] 判型线程异常: {e}")
+    _invalidate_leads_cache()
+
+
+def _start_judge_background(lead_records):
+    """搜索写库后后台判型，不阻塞搜索返回。"""
+    records = list(lead_records or [])
+    if not records:
+        return
+    threading.Thread(target=judge_new_leads, args=(records,), daemon=True).start()
+
+
 def _run_lead_search_job(max_results: int = 30, custom_queries: Optional[list] = None,
                          round_id: int = 0):
     """后台执行完整搜索管线（迁移公海→全网搜索→去重→写入飞书→启动评分/补搜）。
@@ -5946,6 +6078,10 @@ def _run_lead_search_job(max_results: int = 30, custom_queries: Optional[list] =
         if not _stale():
             _last_search_record_ids = [l["_record_id"] for l in leads_with_record_ids if l.get("_record_id")]
         _invalidate_leads_cache()
+        _start_judge_background([
+            {"record_id": lead.get("_record_id"), "官网": lead.get("website") or ""}
+            for lead in leads_with_record_ids if lead.get("_record_id")
+        ])
 
         # 4) 后台异步 Coze 评分 + 补搜（不阻塞 API 返回）
         # 三档分流（IT 2026-09-20）：规则已完全定性的（竞品/黄页/平台/新闻/导航/同行/假标题/
@@ -7091,26 +7227,50 @@ class ClaimByRecordRequest(BaseModel):
     claimer: str = ""
 
 
+def _filter_public_leads(all_leads, verdict_filter: str = "all") -> list:
+    """信号库：未认领、未被系统排除、入池 30 天内，再按判型筛选。"""
+    mode = (verdict_filter or "all").strip().lower()
+    if mode not in ("all", "qualified", "excluded"):
+        mode = "all"
+    now = datetime.now(timezone(timedelta(hours=8)))
+    cutoff = (now - timedelta(days=30)).strftime("%Y-%m-%d %H:%M:%S")
+    leads = []
+    for ld in all_leads:
+        if (ld.get("系统排除") or "").strip():
+            continue
+        if (ld.get("认领状态") or "").strip() != "未认领":
+            continue
+        pool_time = (ld.get("入池时间") or "").strip()
+        if not pool_time or pool_time < cutoff:
+            continue
+        verdict = (ld.get("判型结果") or "").strip()
+        if mode == "qualified" and verdict not in ("直接相关", "待确认"):
+            continue
+        if mode == "excluded" and verdict != "不相关":
+            continue
+        leads.append(ld)
+
+    def _sort_key(item):
+        verdict = (item.get("判型结果") or "").strip()
+        try:
+            score = float(item.get("综合评分") or 0)
+        except (TypeError, ValueError):
+            score = 0
+        return (_VERDICT_RANK.get(verdict, 3), -score)
+
+    leads.sort(key=_sort_key)
+    return leads
+
+
 @app.get("/api/leads/public")
-async def api_leads_public(request: Request):
-    """公海池：返回已进入公海池且在30天有效期内的线索，按综合评分降序。需JWT认证。"""
+async def api_leads_public(request: Request, verdict_filter: str = "all"):
+    """信号库：未认领线索。verdict_filter=all|qualified|excluded。需JWT认证。"""
     token = _get_token_from_request(request)
     if not token or not _verify_token(token):
         return JSONResponse({"ok": False, "message": "未登录或登录已过期"}, status_code=401)
     try:
         all_leads = _fetch_leads(force_refresh=True)
-        # 过滤：只返回有「入池时间」且在30天内的线索
-        now = datetime.now(timezone(timedelta(hours=8)))
-        cutoff = (now - timedelta(days=30)).strftime("%Y-%m-%d %H:%M:%S")
-        leads = []
-        for ld in all_leads:
-            # AI/规则判定为非买家（目录/平台/新闻/导航/同行制造商）的记录只标记不删除，公海池不展示
-            if (ld.get("系统排除") or "").strip():
-                continue
-            pool_time = (ld.get("入池时间") or "").strip()
-            if pool_time and pool_time >= cutoff:
-                leads.append(ld)
-        leads.sort(key=lambda x: float(x.get("综合评分") or 0), reverse=True)
+        leads = _filter_public_leads(all_leads, verdict_filter)
         return {"ok": True, "items": leads, "stats": {"total": len(leads)}}
     except Exception as e:
         print(f"[leads] 公海池读取失败: {e}")
@@ -7145,6 +7305,48 @@ async def api_leads_my(request: Request):
         return JSONResponse({"ok": False, "message": f"读取私海池失败：{e}"}, status_code=502)
 
 
+_claim_locks_guard = threading.Lock()
+_claim_locks = {}
+
+
+def _claim_record_lock(record_id: str):
+    with _claim_locks_guard:
+        lock = _claim_locks.get(record_id)
+        if lock is None:
+            lock = threading.Lock()
+            _claim_locks[record_id] = lock
+        return lock
+
+
+def _claim_lead_if_free(record_id: str, claimer: str) -> dict:
+    """认领防撞。飞书批量更新没有「按字段条件更新」和 affected_rows，
+    同一进程内用记录锁串行，读到认领人仍为空才写，写完再读一次确认。"""
+    with _claim_record_lock(record_id):
+        tid = _ensure_leads_table()
+        resp = _feishu_api("GET", f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records/{record_id}")
+        rec = (resp.get("data") or {}).get("record") or {}
+        if not rec:
+            return {"ok": False, "conflict": False, "message": "线索不存在"}
+        fields = rec.get("fields") or {}
+        current_status = _tv(fields.get("认领状态"))
+        current_claimer = _tv(fields.get("认领人")).strip()
+        if current_status == "已认领" or current_claimer:
+            return {"ok": False, "conflict": True, "message": "该信号已被认领",
+                    "claimed_by": current_claimer}
+        now_iso = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S")
+        _feishu_api(
+            "PUT",
+            f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records/{record_id}",
+            {"fields": {"认领状态": "已认领", "认领人": claimer, "认领时间": now_iso}})
+        check = _feishu_api("GET", f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records/{record_id}")
+        got = _tv(((check.get("data") or {}).get("record") or {}).get("fields", {}).get("认领人")).strip()
+        if got != claimer:
+            return {"ok": False, "conflict": True, "message": "该信号已被认领",
+                    "claimed_by": got}
+        _invalidate_leads_cache()
+        return {"ok": True, "message": "已成功认领线索", "claimer": claimer, "claim_time": now_iso}
+
+
 @app.post("/api/leads/claim/{record_id}")
 async def api_leads_claim_by_record(record_id: str, req: ClaimByRecordRequest, request: Request):
     """公海池认领线索（先到先得）。认领人取登录用户姓名，忽略请求体 claimer。需JWT认证。观察者只读。"""
@@ -7159,26 +7361,17 @@ async def api_leads_claim_by_record(record_id: str, req: ClaimByRecordRequest, r
     if not claimer:
         return JSONResponse({"ok": False, "message": "缺少认领人信息"}, status_code=400)
     try:
-        tid = _ensure_leads_table()
-        # 先查当前线索状态
-        resp = _feishu_api("GET", f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records/{record_id}")
-        rec = resp.get("data", {}).get("record", {})
-        fields = rec.get("fields", {})
-        current_status = _tv(fields.get("认领状态"))
-        current_claimer = _tv(fields.get("认领人"))
-        if current_status == "已认领" and current_claimer:
-            return JSONResponse({"ok": False, "error": f"已被{current_claimer}认领"}, status_code=409)
-        # 未认领，执行认领
-        now_iso = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S")
-        _feishu_api(
-            "PUT",
-            f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records/{record_id}",
-            {"fields": {"认领状态": "已认领", "认领人": claimer, "认领时间": now_iso}})
-        _invalidate_leads_cache()
-        return {"ok": True, "message": f"已成功认领线索", "claimer": claimer, "claim_time": now_iso}
+        result = _claim_lead_if_free(record_id, claimer)
     except Exception as e:
         print(f"[leads] 认领失败（{record_id}）: {e}")
         return JSONResponse({"ok": False, "message": f"认领失败：{e}"}, status_code=502)
+    if not result.get("ok"):
+        status = 409 if result.get("conflict") else 404
+        return JSONResponse(
+            {"ok": False, "message": result.get("message") or "该信号已被认领",
+             "claimed_by": result.get("claimed_by") or ""},
+            status_code=status)
+    return result
 
 
 class ReleaseByRecordRequest(BaseModel):
