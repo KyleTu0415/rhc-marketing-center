@@ -578,10 +578,10 @@ function showAntibotGuide(opts){
     <div class="card">
       <div class="card-header"><h3>信源覆盖与处理规则</h3><span class="card-sub">规则说明 · 正式版以技术评估为准</span></div>
       <div class="card-body">
-        <div class="intel-point"><span class="ip-tag">已接入</span><div><strong>公开行业资讯：</strong>系统每日采集海外兽医/医疗行业公开新闻与行业资讯，AI 自动识别诊所扩张、招标采购、展会机会、渠道动态、采购动态等商机信号；每条信号附<strong>原文链接</strong>，可一键跳转核验。</div></div>
+        <div class="intel-point"><span class="ip-tag">已接入</span><div><strong>Google 关键词搜索：</strong>系统按市场配置的关键词调用 Google 搜索，自动去重、过滤平台与目录站，抓取公司官网判型。每条线索附<strong>原文链接</strong>，可一键跳转核验。</div></div>
         <div class="intel-point"><span class="ip-tag">接入中</span><div><strong>B2B 平台询盘：</strong>阿里国际站、Made-in-China 询盘与采购信息自动采集（部分接口受平台规则限制，接入方式待评估）。</div></div>
         <div class="intel-point"><span class="ip-tag">接入中</span><div><strong>展会名录与官网询盘：</strong>VMX、WVC 等展会名片与参展商名录导入；官网询盘表单、企业社媒消息统一汇入信号流（正式版上线）。</div></div>
-        <div style="margin-top:12px;font-size:12px;color:var(--color-text-tertiary);line-height:1.8">正式版由 AI 定时采集 → 初筛去噪 → 分级推送。信号分三档：<strong>立即跟进</strong>（高意向 · 24 小时内响应）、<strong>建议跟进</strong>（中意向 · 3 日内）、<strong>待核实</strong>（信息不足，补齐后再分级），与客户档案的 A/B/C 分级相互独立。处理流程：线上信号进公共池，<strong>认领</strong>即锁定归属（其他销售不可见联系方式，防止撞单）；线下信号（展会扫码、手动录入）录入即自动归属接待人，无需认领。归属后在时效内发开发信 → 客户回复确认后转为客户，档案自动建立并完成 A/B/C 分级；<strong>14 天</strong>无跟进自动释放回公共池。被过滤的噪音进入噪音列表，可逐条核查、误判可捞回。</div>
+        <div style="margin-top:12px;font-size:12px;color:var(--color-text-tertiary);line-height:1.8">正式版由 AI 按需搜索 → 初筛去噪 → 分级推送。判定分三档：<strong>直接相关</strong>（官网能看到兽用医疗设备或代理竞品）、<strong>待确认</strong>（官网打不开或看不出结论）、<strong>不相关</strong>（官网看不到兽用医疗设备）。处理流程：线上信号进公共池，<strong>认领</strong>即锁定归属（其他销售不可见联系方式，防止撞单）；线下信号（展会扫码、手动录入）录入即自动归属接待人，无需认领。归属后在时效内发开发信 → 客户回复确认后转为客户，档案自动建立。被过滤的噪音进入噪音列表，可逐条核查、误判可捞回。</div>
       </div>
     </div>
     </section>
@@ -2983,6 +2983,8 @@ function normalizeLead(ld){
   n.score=parseInt(leadPick(ld,['综合评分','score']),10)||0;
   n.company=leadPick(ld,['公司/机构','公司名','公司机构','company_name','company'])||leadPick(ld,['线索标题','标题','title'])||'（未知公司）';
   n.verdict=leadPick(ld,['判型结果','verdict']);
+  n.role=leadPick(ld,['判型角色','role']);
+  n.pageType=leadPick(ld,['页面类型','page_type']);
   n.country=leadPick(ld,['国家','country']);
   if(!n.country){
     var region=leadPick(ld,['国家/地区','地区','region']);
@@ -3150,7 +3152,7 @@ function renderPoolFilters(){
   box.innerHTML=
     seg('入池时间','time',[{v:'all',t:'全部'},{v:'today',t:'今日新入池'},{v:'week',t:'近7天'}])+
     '<span style="width:1px;height:16px;background:#eee"></span>'+
-    seg('显示范围','verdict',[{v:'all',t:'全部'},{v:'qualified',t:'直接相关 + 待确认'},{v:'excluded',t:'仅不相关'}]);
+    seg('显示范围','verdict',[{v:'all',t:'全部'},{v:'qualified',t:'直接相关'},{v:'pending',t:'待确认'},{v:'excluded',t:'不相关'}]);
   box.querySelectorAll('button[data-pf]').forEach(function(b){
     b.onclick=function(){
       var key=b.getAttribute('data-pf');
@@ -3197,26 +3199,38 @@ function renderCompactPoolCard(ld,claimerName){
   var isMine=n.claimer&&claimerName&&n.claimer===claimerName;
   var cardClass='lead-public-card'+((n.isClaimed&&!isMine)?' claimed':'');
   var ridAttr=esc(String(n.rid));
+  var cardTitle=n.company;
+  if(!cardTitle||cardTitle==='（未知公司）'){
+    var host='';
+    if(n.website){
+      try{ host=(new URL(n.website).hostname||'').replace(/^www\./i,''); }catch(e){ host=''; }
+    }
+    if(!host&&n.sourceUrl){
+      try{ host=(new URL(n.sourceUrl).hostname||'').replace(/^www\./i,''); }catch(e){ host=''; }
+    }
+    cardTitle=host||'（未知）';
+  }
   var h='<div class="'+cardClass+'" id="lpc-card-'+ridAttr+'">';
-  // 第一行：分数+标题
   h+='<div class="lpc-compact-row1">';
-  h+=scoreBadgeHtml(n.score);
-  if(n.verdict)h+='<span class="lpc-claim-tag lpc-claim-free" style="font-size:10px">'+esc(n.verdict)+'</span>';
-  if(n.grade)h+=gradeChipHtml(n.grade);
-  h+='<span style="font-size:14px;font-weight:600;color:var(--color-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0" title="'+esc(n.company)+'">'+esc(n.company)+'</span>';
+  if(n.role)h+='<span class="lpc-claim-tag" style="font-size:11px;background:#F5F6F8;color:#6B7280;border-radius:20px;padding:3px 12px">'+esc(n.role)+'</span>';
+  if(n.verdict){
+    var verdictStyle={
+      '直接相关':'background:#E8F5E9;color:#2E7D32',
+      '待确认':'background:#FFF8E1;color:#F57C00',
+      '不相关':'background:#F0F2F3;color:#637089'
+    };
+    var vs=verdictStyle[n.verdict]||'background:#F0F2F3;color:#637089';
+    h+='<span class="lpc-claim-tag" style="font-size:10px;'+vs+'">'+esc(n.verdict)+'</span>';
+  }
+  if(n.pageType==='competitor')h+='<span class="lpc-claim-tag" style="font-size:10px;background:#FFF3E0;color:#E65100">设备竞品</span>';
   if(n.isClaimed){
     if(isMine)h+='<span class="lpc-claim-tag lpc-claim-mine" style="font-size:10px">已认领</span>';
     else h+='<span class="lpc-claim-tag lpc-claim-other" style="font-size:10px">'+esc(n.claimer||'他人')+'</span>';
   }
+  h+='<span style="margin-left:auto;font-size:12px;color:#637089;white-space:nowrap">🌍 '+esc(n.country||'未知')+'</span>';
   h+='</div>';
-  // 第二行：国家、行业、渠道等
-  h+='<div class="lpc-compact-row2">';
-  var tags=[];
-  if(n.country)tags.push('🌍 '+esc(n.country));
-  if(n.industry)tags.push('🏭 '+esc(n.industry));
-  if(n.product)tags.push('📦 '+esc(n.product));
-  h+=tags.join('<span class="lpc-sep">·</span>');
-  if(!tags.length)h+='<span style="color:var(--color-text-tertiary)">暂无详细信息</span>';
+  h+='<div class="lpc-compact-row2" style="display:block">';
+  h+='<div style="font-size:14px;font-weight:600;color:#1F2937;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden" title="'+esc(cardTitle)+'">'+esc(cardTitle)+'</div>';
   h+='</div>';
   // 第三行：认领、补全信息、查看来源
   h+='<div class="lpc-compact-row3">';

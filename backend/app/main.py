@@ -7359,7 +7359,7 @@ class ClaimByRecordRequest(BaseModel):
 def _filter_public_leads(all_leads, verdict_filter: str = "all") -> list:
     """信号库：未认领、未被系统排除、入池 30 天内，再按判型筛选。"""
     mode = (verdict_filter or "all").strip().lower()
-    if mode not in ("all", "qualified", "excluded"):
+    if mode not in ("all", "qualified", "pending", "excluded"):
         mode = "all"
     now = datetime.now(timezone(timedelta(hours=8)))
     cutoff = (now - timedelta(days=30)).strftime("%Y-%m-%d %H:%M:%S")
@@ -7373,7 +7373,9 @@ def _filter_public_leads(all_leads, verdict_filter: str = "all") -> list:
         if not pool_time or pool_time < cutoff:
             continue
         verdict = (ld.get("判型结果") or "").strip()
-        if mode == "qualified" and verdict not in ("直接相关", "待确认"):
+        if mode == "qualified" and verdict != "直接相关":
+            continue
+        if mode == "pending" and verdict != "待确认":
             continue
         if mode == "excluded" and verdict != "不相关":
             continue
@@ -7393,7 +7395,7 @@ def _filter_public_leads(all_leads, verdict_filter: str = "all") -> list:
 
 @app.get("/api/leads/public")
 async def api_leads_public(request: Request, verdict_filter: str = "all"):
-    """信号库：未认领线索。verdict_filter=all|qualified|excluded。需JWT认证。"""
+    """信号库：未认领线索。verdict_filter=all|qualified|pending|excluded。需JWT认证。"""
     token = _get_token_from_request(request)
     if not token or not _verify_token(token):
         return JSONResponse({"ok": False, "message": "未登录或登录已过期"}, status_code=401)
