@@ -3475,6 +3475,10 @@ def _platform_mark_hit(host: str, mark: str) -> bool:
     return key in h.split(".")
 
 
+def _is_competitor_host(host: str) -> bool:
+    return any(mark in host for mark in _COMPETITOR_HOST_MARKS)
+
+
 def _is_junk_result_url(url: str) -> bool:
     try:
         from urllib.parse import urlparse
@@ -3482,9 +3486,6 @@ def _is_junk_result_url(url: str) -> bool:
     except Exception:
         return True
     if not host:
-        return True
-    # 竞品域名：保持精确子串（防止误挡同主域名的企业官网）
-    if any(mark in host for mark in _COMPETITOR_HOST_MARKS):
         return True
     # 平台/目录/二手等：按域名主体匹配，覆盖全部国别后缀
     if any(_platform_mark_hit(host, m) for m in _JUNK_HOST_MARKS):
@@ -3573,72 +3574,115 @@ def _tavily_api_search(query: str, timeout: int = 8) -> list:
     return out
 
 
+def _serpapi_search(query: str, num: int = 10, start: int = 0, timeout: int = 20) -> list:
+    """SerpAPI Google 搜索。返回 [{title, url, snippet}]。异常不吞。"""
+    import urllib.parse as _up
+    import urllib.request as _ur
+    import urllib.error as _ue
+    key = (os.getenv("SERPAPI_KEY") or "").strip()
+    if not key:
+        print("[serpapi] SERPAPI_KEY 未配置")
+        raise RuntimeError("SERPAPI_KEY 未配置")
+    qs = _up.urlencode({
+        "engine": "google",
+        "q": query,
+        "api_key": key,
+        "gl": "tr",
+        "hl": "tr",
+        "google_domain": "google.com.tr",
+        "num": num,
+        "start": start,
+    })
+    url = "https://serpapi.com/search?" + qs
+
+    def _once():
+        req = _ur.Request(url, headers={"Accept": "application/json"}, method="GET")
+        try:
+            with _ur.urlopen(req, timeout=timeout) as resp:
+                return getattr(resp, "status", 200), resp.read().decode("utf-8", "ignore")
+        except _ue.HTTPError as e:
+            return e.code, ""
+
+    def _call(max_attempts=2):
+        last = None
+        for attempt in range(max_attempts):
+            try:
+                return _once()
+            except (TimeoutError, _ue.URLError) as exc:
+                last = exc
+                if max_attempts == 1:
+                    print("[serpapi] start=10 超时，跳过第二页")
+                    raise RuntimeError("start=10 超时，跳过第二页") from last
+                print(f"[serpapi] 读取超时，第 {attempt + 1} 次")
+        print("[serpapi] SerpAPI 请求失败：超时")
+        raise RuntimeError("SerpAPI 请求失败：超时") from last
+
+    # 第二页超时不重试。第一页仍重试一次。
+    _attempts = 1 if start == 10 else 2
+    code, body = _call(_attempts)
+    if code != 200:
+        if code == 401:
+            print("[serpapi] SerpAPI Key 无效")
+            raise RuntimeError("SerpAPI Key 无效")
+        if code == 429:
+            print("[serpapi] SerpAPI 配额已用完")
+            raise RuntimeError("SerpAPI 配额已用完")
+        code, body = _call(_attempts)
+        if code == 401:
+            print("[serpapi] SerpAPI Key 无效")
+            raise RuntimeError("SerpAPI Key 无效")
+        if code == 429:
+            print("[serpapi] SerpAPI 配额已用完")
+            raise RuntimeError("SerpAPI 配额已用完")
+        if code != 200:
+            print(f"[serpapi] SerpAPI 请求失败：{code}")
+            raise RuntimeError(f"SerpAPI 请求失败：{code}")
+    data = json.loads(body) if body else {}
+    organic = data.get("organic_results")
+    if not organic:
+        print("[serpapi] SerpAPI 无结果")
+        return []
+    return [{
+        "title": item["title"],
+        "url": item["link"],
+        "snippet": item.get("snippet", ""),
+    } for item in organic]
+
+
 def _multi_engine_search(query: str, timeout: int = 6, skip_brave: bool = False,
                          deadline: float = None) -> list:
-    """主动获客单查询：有 TAVILY_API_KEY 优先 Tavily，其次 Brave；否则/失败再回退
-    DDG GET → DDG POST → Bing。每个引擎结果先过滤聚合站，干净结果命中即返回；
-    每个引擎真实状态写入 _lead_search_diag，避免静默吞错导致"假无线索"。
-    skip_brave=True：熔断/免费回退模式，只打免费引擎。
-    deadline=time.monotonic() 截止点：超过后免费引擎直接放弃（30秒短上限）。
-    Brave 欠费/限流/熔断异常直接上抛，由搜索主循环决定是否熔断整轮。"""
-    import urllib.parse as _up
-    import time as _time
-    base_headers = {
-        "User-Agent": _FIND_UA,
-        "Accept": "text/html,application/xhtml+xml",
-        "Accept-Language": "en-US,en;q=0.9",
-    }
-    q = _up.urlencode({"q": query})
-    engines = []
-    # Tavily 作为优先 API 引擎（Brave 额度耗尽时的过渡方案），失败为普通异常并继续回退
-    if os.environ.get("TAVILY_API_KEY", "").strip():
-        engines.append(("tavily", None, None, None, None, "tavily"))
-    if os.environ.get("BRAVE_API_KEY", "").strip() and not skip_brave:
-        engines.append(("brave", None, None, None, _brave_api_search, "brave"))
-    engines += [
-        ("ddg_get", "https://html.duckduckgo.com/html/?" + q,
-         dict(base_headers), None, _parse_ddg_html_results, "http"),
-        ("ddg_post", "https://html.duckduckgo.com/html/",
-         {**base_headers, "Content-Type": "application/x-www-form-urlencoded",
-          "Referer": "https://html.duckduckgo.com/"}, q, _parse_ddg_html_results, "http"),
-        ("bing", "https://www.bing.com/search?" + _up.urlencode({"q": query, "count": "20"}),
-         dict(base_headers), None, _parse_bing_html_results, "http"),
-    ]
-    for name, url, headers, data, parser, kind in engines:
-        # 免费回退模式：普通引擎受 30 秒总预算约束，超时即放弃，不再干等
-        if kind != "brave" and deadline is not None and _time.monotonic() > deadline:
-            _lead_search_diag["engine_status"][name] = "免费回退总预算超时，跳过"
-            continue
-        try:
-            if kind == "brave":
-                raw = _brave_api_search(query, timeout)
-                code_note = "api"
-            elif kind == "tavily":
-                raw = _tavily_api_search(query, timeout)
-                code_note = "api"
-            else:
-                code, body = _http_fetch_with_headers(url, headers, timeout, data)
-                code_note = f"http{code}"
-                if not body:
-                    _lead_search_diag["engine_status"][name] = f"空响应({code_note})"
-                    continue
-                low_head = body[:4000].lower()
-                if "anomaly" in low_head or ("challenge" in low_head and name.startswith("ddg")):
-                    _lead_search_diag["engine_status"][name] = f"被限流/验证页({code_note})"
-                    continue
-                raw = parser(body)
-            clean, junk_n = _filter_junk_results(raw)
-            _lead_search_diag["engine_status"][name] = (
-                f"{code_note}/原始{len(raw)}/过滤聚合{junk_n}/有效{len(clean)}")
-            if clean:
-                _lead_search_diag["last_ok_engine"] = name
-                return clean
-        except (BraveBillingError, BraveRateLimitError, BraveCircuitOpenError):
-            raise  # 熔断类异常上抛，主循环据此快速结束
-        except Exception as e:
-            _lead_search_diag["engine_status"][name] = type(e).__name__
-            continue
-    return []
+    """只调 SerpAPI。返回 [{title, url, snippet}]。
+
+    每个词搜两页，start=0 和 start=10，各 num=10，合并后再去重过滤。
+    两页之间隔 1.1 秒。第二页超时或报错只记日志，用第一页的结果继续。
+    timeout、skip_brave、deadline 保留签名，上游还在传。
+    skip_brave 和 deadline 不再使用。timeout 是旧引擎的短超时，不往下传。
+    """
+    # skip_brave、deadline 保留给调用方，SerpAPI 不再使用。
+    raw = []
+    failed_pages = 0
+    try:
+        raw.extend(_serpapi_search(query, num=10, start=0, timeout=20))
+    except RuntimeError as exc:
+        if "超时" not in str(exc):
+            raise
+        failed_pages += 1
+        print("[serpapi] start=0 超时，本词第一页跳过")
+    time.sleep(1.1)
+    try:
+        raw.extend(_serpapi_search(query, num=10, start=10, timeout=20))
+    except Exception as exc:
+        failed_pages += 1
+        if "跳过第二页" not in str(exc):
+            print(f"[serpapi] start=10 失败，用第一页继续：{exc}")
+    clean, junk_n = _filter_junk_results(raw)
+    note = f"原始{len(raw)}/过滤聚合{junk_n}/有效{len(clean)}"
+    if failed_pages:
+        note += f"/超时页{failed_pages}"
+    _lead_search_diag["engine_status"]["serpapi"] = note
+    if clean:
+        _lead_search_diag["last_ok_engine"] = "serpapi"
+    return clean
 
 
 def _search_ddg_leads(query: str, timeout: int = 8, skip_brave: bool = False,
@@ -4858,6 +4902,7 @@ def _fetch_official_site_contacts(website: str, company: str = "") -> dict:
     if not root:
         return result
     # 已知强反爬域名：机房 IP 的轻量请求拿不到真实页面，直接标记转人工，不浪费请求
+    _host = ""
     try:
         from urllib.parse import urlparse as _up
         _host = _up(root).netloc.lower()
@@ -4871,7 +4916,7 @@ def _fetch_official_site_contacts(website: str, company: str = "") -> dict:
     # 安全闸门：必须是真实企业站，且不是目录/平台/政府/社媒等非公司主体
     if not _real_website(root + "/"):
         return result
-    if _is_junk_result_url(root + "/") or _is_gov_edu_result(root + "/"):
+    if _is_competitor_host(_host) or _is_junk_result_url(root + "/") or _is_gov_edu_result(root + "/"):
         return result
     try:
         from urllib.parse import urlparse
@@ -4944,7 +4989,14 @@ async def light_enrich_lead(company_name: str, country: str, website_hint: str =
         # ---- 第一步：若已确认真实官网，直接登录联系页取联系方式（成功率远高于摘要正则） ----
         official_site = ""
         hint_root = _site_root(website_hint or "")
+        hint_host = ""
+        try:
+            from urllib.parse import urlparse
+            hint_host = urlparse(hint_root or "").netloc.lower()
+        except Exception:
+            hint_host = ""
         if hint_root and _real_website(hint_root + "/") \
+                and not _is_competitor_host(hint_host) \
                 and not _is_junk_result_url(hint_root + "/") and not _is_gov_edu_result(hint_root + "/"):
             official_site = hint_root
             result["website"] = website_hint
@@ -4983,7 +5035,14 @@ async def light_enrich_lead(company_name: str, country: str, website_hint: str =
                             # 搜索刚发现的官网也尝试登录直取（仅一次，避免拖慢）
                             if not official_site:
                                 found_root = _site_root(u)
-                                if found_root and not _is_junk_result_url(found_root + "/"):
+                                found_host = ""
+                                try:
+                                    from urllib.parse import urlparse
+                                    found_host = urlparse(found_root or "").netloc.lower()
+                                except Exception:
+                                    found_host = ""
+                                if found_root and not _is_competitor_host(found_host) \
+                                        and not _is_junk_result_url(found_root + "/"):
                                     sc = await asyncio.get_event_loop().run_in_executor(
                                         None, _fetch_official_site_contacts, u, company_name)
                                     result["email_pattern"] = result["email_pattern"] or sc.get("email", "")
@@ -5750,7 +5809,7 @@ async def api_leads_search(request: Request, req: Optional[LeadSearchRequest] = 
     force_refresh = False
     custom_queries = None
     if req:
-        max_results = min(req.max_results or 30, 50)
+        max_results = min(req.max_results or 30, 2000)
         force_refresh = req.force_refresh or False
         if req.queries:
             # 自定义 query 仅管理员可用（用于分布校准），普通销售忽略此项
