@@ -3711,6 +3711,15 @@ _PRODUCT_GENERIC_WORDS = {
     "equipamento", "equipamentos", "mascotas", "mascote", "animalia",
     "para", "com", "por", "venta", "precio", "compra", "produto", "produtos",
     "producto", "productos", "categoria", "categoría", "tienda",
+    # 土耳其语产品/角色通名（已按 ş→s ğ→g ı→i ö→o ü→u ç→c 归一化）
+    "anestezi", "cihaz", "cihazlar", "cihazlari", "cihazi", "cihazlarin",
+    "medikal", "veteriner", "veterinerlik", "tibbi", "tip",
+    "makine", "makinesi", "makineleri", "ekipman", "ekipmani", "ekipmanlari",
+    "urun", "urunleri", "urunler", "hizmet", "hizmetleri", "hizmetler",
+    "saglik", "distributor", "distributoru", "distributorleri",
+    "tedarikci", "tedarikcisi", "ithalatci", "ithalatcisi",
+    "toptanci", "toptancisi", "bayi", "bayisi", "satici", "saticisi",
+    "uretici", "ureticisi", "imalatci", "imalatcisi",
 }
 
 
@@ -3774,11 +3783,22 @@ def _brand_from_domain(url: str) -> str:
         return ""
 
 
+def _fold_turkish(s: str) -> str:
+    """土耳其字母折成 ASCII。İ 必须在 lower 之前替换，lower 之后要清掉组合附加点。"""
+    s = s.replace("İ", "i").replace("Ş", "s").replace("Ğ", "g")
+    s = s.lower()
+    s = s.replace("\u0307", "")
+    for src, dst in (("ş", "s"), ("ğ", "g"), ("ı", "i"), ("ö", "o"), ("ü", "u"), ("ç", "c")):
+        s = s.replace(src, dst)
+    return s
+
+
 def _is_product_phrase(name: str) -> bool:
     """标题/公司名是否只是纯产品短语（没有任何品牌专名）。"""
     if not name:
         return True
-    toks = [t for t in re.findall(r"[a-z0-9]+", name.lower())]
+    folded = _fold_turkish(name)
+    toks = [t for t in re.findall(r"[a-z0-9]+", folded)]
     if not toks:
         return True
     brand_words = [t for t in toks if t not in _PRODUCT_GENERIC_WORDS]
@@ -4068,11 +4088,41 @@ def _is_long_title_product_page(title: str) -> bool:
     return bool(_TITLE_PRODUCT_KEYWORDS.search(title))
 
 
+# 标题按分隔符切开后，整段等于这些词就视为导航，跳到下一段。比对前先折土耳其字母。
+_TITLE_NAV_SEGMENTS = {
+    "ara", "anasayfa", "iletisim", "hakkimizda", "urunler", "hizmetler",
+    "kurumsal", "hakkinda", "menu", "home", "search",
+}
+
+
+def _split_title_segments(title: str) -> list:
+    """按 |、" - "、逗号、破折号、冒号切开。连字符只切两侧有空格的，避免把 Vet-Zon 切成 Vet。"""
+    parts = [title or ""]
+    for sep in ("|", " - ", ",", "–", ":", "："):
+        nxt = []
+        for part in parts:
+            nxt.extend(part.split(sep))
+        parts = nxt
+    return [p.strip() for p in parts if p.strip()]
+
+
+def _pick_company_segment(title: str) -> str:
+    """前三段里，跳过导航词和纯产品短语，返回第一个公司名段。都不行返回空。"""
+    for seg in _split_title_segments(title)[:3]:
+        if _fold_turkish(seg) in _TITLE_NAV_SEGMENTS:
+            continue
+        if _is_product_phrase(seg):
+            continue
+        return seg
+    return ""
+
+
 def _extract_company_info(title: str, snippet: str, url: str) -> dict:
     """从搜索结果中提取公司信息"""
     text = f"{title} {snippet}".lower()
     # 提取公司名（title中第一个有意义的词组）
-    company = title.split("|")[0].split("-")[0].split(",")[0].split("–")[0].strip()
+    # 提取公司名（跳过开头的导航段和纯产品短语）
+    company = _pick_company_segment(title)
     # 去掉通用词
     for word in ["veterinary", "animal", "hospital", "equipment", "supplier",
                   "importer", "distributor", "wholesale", "official",
@@ -4181,6 +4231,10 @@ _NON_COMPANY_TITLE_KEYWORDS = (
     "best companies", "leading companies", "major companies",
     # 新闻/博客/文章类
     "news", "blog", "article", "journal", "magazine",
+    "guide", "clinical", "purchase", "resource", "comprehensive",
+    "importance", "benefit", "advantage", "overview", "introduction",
+    "explained", "understanding", "how to", "what is",
+    "指南", "教程", "详解", "介绍", "概述", "原理", "优势", "好处", "如何", "什么",
     "press release", "announces", "announced",
     # 招聘/维基/百科类
     "wikipedia", "wiki", "linkedin company",
@@ -4190,15 +4244,27 @@ _NON_COMPANY_TITLE_KEYWORDS = (
     # 市场报告/行业分析
     "market report", "market analysis", "industry report", "industry analysis",
     "market size", "market share", "market forecast",
+    # 土耳其语产品页特征（已按 ş→s ğ→g ı→i ö→o ü→u ç→c 归一化）
+    # icin 单独成词匹配，不能用子串，否则会命中 içinde → icinde
+    "marka", "model", "icin", "fiyat", "fiyati", "fiyatlari",
+    "ikinci el", "sifir", "kampanya", "indirim",
 )
 
 
 def _is_non_company_title(title: str) -> bool:
     """判断标题是否不是公司主体页面（展会联系页、活动页、目录页等）。"""
-    low = title.lower().strip()
+    low = (title or "").lower().strip()
     if any(low.startswith(p) for p in _NON_COMPANY_TITLE_PREFIXES):
         return True
-    return any(kw in low for kw in _NON_COMPANY_TITLE_KEYWORDS)
+    folded = _fold_turkish(title or "")
+    for kw in _NON_COMPANY_TITLE_KEYWORDS:
+        if kw == "icin":
+            if re.search(r"(?<![a-z0-9])icin(?![a-z0-9])", folded):
+                return True
+            continue
+        if kw in folded:
+            return True
+    return False
 
 
 def _rate_lead_quality(info: dict) -> str:
@@ -6914,24 +6980,28 @@ def _clean_company_name(raw: str) -> str:
         return ""
     
     # 3. 中文整句（含多个中文且无法律后缀）多半是搜索词
-    legal_suffix = ("ltd", "inc", "llc", "gmbh", "corp", "co.", "company", "s.a",
+    legal_suffix = ("ltd", "ltd.", "inc", "llc", "gmbh", "corp", "co.", "company", "s.a",
                     "s.a.", "sa ", "limited", "co.,", "group", "holdings", "importadora",
                     "comercio", "medical", "vet", "hospital", "clinic", "laboratorio",
                     "laboratories", "health", "healthcare", "animal", "pet", "pharm",
                     "veterinary", "pharma", "biotech", "sciences", "technologies",
-                    "international", "trading")
+                    "international", "trading",
+                    "sti", "sti.", "sirketi", "a.s", "a.s.", "as", "anonim",
+                    "sanayi", "san.", "ticaret", "tic.", "tic", "san")
     has_cjk = bool(re.search(r"[\u4e00-\u9fff]", name))
     cjk_count = len(re.findall(r"[\u4e00-\u9fff]", name))
     if has_cjk and cjk_count >= 4 and not any(s in low for s in legal_suffix):
         return ""
     
-    # 4. 词数过多（>6）且无法律后缀，视为描述性短语
-    words = re.findall(r"[A-Za-z0-9\.]+", name)
-    if len(words) > 6 and not any(s in low for s in legal_suffix):
+    # 4. 词数过多（>8）且无法律后缀，视为描述性短语。切词前先折土耳其字母，再去掉连续省略号。
+    folded = _fold_turkish(name).replace("...", "")
+    words = re.findall(r"[A-Za-z0-9\.]+", folded)
+    if len(words) > 8 and not any(s in folded for s in legal_suffix):
         return ""
     
-    # 5. 只有1个词且不是常见公司名缩写形式（如 Corp., Inc.），太短不像公司名
-    if len(words) == 1 and len(low) <= 3 and not low.endswith(("." ,)):
+    # 5. 只有 1 个词、不超过 3 个字符，且这个词在导航词表里，才丢。RWD 这类品牌缩写保留。
+    if (len(words) == 1 and len(low) <= 3
+            and _fold_turkish(name) in _TITLE_NAV_SEGMENTS):
         return ""
     
     # 6. 纯产品/行业描述词，没有任何品牌专名
