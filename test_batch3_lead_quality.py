@@ -75,9 +75,10 @@ def main():
     for d in ["europages-vet-clinic.com", "mykompass-software.com", "amazonforestsupplies.com",
               "cylex-veterinary.com", "valevetequipment.co.uk", "burtonsveterinary.com"]:
         chk(f"企业留[{d}]", ns["_is_junk_result_url"]("https://" + d + "/"), False)
-    print("== 第四批：竞品仍按精确串（不升级主体匹配）==")
+    print("== 第四批：竞品不再被聚合过滤挡掉，仍由竞品域名函数识别 ==")
     for d in ["mindrayanimal.com", "zoetis.com", "kruuse.com"]:
-        chk(f"竞品挡[{d}]", ns["_is_junk_result_url"]("https://www." + d + "/p"), True)
+        chk(f"竞品放行[{d}]", ns["_is_junk_result_url"]("https://www." + d + "/p"), False)
+        chk(f"竞品识别[{d}]", ns["_is_competitor_host"]("www." + d), True)
 
     print("== 变更1：该留 ==")
     keep = [

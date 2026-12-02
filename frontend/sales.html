@@ -2858,25 +2858,6 @@ function getClaimerName(){
   return (currentUser&&currentUser.name)||'';
 }
 
-function scoreBadgeHtml(score){
-  var s=parseInt(score,10)||0;
-  var cls='score-gray',prefix='';
-  if(s>=80){cls='score-gold';prefix='⭐ '}
-  else if(s>=60){cls='score-green'}
-  return '<span class="score-badge '+cls+'">'+prefix+s+'分</span>';
-}
-
-/* 初始分提示：线索尚未补全官网/邮箱等任何联系方式、且分数被可达性闸门压到<=45 时，
-   在分数旁标注"初始分"，提醒销售补全后会自动重评上浮。纯展示，不改变评分。 */
-function initialScoreHintHtml(n){
-  var reachable=!!(n.website||n.email||n.emailPattern||n.decisionMaker||n.linkedin);
-  var enriched=/已补全|补全完成/.test(n.enrichStatus||'');
-  if(reachable||enriched||n.score>45)return '';
-  return '<span title="初始分：该线索尚未补全官网/邮箱等联系方式，按规则暂封顶45分；点「补全信息」补到官网或邮箱后会自动重新评分上浮。" '
-    +'style="display:inline-flex;align-items:center;height:20px;padding:0 7px;margin-left:6px;font-size:11px;'
-    +'color:#9a6a00;background:#fdf3e0;border:1px solid #f0d9a8;border-radius:10px;cursor:help;">初始分</span>';
-}
-
 function mcStatusTag(status){
   var map={
     '待开发':'mc-status-pending',
@@ -2959,14 +2940,6 @@ function normExternalUrl(u){
   return s;
 }
 function looksLikeEmail(s){return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(s||'').trim())}
-/* 评级徽章 */
-function gradeChipHtml(g){
-  var v=String(g||'').trim().toUpperCase();
-  if(v.charAt(0)==='A')return '<span class="lpc-grade-chip lpc-grade-a">A 级</span>';
-  if(v.charAt(0)==='B')return '<span class="lpc-grade-chip lpc-grade-b">B 级</span>';
-  if(v.charAt(0)==='C')return '<span class="lpc-grade-chip lpc-grade-c">C 级</span>';
-  return '';
-}
 /* 跟进状态标签（后端返回中文状态，按关键词着色，原样显示） */
 function followStatusTagHtml(status){
   var s=String(status||'待开发');
@@ -3030,11 +3003,8 @@ function renderLeadCard(ld,scope){
   var cardClass='lead-public-card'+((scope==='public'&&n.isClaimed&&!isMine)?' claimed':'');
   var ridAttr=esc(String(n.rid));
   var h='<div class="'+cardClass+'" id="lpc-card-'+ridAttr+'">';
-  /* 顶行：评分 + 评级 + 补搜状态 + 认领/跟进状态 */
+  /* 顶行：补搜状态 + 认领/跟进状态 */
   h+='<div class="lpc-top-row">';
-  h+=scoreBadgeHtml(n.score);
-  h+=initialScoreHintHtml(n);
-  if(n.grade)h+=gradeChipHtml(n.grade);
   h+=buildEnrichStatusHtml(n.enrichStatus);
   h+='<span class="lpc-spacer"></span>';
   if(scope==='mine'){
@@ -3116,7 +3086,7 @@ function renderLeadCard(ld,scope){
 }
 
 /* 信号库筛选：显示范围走接口，入池时间在前端筛 */
-var poolFilter={time:'all',verdict:'all'};
+var poolFilter={time:'all',verdict:'qualified'};
 function publicPoolUrl(){
   return '/api/leads/public?verdict_filter='+encodeURIComponent(poolFilter.verdict||'all');
 }
@@ -3696,7 +3666,7 @@ function openCustomerDetail(rid,scope,writeMode){
 
   /* 标题区 */
   document.getElementById('cd-title').innerHTML=
-    esc(n.company)+' '+scoreBadgeHtml(n.score)+' '+followStatusTagHtml(n.followStatus);
+    esc(n.company)+' '+followStatusTagHtml(n.followStatus);
 
   /* 档案字段（有值才显示） */
   function pf(icon,label,val,full){
@@ -3716,7 +3686,6 @@ function openCustomerDetail(rid,scope,writeMode){
   ph+=pf('💼','LinkedIn',n.linkedinUrl?link(n.linkedinUrl,n.linkedin):esc(n.linkedin));
   ph+=pf('🚢','进口记录',esc(n.importRecord),true);
   ph+=pf('🔗','来源',n.sourceUrl?link(n.sourceUrl,'查看来源 ↗'):'');
-  ph+=pf('🏷️','评级',n.grade?esc(n.grade)+' 级':'');
   ph+=pf('⭐','推荐产品',esc(n.recommendedProduct));
   ph+=pf('🧑\u200d💼','认领人',esc(n.claimer));
   ph+=pf('🕐','认领时间',esc(n.claimedAt));

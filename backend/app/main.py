@@ -903,7 +903,8 @@ _EXCLUDE_PAGE_TYPES = ("directory", "b2b_platform", "news_report", "navigation",
 
 
 def _ai_exclude_reason(page_type: str, buyer_type: str) -> str:
-    """根据 AI 分类返回系统排除原因；属于真实买家返回空串。"""
+    """根据 AI 分类返回系统排除原因；属于真实买家返回空串。
+    搜索写库已改用 _local_exclude_reason，本函数不再参与主流程。"""
     pt = (page_type or "").strip().lower()
     bt = (buyer_type or "").strip().lower()
     if pt in _EXCLUDE_PAGE_TYPES:
@@ -912,6 +913,44 @@ def _ai_exclude_reason(page_type: str, buyer_type: str) -> str:
     if bt == "manufacturer":
         return "ai:manufacturer"
     return ""
+
+
+def _local_exclude_reason(lead: dict) -> str:
+    """本地排除规则。空串表示不排除，线索正常入库。
+    判型结果是「不相关」但角色不是平台与目录站、中国厂商海外站的，不在这四条里，返回空串。"""
+    title = ""
+    for key in ("线索标题", "标题", "company_name", "page_title", "title"):
+        value = str((lead or {}).get(key) or "").strip()
+        if value:
+            title = value
+            break
+    if not title or len(title) < 3:
+        return "rule:invalid_title"
+    website = ""
+    for key in ("官网", "website", "原文链接", "url"):
+        value = str((lead or {}).get(key) or "").strip()
+        if value:
+            website = value
+            break
+    if not website:
+        return "rule:no_website"
+    role = str((lead or {}).get("判型角色") or (lead or {}).get("role") or "").strip()
+    if role == "平台与目录站":
+        return "rule:directory"
+    if role == "中国厂商海外站":
+        return "rule:manufacturer"
+    return ""
+
+
+def _apply_judge_role_exclusion(record_id: str, website: str, role: str):
+    """判型回写后补角色两条。标题和官网已在搜索写库时查过，这里只在命中角色时写入。"""
+    reason = _local_exclude_reason({
+        "线索标题": "已入库",
+        "官网": website or "https://kept.local",
+        "判型角色": role,
+    })
+    if reason in ("rule:directory", "rule:manufacturer"):
+        _update_leads_record(record_id, {"系统排除": reason})
 
 
 def _ensure_leads_fields(tid):
@@ -965,9 +1004,8 @@ _legacy_score_migrated = False
 
 
 async def _migrate_legacy_scores():
-    """一次性静默迁移：把"可达性闸门"上线前遗留的虚高老分数校正。
-    只处理 无任何联系方式（邮箱/官网/决策人/LinkedIn）且当前评分≥50 的线索，
-    用最新逻辑重算并回写；校正后这些线索分数已<50，下次重启不再命中，故天然只跑一次、幂等。"""
+    """已停用。启动时不再调用，函数内也不再跑 Coze 打分。"""
+    return
     global _legacy_score_migrated
     if _legacy_score_migrated:
         return
@@ -3135,82 +3173,7 @@ _lead_search_job = {
 }
 
 
-def _http_fetch_with_headers(url, headers, timeout=6, data=None):
-    """统一HTTP抓取，返回 (http_code, body_text)；HTTPError也读body，其它异常上抛。"""
-    import urllib.request as _ur
-    import urllib.error as _ue
-    payload = data.encode("utf-8") if isinstance(data, str) else data
-    req = _ur.Request(url, headers=headers, data=payload,
-                      method="POST" if payload is not None else "GET")
-    try:
-        with _ur.urlopen(req, timeout=timeout) as r:
-            return getattr(r, "status", 200), r.read(1_500_000).decode("utf-8", "ignore")
-    except _ue.HTTPError as e:
-        try:
-            body = e.read(300_000).decode("utf-8", "ignore")
-        except Exception:
-            body = ""
-        return e.code, body
-
-
-def _parse_ddg_html_results(html_text: str) -> list:
-    """解析 DuckDuckGo HTML 结果页，按 result__body 块配对标题与摘要（兼容属性顺序变化）。"""
-    results = []
-    parts = re.split(r'<div[^>]+class="[^"]*result__body', html_text)
-    for block in parts[1:]:
-        block = block[:4000]
-        mt = re.search(
-            r'<a[^>]+class="[^"]*result__a[^"]*"[^>]+href="([^"]+)"[^>]*>(.*?)</a>',
-            block, re.I | re.S)
-        if not mt:
-            continue
-        href = _ddg_real_url(mt.group(1))
-        title = re.sub(r'<[^>]+>', '', mt.group(2)).strip()
-        if not href or not title:
-            continue
-        snippet = ""
-        ms = re.search(r'class="[^"]*result__snippet[^"]*"[^>]*>(.*?)</(?:a|span)>',
-                       block, re.I | re.S)
-        if ms:
-            snippet = re.sub(r'<[^>]+>', '', ms.group(1)).strip()[:300]
-        results.append({"title": title, "url": href, "snippet": snippet})
-        if len(results) >= 8:
-            break
-    return results
-
-
-def _parse_bing_html_results(html_text: str) -> list:
-    """解析 Bing 结果页 b_algo 块，取真实外链标题与摘要，过滤搜索引擎/社媒/门户。"""
-    from urllib.parse import urlparse
-    results = []
-    skip_hosts = ("bing.com", "microsoft.com", "msn.com", "go.microsoft", "duckduckgo.com",
-                  "google.com", "facebook.com", "youtube.com", "instagram.com",
-                  "twitter.com", "x.com", "tiktok.com", "linkedin.com")
-    for block in re.split(r'<li[^>]+class="[^"]*b_algo', html_text)[1:]:
-        block = block[:5000]
-        mt = re.search(r'<h2[^>]*>\s*<a[^>]+href="(https?://[^"]+)"[^>]*>(.*?)</a>',
-                       block, re.I | re.S)
-        if not mt:
-            continue
-        href = mt.group(1)
-        title = re.sub(r'<[^>]+>', '', mt.group(2)).strip()
-        try:
-            host = urlparse(href).netloc.lower()
-        except Exception:
-            host = ""
-        if not title or not host or any(b in host for b in skip_hosts):
-            continue
-        snippet = ""
-        ms = re.search(r'<p[^>]*>(.*?)</p>', block, re.I | re.S)
-        if ms:
-            snippet = re.sub(r'<[^>]+>', '', ms.group(1)).strip()[:300]
-        results.append({"title": title, "url": href, "snippet": snippet})
-        if len(results) >= 8:
-            break
-    return results
-
-
-# ===== Brave 熔断（防止额度到顶后在免费引擎上干等、防止超支）=====
+# ===== Brave 熔断（搜索已改走 SerpAPI，这里不再触发；表和状态接口保留）=====
 class BraveBillingError(Exception):
     """401/402：欠费/未授权，直接终止本轮、熔断，不重试。"""
 
@@ -3300,99 +3263,6 @@ def _persist_brave_trip(reason, status, remaining, now_iso):
                             "进程内第几次": str(_brave_breaker["trip_count"]),
                             "备注": "搜索已快速结束，未在免费引擎上长时间重试"}})
     return True
-
-
-def _brave_api_search(query: str, timeout: int = 8) -> list:
-    """Brave Search API（独立索引、机房IP不被封）。需环境变量 BRAVE_API_KEY。
-    返回 [{title, url, snippet}]；未配置 key 抛 RuntimeError 由上层回退。
-    401/402 抛 BraveBillingError；429 退避重试1次后抛 BraveRateLimitError。"""
-    import urllib.parse as _up
-    key = os.environ.get("BRAVE_API_KEY", "").strip()
-    if not key:
-        raise RuntimeError("BRAVE_API_KEY 未配置")
-    qs = _up.urlencode({
-        "q": query, "count": 20, "country": "US",
-        "safesearch": "off", "result_filter": "web",
-    })
-    url = "https://api.search.brave.com/res/v1/web/search?" + qs
-    # 熔断打开期间不再打 Brave（充值后由 reset/强制跑 端点复位）
-    if _brave_breaker.get("open"):
-        raise BraveCircuitOpenError("Brave 熔断中，跳过")
-    import urllib.request as _bur
-    import urllib.error as _berr
-    import time as _time
-    _headers = {"Accept": "application/json",
-                "X-Subscription-Token": key, "User-Agent": _FIND_UA}
-
-    def _do_request():
-        req = _bur.Request(url, headers=_headers, method="GET")
-        try:
-            with _bur.urlopen(req, timeout=timeout) as r:
-                hd = {k.lower(): v for k, v in r.headers.items()}
-                return getattr(r, "status", 200), r.read(1_500_000).decode("utf-8", "ignore"), hd
-        except _berr.HTTPError as e:
-            hd = {k.lower(): v for k, v in (e.headers.items() if e.headers else [])}
-            try:
-                bd = e.read(300_000).decode("utf-8", "ignore")
-            except Exception:
-                bd = ""
-            return e.code, bd, hd
-
-    code, body, resp_headers = _do_request()
-    remaining = resp_headers.get("x-ratelimit-remaining")
-    if code in (401, 402):
-        # 欠费/未授权：不重试，直接上抛由整轮熔断
-        raise BraveBillingError(f"Brave http{code}")
-    if code == 429:
-        # 限流：退避 2 秒，仅重试 1 次
-        _time.sleep(2)
-        code, body, resp_headers = _do_request()
-        remaining = resp_headers.get("x-ratelimit-remaining")
-        if code in (401, 402):
-            raise BraveBillingError(f"Brave http{code}")
-        if code == 429:
-            raise BraveRateLimitError("Brave 429 退避重试后仍限流")
-    if code != 200 or not body:
-        raise RuntimeError(f"Brave http{code}")
-    if remaining is not None:
-        _brave_breaker["remaining"] = remaining
-    data = json.loads(body)
-
-    # ① 优先取 web.results（标准路径）
-    web_results = (data.get("web") or {}).get("results") or []
-
-    # ② 兜底：新版 mixed 引用结构 — mixed.main 条目通过 type+index 指向顶级数组
-    if not web_results:
-        mixed = data.get("mixed") or {}
-        main_items = mixed.get("main") or []
-        for item in main_items:
-            rtype = item.get("type", "")
-            idx = item.get("index")
-            section = (data.get(rtype) or {}).get("results") or []
-            if idx is not None and 0 <= idx < len(section):
-                web_results.append(section[idx])
-            else:
-                r = item.get("result") or {}
-                if r.get("url") and r.get("title"):
-                    web_results.append(r)
-
-    # ③ 诊断：结果为空时打印完整响应结构（截断）
-    if not web_results:
-        body_preview = body[:800] if body else "(empty)"
-        print(f"[brave-diag] query={query[:80]} code={code} "
-              f"response_keys={list(data.keys())} "
-              f"web_keys={list((data.get('web') or {}).keys()) if data.get('web') else 'None'} "
-              f"mixed_keys={list((data.get('mixed') or {}).keys())} "
-              f"body_preview={body_preview}")
-
-    out = []
-    for it in web_results:
-        u = (it.get("url") or "").strip()
-        t = (it.get("title") or "").strip()
-        if u and t:
-            out.append({"title": t, "url": u,
-                        "snippet": (it.get("description") or "")[:300]})
-    return out
 
 
 # 主动获客结果域名黑名单：B2B贸易目录/聚合站、社媒、电商、新闻、招聘等非企业官网。
@@ -3530,48 +3400,6 @@ def _filter_junk_results(results: list):
     """剔除聚合站/社媒结果，返回 (干净结果, 被过滤数)。"""
     clean = [r for r in results if not _is_junk_result_url(r.get("url", ""))]
     return clean, len(results) - len(clean)
-
-
-def _tavily_api_search(query: str, timeout: int = 8) -> list:
-    """Tavily Search API（POST JSON，面向 AI 的搜索接口）。需环境变量 TAVILY_API_KEY。
-    返回 [{title, url, snippet}]；未配置 key 抛 RuntimeError 由上层回退。
-    作为 Brave 额度耗尽时的过渡引擎；任何失败均为普通异常，不触发整轮熔断。"""
-    key = os.environ.get("TAVILY_API_KEY", "").strip()
-    if not key:
-        raise RuntimeError("TAVILY_API_KEY 未配置")
-    import urllib.request as _tur
-    import urllib.error as _terr
-    url = "https://api.tavily.com/search"
-    payload = json.dumps({
-        "api_key": key,
-        "query": query,
-        "search_depth": "basic",
-        "max_results": 10,
-    }).encode("utf-8")
-    _headers = {"Content-Type": "application/json",
-                "Accept": "application/json", "User-Agent": _FIND_UA}
-    req = _tur.Request(url, headers=_headers, data=payload, method="POST")
-    try:
-        with _tur.urlopen(req, timeout=timeout) as r:
-            code = getattr(r, "status", 200)
-            body = r.read(1_500_000).decode("utf-8", "ignore")
-    except _terr.HTTPError as e:
-        try:
-            body = e.read(300_000).decode("utf-8", "ignore")
-        except Exception:
-            body = ""
-        code = e.code
-    if code != 200 or not body:
-        raise RuntimeError(f"Tavily http{code}")
-    data = json.loads(body)
-    out = []
-    for it in data.get("results") or []:
-        u = (it.get("url") or "").strip()
-        t = (it.get("title") or "").strip()
-        if u and t:
-            out.append({"title": t, "url": u,
-                        "snippet": (it.get("content") or "")[:300]})
-    return out
 
 
 def _serpapi_search(query: str, num: int = 10, start: int = 0, timeout: int = 20) -> list:
@@ -4120,8 +3948,7 @@ def _pick_company_segment(title: str) -> str:
 def _extract_company_info(title: str, snippet: str, url: str) -> dict:
     """从搜索结果中提取公司信息"""
     text = f"{title} {snippet}".lower()
-    # 提取公司名（title中第一个有意义的词组）
-    # 提取公司名（跳过开头的导航段和纯产品短语）
+    # 提取公司名（跳过开头的导航段）
     company = _pick_company_segment(title)
     # 去掉通用词
     for word in ["veterinary", "animal", "hospital", "equipment", "supplier",
@@ -4131,20 +3958,31 @@ def _extract_company_info(title: str, snippet: str, url: str) -> dict:
                   "products", "international", "global", "worldwide"]:
         company = company.replace(word, " ").replace("  ", " ").strip()
     company = re.sub(r'\s+', ' ', company).strip()
-    
+    name_fail = ""
+
     # 剥离后若只是纯产品短语（无品牌）或空串，尝试用域名品牌
     if _is_product_phrase(company) or len(company) < 2:
         domain_brand = _brand_from_domain(url)
         if domain_brand:
             company = domain_brand
         else:
+            if _is_product_phrase(company):
+                name_fail = "去掉通用词后只剩产品短语，域名也抽不出品牌"
+            elif not company:
+                name_fail = "去掉通用词后公司名为空，域名也抽不出品牌"
+            else:
+                name_fail = f"去掉通用词后只剩「{company}」，短于 2 个字符，域名也抽不出品牌"
             company = ""
-    
+
     # 如果公司名只有一个词且是常见通用词（如国家名），也尝试用域名
     if company and company.lower() in _COUNTRY_NAMES_ONLY:
         domain_brand = _brand_from_domain(url)
-        company = domain_brand if domain_brand else ""
-    
+        if domain_brand:
+            company = domain_brand
+        else:
+            name_fail = "公司名只是国家或地区名，域名也抽不出品牌"
+            company = ""
+
     # 如果公司名以 "List of" / "Our " / "About " 等开头，尝试用域名
     low_company = company.lower()
     bad_company_starts = ("list of", "our ", "about ", "the ", "welcome",
@@ -4155,6 +3993,7 @@ def _extract_company_info(title: str, snippet: str, url: str) -> dict:
         if domain_brand:
             company = domain_brand
         else:
+            name_fail = "公司名以目录或导航词开头，域名也抽不出品牌"
             company = ""
 
     # 剥离标题里的页面样板噪音（Company home page / Shop for … / SA's number one …），
@@ -4197,6 +4036,7 @@ def _extract_company_info(title: str, snippet: str, url: str) -> dict:
         "product_demand": "、".join(demands) if demands else "兽用医疗设备",
         "is_importer": is_importer,
         "is_hospital": is_hospital,
+        "name_fail": name_fail,
     }
 
 
@@ -4608,7 +4448,9 @@ def _normalize_buyer_type(v: str) -> str:
 
 
 async def call_coze_scoring_workflow(lead_info: dict) -> tuple:
-    """调用Coze Lead_Score工作流AI打分，返回 (score:int, page_type:str, buyer_type:str)。
+    """已停用。搜索、补搜、启动迁移、定时任务都不再调用。
+    函数保留。排除改由本地规则 _local_exclude_reason 写入「系统排除」。
+    调用Coze Lead_Score工作流AI打分，返回 (score:int, page_type:str, buyer_type:str)。
     - 入参兼容英文/中文字段名；
     - 打分前清洗脏公司名（搜索词短语），且脏名不向 product 白嫖关键词；
     - 同时把 source_url/page_title/page_snippet 传给工作流做页面真实性闸门分类；
@@ -5284,36 +5126,11 @@ async def _enrich_all_leads_async(new_leads: list):
         await asyncio.sleep(_ENRICH_DELAY)
 
     _invalidate_leads_cache()
-    print(f"[enrich] 轻补搜完成，开始重评分")
+    print("[enrich] 轻补搜完成，按判型挑选深度补搜")
 
-    # Phase 2: 重新评分（用轻补搜后的丰富信息）
-    for lead in new_leads:
-        record_id = lead.get("_record_id", "")
-        if not record_id:
-            continue
-        try:
-            new_score, page_type, buyer_type = await call_coze_scoring_workflow(lead)
-            lead["score"] = new_score
-            upd = {"综合评分": new_score, "评级": _grade_from_score(new_score)}
-            if page_type:
-                upd["页面类型"] = page_type
-                lead["page_type"] = page_type
-            if buyer_type:
-                upd["买家类型"] = buyer_type
-                lead["buyer_type"] = buyer_type
-            # 分类闸门：补搜后重评分若判为非买家/同行，同样标记系统排除
-            _ex = _ai_exclude_reason(page_type, buyer_type)
-            if _ex:
-                upd["系统排除"] = _ex
-                lead["_system_excluded"] = _ex
-            _update_leads_record(record_id, upd)
-        except Exception as e:
-            print(f"[enrich] 重评分失败 ({lead.get('company_name')}): {e}")
-    _invalidate_leads_cache()
-
-    # Phase 3: Top5深度补搜
-    sorted_leads = sorted(new_leads, key=lambda x: x.get("score", 0), reverse=True)
-    top5 = sorted_leads[:5]
+    # 深度补搜：直接相关优先，同档按入池时间倒序，取前 5 条。不再按综合评分。
+    ranked = _rank_leads_for_deep_enrich(new_leads)
+    top5 = ranked[:5]
     print(f"[enrich] Top5深度补搜: {[l.get('company_name','') for l in top5]}")
     for lead in top5:
         record_id = lead.get("_record_id", "")
@@ -5364,6 +5181,31 @@ async def _enrich_all_leads_async(new_leads: list):
 
     _invalidate_leads_cache()
     print(f"[enrich] 全量补搜流程完成")
+
+
+def _rank_leads_for_deep_enrich(leads: list) -> list:
+    """直接相关排前面，同一档按入池时间从新到旧。判型结果读飞书，因为写库后才由后台判型填上。"""
+    ranked = []
+    for lead in leads or []:
+        item = dict(lead)
+        record_id = str(item.get("_record_id") or "").strip()
+        if record_id:
+            try:
+                tid = _ensure_leads_table()
+                resp = _feishu_api(
+                    "GET",
+                    f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records/{record_id}")
+                fields = ((resp.get("data") or {}).get("record") or {}).get("fields") or {}
+                item["判型结果"] = _tv(fields.get("判型结果"))
+                pool_time = _tv(fields.get("入池时间"))
+                if pool_time:
+                    item["入池时间"] = pool_time
+            except Exception as e:
+                print(f"[enrich] 读取判型结果失败 ({record_id}): {e}")
+        ranked.append(item)
+    ranked.sort(key=lambda item: item.get("入池时间") or "", reverse=True)
+    ranked.sort(key=lambda item: 0 if (item.get("判型结果") or "").strip() == "直接相关" else 1)
+    return ranked
 
 
 def _start_enrichment_background(leads_with_ids: list):
@@ -5494,11 +5336,9 @@ def _run_lead_search(max_results: int = 30, custom_queries: Optional[list] = Non
     used_queries = []  # 实际执行过的 query（逐个 append，真实反映轮次；不按配额预填）
     seen_urls = set()
     empty_rounds = 0  # 连续空结果轮次，用于判断是否被搜索引擎限流
-    # 控制搜索轮次与节奏：Brave 免费档 1 QPS，轮次太多既慢又耗额度；
-    # 免费回退(DDG)在机房第2个查询起即被限流，多发也无意义。
-    use_brave = bool(os.environ.get("BRAVE_API_KEY", "").strip())
-    max_queries = min(len(queries), 25 if use_brave else 15)
-    gap = 1.1 if use_brave else 0.5
+    # 搜索节奏固定为最多 25 个词、间隔 1.1 秒。
+    max_queries = min(len(queries), 25)
+    gap = 1.1
     deep_search_triggered = False
     try:
         _lead_search_job["total_queries"] = max_queries
@@ -5508,7 +5348,7 @@ def _run_lead_search(max_results: int = 30, custom_queries: Optional[list] = Non
     # 熔断/免费回退/硬超时控制
     import time as _st
     search_started_at = _st.monotonic()
-    hard_deadline = search_started_at + 300.0      # 整轮 5 分钟硬超时，杜绝十几分钟干等
+    hard_deadline = search_started_at + 2700.0     # 验证期间 45 分钟。第二页偶发超时，5 分钟不够跑完 25 个词
     free_mode = _brave_breaker.get("open", False)  # 开局即熔断 → 直接走受限免费回退
     breaker_event = _brave_breaker.get("reason", "") if free_mode else ""
     free_queries_used = 0
@@ -5610,7 +5450,10 @@ def _run_lead_search(max_results: int = 30, custom_queries: Optional[list] = Non
     # 先固化"真·原始结果数"：此前 all_raw 在下面被去重结果覆盖，导致 diag.raw_results 失真
     raw_count_total = len(all_raw)
     _internal_seen_companies = set()
-    _internal_dedup_drop = 0
+    _no_name_drop = 0
+    _phrase_drop = 0
+    _dup_drop = 0
+    _no_name_samples = []
     _deduped_raw = []
     for r in all_raw:
         _title = r.get("title", "")
@@ -5618,20 +5461,30 @@ def _run_lead_search(max_results: int = 30, custom_queries: Optional[list] = Non
         # 用完整提取逻辑获取公司名（与下游保持一致）
         _tmp_info = _extract_company_info(_title, r.get("snippet", ""), _url)
         _company_key = (_tmp_info.get("company_name") or "").lower().strip()
-        # 公司名为空、太短、或清洗后为空的，直接丢弃
+        # 公司名为空或短于 2 个字符
         if not _company_key or len(_company_key) < 2:
-            _internal_dedup_drop += 1
+            _no_name_drop += 1
+            if len(_no_name_samples) < 10:
+                _no_name_samples.append({
+                    "title": (_title or "")[:300],
+                    "url": (_url or "")[:500],
+                    "reason": _tmp_info.get("name_fail") or "公司名为空或短于 2 个字符",
+                })
             continue
+        # 清洗后像搜索词
         if not _clean_company_name(_company_key):
-            _internal_dedup_drop += 1
+            _phrase_drop += 1
             continue
+        # 同一批里公司名重复
         if _company_key in _internal_seen_companies:
-            _internal_dedup_drop += 1
+            _dup_drop += 1
             continue
         _internal_seen_companies.add(_company_key)
         _deduped_raw.append(r)
+    _internal_dedup_drop = _no_name_drop + _phrase_drop + _dup_drop
     if _internal_dedup_drop > 0:
-        print(f"[search] 内部去重: 原始{raw_count_total}条 → 去重后{len(_deduped_raw)}条（丢弃{_internal_dedup_drop}条重复公司名）")
+        print(f"[search] 内部去重: 原始{raw_count_total}条 → 去重后{len(_deduped_raw)}条"
+              f"（抽不出公司名{_no_name_drop}，像搜索词{_phrase_drop}，同名{_dup_drop}）")
     all_raw = _deduped_raw
 
     # 提取公司信息（用 _DiagList，末尾挂 _search_diag 诊断属性）
@@ -5659,7 +5512,7 @@ def _run_lead_search(max_results: int = 30, custom_queries: Optional[list] = Non
             })
 
     # 搜索引擎名称（用于来源字段）
-    engine_name = "Brave搜索" if use_brave else "DuckDuckGo搜索"
+    engine_name = "SerpAPI"
     for r in all_raw:
         _r_url = r.get("url", "")
         _r_title = r.get("title", "")
@@ -5771,6 +5624,10 @@ def _run_lead_search(max_results: int = 30, custom_queries: Optional[list] = Non
             "query_list": used_queries,
             "raw_count": raw_count_total,
             "internal_dedup_dropped": _internal_dedup_drop,
+            "no_name_dropped": _no_name_drop,
+            "phrase_dropped": _phrase_drop,
+            "dup_name_dropped": _dup_drop,
+            "no_name_samples": _no_name_samples,
             "raw_results": len(all_raw),
             "dirty_dropped": dirty_dropped,
             "seller_dropped": seller_dropped,
@@ -5992,7 +5849,7 @@ def _judge_one_lead(rec: dict, judge):
         home = _home_url(_lead_site_url(rec))
         if not home:
             raise RuntimeError("没有官网地址")
-        html = _http_get(home, timeout=12)
+        html = _http_get(home, timeout=20)
         if not (html or "").strip():
             raise RuntimeError("页面为空")
         home_page = html_to_judge_page(html, home)
@@ -6000,7 +5857,7 @@ def _judge_one_lead(rec: dict, judge):
         pages = [home_page]
         for link in find_product_links(html, home, limit=4):
             try:
-                sub = _http_get(link, timeout=12)
+                sub = _http_get(link, timeout=20)
             except Exception as sub_err:
                 print(f"[judge] 产品页抓取失败 {link}: {sub_err}")
                 continue
@@ -6016,6 +5873,7 @@ def _judge_one_lead(rec: dict, judge):
             result.get("role") or "",
             result.get("evidence") or "",
         )
+        _apply_judge_role_exclusion(record_id, home, result.get("role") or "")
     except Exception as e:
         reason = str(e).strip() or type(e).__name__
         print(f"[judge] 线索判型失败 {record_id}: {reason}")
@@ -6066,7 +5924,8 @@ def _run_lead_search_job(max_results: int = 30, custom_queries: Optional[list] =
 
     _search_in_progress = True
     leads_with_record_ids = []
-    coze_leads = []  # 需送 Coze 复核/定夺的真实主体（三档分流后才有后台线程持有锁）
+    coze_leads = []  # 评分线程已停用，不再占用搜索锁
+    enrich_leads = []
     try:
         _lead_search_job["searching"] = True
         _lead_search_job["phase"] = "正在把上一轮线索整理进公海池…"
@@ -6114,43 +5973,17 @@ def _run_lead_search_job(max_results: int = 30, custom_queries: Optional[list] =
         now_iso = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S")
         leads_with_record_ids = []
         _company_count = 0  # 规则初判为 company 主体的新线索数（供 stats 体检）
-        _rule_finalized_count = 0  # 规则层已完全定性、将跳过 Coze 的新线索数（三档分流·第一档）
+        _rule_finalized_count = 0  # 评分已停用，不再按三档送 Coze
         for lead in new_leads:
-            # 先用规则兜底分（Coze 评分改到后台异步跑，避免阻塞 API 超时）
             _pt_init = _rule_guess_page_type(
                 lead.get("website", ""), lead.get("page_title", ""), lead.get("page_snippet", ""))
             _bt_init = _rule_guess_buyer_type(
                 lead.get("website", ""), lead.get("page_title", ""), lead.get("page_snippet", ""))
-            # 域名强制分类：竞品/平台黄页 host 不依赖 Coze 即落正确类型与固定分
             _pt_init, _bt_init = _apply_host_page_override(
                 _pt_init, _bt_init, lead.get("website", ""))
             if _pt_init == "company":
                 _company_count += 1
-            if lead.get("_score_penalty"):
-                score = lead.get("score", 5)
-                print(f"[search] 假线索/长标题跳过评分: {lead.get('company_name','')[:30]} → {score}分")
-            elif _is_excluded_page_type(_pt_init):
-                # 规则/host 明确的非公司页（竞品5/黄页等10）：落库即固定分，不挂占位分
-                # 注意：规则粗判 company+manufacturer 不在此列，降二档走兜底分并送 Coze（防误伤经销商）
-                score = _finalize_lead_score(0, {}, _pt_init, _bt_init)
-                lead["score"] = score
-            else:
-                score = _rule_fallback_score({
-                    "company_name": lead.get("company_name", ""),
-                    "country": lead.get("country", ""),
-                    "product": lead.get("product_demand", ""),
-                    "industry": "",
-                    "website": "",
-                    "email_pattern": "",
-                    "confidence": lead.get("confidence", "C"),
-                    "decision_maker": "",
-                    "linkedin": "",
-                }, _pt_init, _bt_init)
-                lead["score"] = score
-            # 三档分流标记：规则完全定性 → 后台不送 Coze、不补搜；company/unknown → 送 Coze
-            lead["_rule_finalized"] = _rule_finalized_classification(_pt_init, _bt_init, lead)
-            if lead["_rule_finalized"]:
-                _rule_finalized_count += 1
+            lead["入池时间"] = now_iso
             fields = {
                 "线索标题": f"{lead.get('company_name', '')}（{lead.get('country', '')}）",
                 "商机类型": "渠道动态",
@@ -6167,8 +6000,6 @@ def _run_lead_search_job(max_results: int = 30, custom_queries: Optional[list] =
                 "联系邮箱": "",
                 "跟进备注": "",
                 "邮箱来源": "",
-                "综合评分": score,
-                "评级": _grade_from_score(score),
                 "补搜状态": "未补搜",
                 "官网": "",
                 "行业": "",
@@ -6182,13 +6013,11 @@ def _run_lead_search_job(max_results: int = 30, custom_queries: Optional[list] =
                 "买家类型": _bt_init,
                 "电话": lead.get("phone", "") or "",
             }
-            # 一档（规则完全定性、跳过 Coze）：落库即写"具体类别"系统排除（非笼统文案），
-            # 并打 quality_flag=rule_finalized 便于日后误杀申诉时回溯是规则直接判定的。
-            # 规则粗判 manufacturer 已降二档，这里 _rule_finalized_category 不会再给 manufacturer。
-            _ex_cat = _rule_finalized_category(_pt_init, _bt_init, lead) if lead.get("_rule_finalized") else ""
-            if _ex_cat:
-                fields["系统排除"] = "rule:" + _ex_cat
-                fields["质量标记"] = "rule_finalized"
+            # 判型角色此时还没有，这里只可能命中标题和官网。角色两条在判型回写时补。
+            _ex_local = _local_exclude_reason(lead)
+            if _ex_local:
+                fields["系统排除"] = _ex_local
+                lead["_system_excluded"] = _ex_local
             try:
                 resp = _feishu_api(
                     "POST",
@@ -6208,63 +6037,14 @@ def _run_lead_search_job(max_results: int = 30, custom_queries: Optional[list] =
             for lead in leads_with_record_ids if lead.get("_record_id")
         ])
 
-        # 4) 后台异步 Coze 评分 + 补搜（不阻塞 API 返回）
-        # 三档分流（IT 2026-09-20）：规则已完全定性的（竞品/黄页/平台/新闻/导航/同行/假标题/
-        # 长标题产品页）落库即固定分+系统排除，后台既不送 Coze 也不补搜，省 60-70% 无效调用、
-        # 且不再拖长搜索锁；只有规则粗判 company（待复核）或 unknown（待定夺）的才送 Coze+补搜。
-        coze_leads = [l for l in leads_with_record_ids if not l.get("_rule_finalized")]
-        skipped_finalized = [l for l in leads_with_record_ids if l.get("_rule_finalized")]
-        if coze_leads:
-            print(f"[search] 本轮新线索{len(leads_with_record_ids)}条："
-                  f"规则定性跳过Coze {len(skipped_finalized)}条，送Coze复核/定夺 {len(coze_leads)}条")
-
-            def _background_score_and_enrich():
-                try:
-                    # 先跑 Coze 评分，更新飞书表（仅 company 粗判 / 字段全空两档）
-                    for lead in coze_leads:
-                        try:
-                            new_score, page_type, buyer_type = asyncio.run(
-                                call_coze_scoring_workflow(lead))
-                            lead["score"] = new_score
-                            lead["page_type"] = page_type
-                            lead["buyer_type"] = buyer_type
-                            if lead.get("_record_id"):
-                                upd_fields = {"页面类型": page_type or "unknown",
-                                              "买家类型": buyer_type or "unknown",
-                                              "综合评分": lead.get("score", 0)}
-                                # 评级始终按当前分数同源回写飞书「评级」列（修复撕裂数据的关键一环）
-                                upd_fields["评级"] = _grade_from_score(lead.get("score", 0))
-                                # 分数变化后评级与跟进话术同步对齐（修复"低分却给 A 级建议"）
-                                lead["confidence"] = _grade_from_score(lead.get("score", 0))
-                                lead["ai_suggestion"] = _generate_ai_suggestion(lead)
-                                upd_fields["摘要"] = (lead.get("ai_suggestion", "") or "")[:2000]
-                                # 分类闸门：非买家/同行 → 标记系统排除（只标记不删除，公海池过滤，ai: 前缀）
-                                _ex = _ai_exclude_reason(page_type, buyer_type)
-                                if _ex:
-                                    _reason = "ai:" + _ex.split(":", 1)[-1]
-                                    upd_fields["系统排除"] = _reason
-                                    lead["_system_excluded"] = _reason
-                                _feishu_api(
-                                    "PUT",
-                                    f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records/{lead['_record_id']}",
-                                    {"fields": upd_fields})
-                        except Exception as se:
-                            print(f"[search-bg] Coze评分失败: {lead.get('company_name','')}: {se}")
-                    # 再跑补搜：只补 Coze 复核/定夺过的真实主体，规则定性的非买家不补搜
-                    _start_enrichment_background(coze_leads)
-                except Exception as e:
-                    print(f"[search-bg] 后台评分+补搜异常: {e}")
-                finally:
-                    # 修复：无论是否 stale，只要锁还在就释放
-                    if _search_in_progress:
-                        _search_in_progress = False
-                        _lead_search_job["running"] = False
-                        if _lead_search_job.get("status") == "finished":
-                            _lead_search_job["phase"] = "本轮 AI 评分与联系方式补全已完成"
-                        print(f"[search-bg] 轮次{round_id} 后台任务收尾，锁已释放")
-                    else:
-                        print(f"[search-bg] 轮次{round_id} 后台任务收尾（锁已释放）")
-            threading.Thread(target=_background_score_and_enrich, daemon=True).start()
+        # 4) 评分线程已停用。补搜仍在后台跑，本地排除掉的线索不补。
+        coze_leads = []
+        enrich_leads = [l for l in leads_with_record_ids if not l.get("_system_excluded")]
+        if enrich_leads:
+            print(f"[search] 本轮新线索{len(leads_with_record_ids)}条，"
+                  f"本地排除 {len(leads_with_record_ids) - len(enrich_leads)} 条，"
+                  f"送补搜 {len(enrich_leads)} 条")
+            _start_enrichment_background(enrich_leads)
 
         # 5) 为每条新线索自动创建消息通知（后台线程，不阻塞返回）
         if new_leads:
@@ -6281,7 +6061,7 @@ def _run_lead_search_job(max_results: int = 30, custom_queries: Optional[list] =
                             f"国家: {lead['country']} | 地区: {lead['region']}\n"
                             f"需求: {lead['product_demand']}\n"
                             f"推荐产品: {lead['recommended_product']}\n"
-                            f"质量评级: {grade}级 | 综合评分: {lead.get('score', 0)}\n"
+                            f"质量评级: {grade}级\n"
                             f"官网: {lead.get('website', '未知')}\n"
                             f"跟进建议: {lead.get('ai_suggestion', '')}"
                         )
@@ -6337,7 +6117,7 @@ def _run_lead_search_job(max_results: int = 30, custom_queries: Optional[list] =
             "cached": False,
             "empty_reason": empty_reason,
             "diag": search_diag,
-            "enrichment": "started" if coze_leads else "none",
+            "enrichment": "started" if enrich_leads else "none",
             "stats": {
                 "total_found": len(raw_leads),
                 "raw_count": search_diag.get("raw_count", search_diag.get("raw_results", 0)),
@@ -6378,10 +6158,9 @@ def _run_lead_search_job(max_results: int = 30, custom_queries: Optional[list] =
             "brave_breaker": dict(_brave_breaker),
             "search_time": datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S"),
         }
-        # 有送 Coze 的真实主体时，后台评分/补搜仍在跑，先置 finished 供前端展示，
-        # _search_in_progress 由评分线程 finally 释放；规则全部定性（无 Coze 任务）则立即释放锁。
-        if coze_leads:
-            _lead_search_job["phase"] = "搜索完成，后台正在 AI 评分与补全联系方式…"
+        # 评分线程已停用，搜索锁在本函数结束时释放。补搜在自己的后台线程里跑。
+        if enrich_leads:
+            _lead_search_job["phase"] = "搜索完成，后台正在补全联系方式…"
         else:
             _search_in_progress = False
             _lead_search_job["running"] = False
@@ -7706,34 +7485,12 @@ async def api_leads_enrich(record_id: str, req: Optional[EnrichLeadRequest] = No
                 update_fields["决策人"] = enriched["decision_maker"]
             if enriched.get("linkedin"):
                 update_fields["LinkedIn"] = enriched["linkedin"]
-            # 重评分。反爬且未取得任何实际联系方式时跳过重评分：
-            # 此时没有任何新增可触达信号，重算只会因"有官网+行业"虚加分（如 Vale 45→56），属 bug。
-            try:
-                old_score = int(float(_tv(fields.get("综合评分"))))
-            except (TypeError, ValueError):
-                old_score = None
-            if enriched.get("antibot") and not light_got:
-                new_score = old_score if old_score is not None else 45
-                # 分数不动，评级与现有分数保持同源
-                update_fields["评级"] = _grade_from_score(new_score)
-            else:
-                lead_info = {**{k: _tv(v) for k, v in fields.items()}, **enriched}
-                new_score, page_type, buyer_type = await call_coze_scoring_workflow(lead_info)
-                update_fields["综合评分"] = new_score
-                update_fields["评级"] = _grade_from_score(new_score)
-                if page_type:
-                    update_fields["页面类型"] = page_type
-                if buyer_type:
-                    update_fields["买家类型"] = buyer_type
-                _ex = _ai_exclude_reason(page_type, buyer_type)
-                if _ex:
-                    update_fields["系统排除"] = _ex
-                # 更新市场优先级
-                _country = enriched.get("country") or _tv(fields.get("地区", ""))
+            _country = enriched.get("country") or _tv(fields.get("地区", ""))
+            if _country:
                 update_fields["市场优先级"] = _get_market_priority(_country)
             _update_leads_record(record_id, update_fields)
             _invalidate_leads_cache()
-            return {"ok": True, "message": "轻补搜完成", "data": enriched, "new_score": new_score,
+            return {"ok": True, "message": "轻补搜完成", "data": enriched, "new_score": None,
                     "antibot": bool(enriched.get("antibot")),
                     "known_email": enriched.get("known_email", "") or ""}
         else:
@@ -7770,25 +7527,9 @@ async def api_leads_enrich(record_id: str, req: Optional[EnrichLeadRequest] = No
                 update_fields["官网"] = deep["website"]
             elif website and not _tv(fields.get("官网")):
                 update_fields["官网"] = website
-            # 重评分：有新增联系方式时重新计算综合评分
-            if found_any or deep.get("email"):
-                try:
-                    lead_info = {**{k: _tv(v) for k, v in fields.items()}, **deep}
-                    new_score, page_type, buyer_type = await call_coze_scoring_workflow(lead_info)
-                    update_fields["综合评分"] = new_score
-                    update_fields["评级"] = _grade_from_score(new_score)
-                    if page_type:
-                        update_fields["页面类型"] = page_type
-                    if buyer_type:
-                        update_fields["买家类型"] = buyer_type
-                    _ex = _ai_exclude_reason(page_type, buyer_type)
-                    if _ex:
-                        update_fields["系统排除"] = _ex
-                    # 更新市场优先级
-                    _country = deep.get("country") or _tv(fields.get("地区", ""))
-                    update_fields["市场优先级"] = _get_market_priority(_country)
-                except Exception as e2:
-                    print(f"[enrich] 深度补搜重评分失败 ({record_id}): {e2}")
+            _country = deep.get("country") or _tv(fields.get("地区", ""))
+            if _country:
+                update_fields["市场优先级"] = _get_market_priority(_country)
             _update_leads_record(record_id, update_fields)
             _invalidate_leads_cache()
             return {"ok": True, "message": ret_msg, "data": deep, "found_any": found_any,
@@ -7826,23 +7567,12 @@ async def _scheduled_leads_search():
         written = 0
         leads_with_record_ids = []
         for lead in new_leads:
-            # 优化2&3：假线索/长标题产品页直接低分，跳过 Coze 评分节省调用
-            if lead.get("_score_penalty"):
-                page_type = _rule_guess_page_type(
-                    lead.get("website", ""), lead.get("page_title", ""), lead.get("page_snippet", ""))
-                buyer_type = _rule_guess_buyer_type(
-                    lead.get("website", ""), lead.get("page_title", ""), lead.get("page_snippet", ""))
-                # 域名强制分类兜底（假线索分支不跑 Coze）
-                page_type, buyer_type = _apply_host_page_override(
-                    page_type, buyer_type, lead.get("website", ""))
-                # 规则即可判定的非公司页/同行：固定 5/10 分；其余假线索保留极低罚分
-                if _is_excluded_page_type(page_type) or (page_type == "company" and buyer_type == "manufacturer"):
-                    score = _finalize_lead_score(0, {}, page_type, buyer_type)
-                else:
-                    score = lead.get("score", 5)
-            else:
-                score, page_type, buyer_type = await call_coze_scoring_workflow(lead)
-                lead["score"] = score
+            page_type = _rule_guess_page_type(
+                lead.get("website", ""), lead.get("page_title", ""), lead.get("page_snippet", ""))
+            buyer_type = _rule_guess_buyer_type(
+                lead.get("website", ""), lead.get("page_title", ""), lead.get("page_snippet", ""))
+            page_type, buyer_type = _apply_host_page_override(
+                page_type, buyer_type, lead.get("website", ""))
             fields = {
                 "线索标题": f"{lead.get('company_name', '')}（{lead.get('country', '')}）",
                 "商机类型": "渠道动态",
@@ -7859,8 +7589,6 @@ async def _scheduled_leads_search():
                 "联系邮箱": "",
                 "跟进备注": "",
                 "邮箱来源": "",
-                "综合评分": score,
-                "评级": _grade_from_score(score),
                 "补搜状态": "未补搜",
                 "官网": "",
                 "行业": "",
@@ -7873,9 +7601,9 @@ async def _scheduled_leads_search():
                 "买家类型": buyer_type or "unknown",
                 "市场优先级": _get_market_priority(lead.get("country", "")),
             }
-            _ex = _ai_exclude_reason(page_type, buyer_type)
-            if _ex:
-                fields["系统排除"] = ("rule:" + _ex.split(":", 1)[-1]) if lead.get("_score_penalty") else _ex
+            _ex_local = _local_exclude_reason(lead)
+            if _ex_local:
+                fields["系统排除"] = _ex_local
             try:
                 resp = _feishu_api("POST", f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records", {"fields": fields})
                 record_id = resp.get("data", {}).get("record", {}).get("record_id", "")
@@ -7912,11 +7640,7 @@ async def startup_scheduler():
             print("[scheduler] 定时主动搜索已关闭·纯手动（点「搜索新线索」触发）；恢复设 ENABLE_SCHEDULED_SEARCH=true")
     except Exception as e:
         print(f"[scheduler] APScheduler 启动失败: {e}")
-    # 启动后静默校正"可达性闸门"上线前的历史虚高评分（幂等，只跑一次）
-    try:
-        asyncio.create_task(_migrate_legacy_scores())
-    except Exception as e:
-        print(f"[score-migrate] 迁移任务启动失败: {e}")
+    # 评分已停用，启动时不再跑 _migrate_legacy_scores()
     # 启动后复位因部署被杀掉而卡在"补搜中"的线索（幂等）
     try:
         asyncio.create_task(_reset_stuck_enrichment())
@@ -8101,14 +7825,12 @@ async def api_backfill_market_priority(request: Request):
 
 @app.post("/api/admin/leads/batch-rescore")
 async def api_admin_batch_rescore(request: Request):
-    """批量重跑Coze打分工作流，更新所有线索的综合评分/页面类型/买家类型。
-    用于Coze Prompt评分规则更新后，让存量线索也按新规则重算。
-    body {"apply": false} 默认干跑返回差异；{"apply": true} 才写库。
-    可选 {"record_ids": ["recxxx", ...]} 只跑指定线索。"""
+    """已停用。Coze 打分不再调用，本接口直接返回。"""
     token = _get_token_from_request(request)
     user_info = _verify_token(token) if token else None
     if not user_info or user_info.get("role") != "admin":
         return JSONResponse({"ok": False, "message": "需要管理员权限"}, status_code=403)
+    return {"ok": False, "message": "Coze 打分已停用，不再批量重算综合评分"}
     body = {}
     try:
         body = await request.json()
