@@ -159,6 +159,13 @@ brand_domains:
   - chigo
   - veterinercihazi
 
+# 人工确认的中国厂商域名，命中直接判不相关，不看页面
+# 匹配规则：去掉 www 和端口后，主机名等于名单项，或以 .名单项 结尾
+# 只放人工确认过的，自动识别不写这里，避免误判
+china_vendor_domains:
+  - medicalequipment-msl.com
+  - goleadultrasound.com
+
 # 内容站黑名单（媒体、论坛、学术、社交、翻译、电商平台）
 # 教训：不要放公司名进来，sanitavet 就是这么被误杀的
 content_blacklist:
@@ -192,11 +199,11 @@ content_blacklist:
   - orangenz
   - meubon
   - wondconvet
-  - famed
   - percdn
   - ankaranobel
   - nobeltip
   - nobelkitabevi
+  - akademisyen
   - instagram
   - yandex
   - facebook
@@ -237,6 +244,8 @@ directories:
   - firmarehberi
   - turkmall
   - emis.com
+  - expomedistanbul
+  - sanayiplatformu
 
 # ============ 造词结构（换市场时照这个造，不要照抄词）============
 # [前缀] + 产品词 + 角色词
@@ -322,18 +331,20 @@ judge_keywords:
   # 医疗机构：只收第一人称和就诊场景词
   # hastane、klinik 这类词在设备商页面也大量出现（客户是医院），收了必然误判
   clinic: [kliniği, kliniğimiz, poliklinik, muayenehane, tıp merkezi,
-           sağlık merkezi, hastanemiz, klinik hizmetler, cerrahi hizmetler,
-           acil servis, muayene ücreti]
+           sağlık merkezi, hastanemiz, klinik hizmetler, muayene ücreti]
 
   # 平台与目录站：电商平台、比价站、分类信息站
-  platform: [pazaryeri, pazar yeri, sepetim, giriş yap, üye ol, kayıt ol,
-             satıcı ol, mağaza aç, tedarikçi bul, fiyat karşılaştır]
+  platform: [pazaryeri, pazar yeri, satıcı ol, mağaza aç, tedarikçi bul,
+             fiyat karşılaştır]
 
   # 中国厂商海外站：中国品牌自建的土耳其语站或英文站
   china_overseas: [türkiye distribütörü, türkiye temsilcisi, türkiye bayisi,
                    global, worldwide, international, co ltd, shenzhen, guangzhou,
                    beijing, shanghai]
 
-  # 制造商特征：自己生产
-  manufacturer: [üretim, üretici, fabrika, imalat, ar-ge, üretim tesisi,
-                 kendi üretim, yerli üretim]
+  # 制造商特征：自己生产，分硬词和泛词两组
+  # 硬词只有真有厂才会写，经销商不会说自己是 fabrika（工厂）
+  # 泛词谁都能写，üretim 会出现在「我们供应 üretim 的产品」这种句子里
+  # 判定：硬词 ≥1 判制造商；硬词 0 泛词 ≥3 判制造商但标证据偏弱；都不满足判经销商
+  manufacturer_hard: [fabrika, imalat, üretim tesisi, kendi üretim, yerli üretim]
+  manufacturer_soft: [üretim, üretici, ar-ge]

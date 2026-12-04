@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""V3.0 判型模块。
+"""V3.1 判型模块。
 
 输入一家公司的官网页面，输出三档判定与角色。
 
 跟 taxonomy_v12.py 的区别：
   V1.2  两步走，先贴 24 种用途标签，再查表得等级，5 个等级
   V3.0  一步走，直接看官网有没有兽用医疗设备，3 档判定
+  V3.1  域名类型看页面内容；首页设备证据加耗材压制
 
 规则来源：
-  关键词、域名名单、市场参数       tr_market.yaml，或由调用方传入的 market
+  判据内容、角色定义                 rules.yaml（与本文件同目录）
+  关键词、域名名单、市场参数         tr_market.yaml，或由调用方传入的 market
 
-判定顺序固定四步，不能反：
+判定顺序固定，不能反：
+  0 中国厂商名单  命中中国厂商域名 → 中国厂商海外站、不相关，不往下走
   1 能不能看      官网打不开 → 待确认，不往下走
-  2 是不是同行    中国厂商海外站 → 待确认，不往下走
+  2 是不是同行    中国厂商海外站前缀 → 待确认，不往下走
   3 是不是渠道    目录站、内容站、政府教育协会、平台 → 不相关，不往下走
   4 有没有设备    进产品分类页找兽用医疗设备 → 直接相关／不相关
 
@@ -33,18 +36,20 @@ import re
 
 import yaml
 
+JUDGE_VERSION = 'V3.1'
 JUDGE_DIR = os.path.dirname(os.path.abspath(__file__))
 MARKET_PATH = os.path.join(JUDGE_DIR, 'tr_market.yaml')
+RULES_PATH = os.path.join(JUDGE_DIR, 'rules.yaml')
 SNAPSHOT_PATH = os.path.join(JUDGE_DIR, 'pages_v30.json')
+
+# 中国厂商海外站的域名特征
+# tr. mt. ee. 这类前缀是中国厂商给不同国家市场做的机器翻译站
+# en. 不能收，土耳其公司自己也有英文站，比如 en.vegagroup.com.tr
+CHINA_SUBDOMAIN = ('tr.', 'turkish.', 'turkey.', 'en.tr.', 'm.turkish.', 'mt.', 'ee.')
 
 # 域名类型判定用的兜底后缀，市场配置里没有时用这些
 DEFAULT_GOV_SUFFIX = ('.gov', '.edu', '.org', '.mil')
 DEFAULT_LOCAL_SUFFIX = ('.tr',)
-
-# 中国厂商海外站的域名特征
-# tr. mt. ee. 这类前缀是中国厂商给不同国家市场做的机器翻译站，土耳其客户不用这种前缀
-# en. 不能收，土耳其公司自己也有英文站，比如 en.vegagroup.com.tr
-CHINA_SUBDOMAIN = ('tr.', 'turkish.', 'turkey.', 'en.tr.', 'm.turkish.', 'mt.', 'ee.')
 
 # 土耳其本地痕迹：电话区号、城市、国名、税号字样
 # 土耳其本地公司官网一般带 +90 电话或城市名，中国厂商自建的海外站通常两者都没有
@@ -67,6 +72,13 @@ VET_LINK = ('veteriner', 'veterinary', 'hayvan', 'vet-', '/vet/', '-vet', 'evcil
 # 少于这个字数，视为没抓到有效内容
 MIN_TEXT = 200
 
+# 中国厂商自建的外贸站。配置读不到时用这份兜底。
+# 实际匹配是配置 china_vendor_domains 和这份常量的并集。
+CHINA_MANUFACTURER_HOSTS = (
+    "medicalequipment-msl.com",
+    "goleadultrasound.com",
+)
+
 
 def tr_lower(s):
     """土耳其语安全小写。
@@ -83,35 +95,84 @@ def norm(s):
     return re.sub(r'\s+', ' ', tr_lower(s or '')).strip()
 
 
+def _configured_china_vendors(market_path=None):
+    """从 tr_market.yaml 读 china_vendor_domains。读失败返回空列表。"""
+    path = market_path or MARKET_PATH
+    try:
+        market = yaml.safe_load(open(path, encoding='utf-8')) or {}
+    except Exception:
+        return []
+    return list(market.get('china_vendor_domains') or [])
+
+
+def china_vendor_marks(extra=None):
+    """配置名单和常量的并集。配置没读到时，常量仍在。"""
+    marks = []
+    seen = set()
+    for raw in list(CHINA_MANUFACTURER_HOSTS) + list(extra or []):
+        mark = norm(raw)
+        if mark and mark not in seen:
+            seen.add(mark)
+            marks.append(mark)
+    return marks
+
+
+def is_china_manufacturer_host(host, extra=None):
+    """主机名等于名单项，或以 .名单项 结尾。www 和端口先去掉。
+
+    extra 不传时读配置。传了就用传入的名单，再和常量取并集。
+    """
+    host = norm(host or "").split(":")[0].strip(".")
+    if host.startswith("www."):
+        host = host[4:]
+    if not host:
+        return False
+    if extra is None:
+        extra = _configured_china_vendors()
+    return any(host == mark or host.endswith("." + mark)
+               for mark in china_vendor_marks(extra))
+
+
 class Judge:
-    def __init__(self, market=None, market_path=MARKET_PATH):
+    def __init__(self, market=None, market_path=MARKET_PATH, rules_path=RULES_PATH):
         """market 传了就用传进来的，没传就读 tr_market.yaml。
 
         传进来的 market 结构跟 yaml 一致，由 config_builder 从飞书表构建。
+        规则定义固定读 rules.yaml，不从飞书覆盖。
         """
         if market is None:
             market = yaml.safe_load(open(market_path, encoding='utf-8'))
         self.market = market
+        self.rules = yaml.safe_load(open(rules_path, encoding='utf-8'))
+        self.roles = {r['key']: r for r in self.rules['roles']}
         self.kw = self.market.get('judge_keywords') or {}
 
         self.dirs = [norm(x) for x in self.market.get('directories', [])]
         self.content = [norm(x) for x in self.market.get('content_blacklist', [])]
         self.brands = [norm(x) for x in self.market.get('brand_domains', [])]
         self.local = [norm(x) for x in self.market.get('local_domains', [])]
+        self.china_vendor = [norm(x) for x in self.market.get('china_vendor_domains', [])]
 
         self.gov_suffix = tuple(self.kw.get('gov_suffix') or DEFAULT_GOV_SUFFIX)
         self.local_suffix = tuple(self.kw.get('local_suffix') or DEFAULT_LOCAL_SUFFIX)
 
     # ---------- 域名类型：6 步，前一步命中即停 ----------
-    def domain_type(self, dom):
+    def domain_type(self, dom, text=''):
         d = norm(dom)
         if any(x in d for x in self.dirs):
             return '目录站'
         if any(x in d for x in self.content):
             return '内容站'
-        if d.endswith(self.gov_suffix) or '.edu.' in d or '.gov.' in d:
+        if (d.endswith(self.gov_suffix) or '.edu.' in d or '.gov.' in d
+                or '.org.' in d or d.endswith('.org')):
             return '政府/教育/协会'
         if d.endswith(self.local_suffix) or any(d == x or d.endswith('.' + x) for x in self.local):
+            return '本地'
+        # 非 .tr 域名，但页面带土耳其本地痕迹，按本地公司处理
+        # 土耳其公司大量用 .com 不用 .com.tr，只看后缀会把真客户当外国站
+        # 中国厂商子站前缀除外，仍然走中国厂商海外站
+        if (text and not self.foreign_origin(d, text)
+                and not any(d.startswith(x) for x in CHINA_SUBDOMAIN)):
             return '本地'
         if any(x in d for x in self.brands):
             return '厂商/品牌'
@@ -128,6 +189,20 @@ class Judge:
             return False
         t = norm(text)
         return not any(m in t for m in TR_MARK)
+
+    @staticmethod
+    def manufacturer_role(hard_n, soft_n):
+        """制造商三段判定，只决定角色标签，不影响三档结论
+
+        硬词只有真有厂才会写，命中就判制造商。
+        泛词谁都能写，硬词没中但泛词多，判制造商并标证据偏弱。
+        都不满足判经销商。
+        """
+        if hard_n >= 1:
+            return '兽用设备制造商', ''
+        if soft_n >= 3:
+            return '兽用设备制造商', '生产证据偏弱，可能贴牌'
+        return '兽用设备经销商', ''
 
     @staticmethod
     def count(text, words):
@@ -229,9 +304,11 @@ class Judge:
     def judge(self, rec):
         dom = (rec.get('domain') or '').strip()
         pages = rec.get('pages') or []
+        readable = [p for p in pages if (p.get('text') or '').strip()]
+        all_text = self.page_text(readable)
         out = {
             'domain': dom,
-            'domain_type': self.domain_type(dom),
+            'domain_type': self.domain_type(dom, all_text),
             'role': '无法辨析',
             'verdict': '待确认',
             'step': 1,
@@ -243,6 +320,17 @@ class Judge:
         # 域名未提供或不是有效域名
         if not dom or '.' not in dom or not re.match(r'^[a-z0-9.\-]+$', norm(dom)):
             out['evidence'] = '域名未提供'
+            return out
+
+        # ---------- 第 0 步：中国厂商域名名单 ----------
+        # 名单里的站是中国厂商外贸站。不打开页面，也不走后面的设备词。
+        # 配置 china_vendor_domains 和常量取并集，配置读不到时常量仍生效。
+        if is_china_manufacturer_host(dom, self.china_vendor):
+            out.update({
+                'role': '中国厂商海外站', 'verdict': '不相关', 'step': 0,
+                'evidence': '中国厂商外贸站',
+                'evidence_source': 'domain',
+            })
             return out
 
         # ---------- 前置过滤：渠道类看域名就能判，不需要打开官网 ----------
@@ -257,8 +345,6 @@ class Judge:
             return out
 
         # ---------- 第 1 步：能不能看 ----------
-        readable = [p for p in pages if (p.get('text') or '').strip()]
-        all_text = self.page_text(readable)
         t = norm(all_text)
         if len(t) < MIN_TEXT:
             out['evidence'] = '官网打不开、内容为空或域名过期（有效正文 %d 字）' % len(t)
@@ -283,6 +369,7 @@ class Judge:
             head_text += ' ' + ' '.join((p.get('text') or '')[:600] for p in home)
 
         # ---------- 第 2 步：是不是同行 ----------
+        # 中国厂商给土耳其市场做的机器翻译站，看域名前缀，不看页面里的中文
         d = norm(dom)
         china_dom = any(d.startswith(s) or ('.' + s) in d for s in CHINA_SUBDOMAIN)
         china_hits, china_n = self.count(all_text, self.kw.get('china_overseas') or [])
@@ -308,7 +395,8 @@ class Judge:
         li_hits, li_n = self.count(head_text, self.kw.get('livestock') or [])
         cl_hits, cl_n = self.count(head_text, self.kw.get('clinic') or [])
         plat_hits, plat_n = self.count(head_text, self.kw.get('platform') or [])
-        man_hits, man_n = self.count(all_text, self.kw.get('manufacturer') or [])
+        man_hard_hits, man_hard_n = self.count(all_text, self.kw.get('manufacturer_hard') or [])
+        man_soft_hits, man_soft_n = self.count(all_text, self.kw.get('manufacturer_soft') or [])
 
         # 产品页里的设备证据，比首页强
         if prod:
@@ -333,14 +421,18 @@ class Judge:
             'device_vetpage_n': vp_n,
             'vet': sorted(vet_hits)[:10], 'vet_n': vet_n,
             'consumable_n': co_n, 'pharma_n': ph_n, 'livestock_n': li_n,
-            'clinic_n': cl_n, 'platform_n': plat_n, 'manufacturer_n': man_n,
+            'clinic_n': cl_n, 'platform_n': plat_n,
+            'manufacturer_hard_n': man_hard_n, 'manufacturer_soft_n': man_soft_n,
+            'manufacturer_n': man_hard_n + man_soft_n,
         }
 
         # 疑似境外厂商站：卖兽用设备，但域名不在 .tr 下、页面也没有土耳其本地痕迹
         # 中国厂商自建的海外站多属此类，判待确认让销售核实，避免把竞争对手当客户
         foreign = self.foreign_origin(dom, all_text)
 
-        def direct(role_, ev, src):
+        def direct(role_, ev, src, note=''):
+            if note:
+                ev = ev + '；' + note
             if foreign:
                 out.update({
                     'role': '境外厂商站', 'verdict': '待确认', 'step': 4,
@@ -363,7 +455,7 @@ class Judge:
 
         # 平台特征在导航栏里，要用全文判
         f_plat_hits, f_plat_n = self.count(all_text, self.kw.get('platform') or [])
-        if f_plat_n >= 2 and dev_n < 8:
+        if f_plat_n >= 2:
             out.update({
                 'role': '平台与目录站', 'verdict': '不相关', 'step': 4,
                 'evidence': '平台特征词命中 %d 次：%s'
@@ -402,8 +494,8 @@ class Judge:
         out['hits']['vetpage_consumable_n'] = vp_co
         vetpage_is_device = vp_n >= 1 and not (vp_co >= 3 and vp_co >= vp_n * 3)
         if vet_n >= 1 and vetpage_is_device:
-            role = '兽用设备制造商' if man_n >= 2 else '兽用设备经销商'
-            return direct(role, '兽医分类页在卖设备：%s' % vp_title, 'vet_product')
+            role, man_note = self.manufacturer_role(man_hard_n, man_soft_n)
+            return direct(role, '兽医分类页在卖设备：%s' % vp_title, 'vet_product', man_note)
 
         if dominant(ph_n):
             out.update({
@@ -443,10 +535,10 @@ class Judge:
 
         # 4.2 有设备 + 是兽用
         if dev_n >= 2 and vet_n >= 1:
-            role = '兽用设备制造商' if man_n >= 2 else '兽用设备经销商'
+            role, man_note = self.manufacturer_role(man_hard_n, man_soft_n)
             if vetpage_is_device:
                 # 兽医分类页里看到设备，最强证据
-                return direct(role, '兽医分类页在卖设备：%s' % vp_title, 'vet_product')
+                return direct(role, '兽医分类页在卖设备：%s' % vp_title, 'vet_product', man_note)
             # 产品页里耗材词压过设备词，说明卖的是缝线器械，不是设备
             p_co = 0
             if prod:
@@ -458,11 +550,14 @@ class Judge:
                 # 产品页有设备但没有兽医分类页
                 return direct(role, '产品页设备词命中 %d 次（%s），兽用标志 %d 次'
                                     % (p_dev_n, '、'.join(sorted(p_dev_hits)[:6]), vet_n),
-                              'product')
+                              'product', man_note)
             # 首页本身就是产品列表页：设备词密集出现，等同于产品页证据
+            # 但耗材词压过设备词时不算，兽医物资批发站首页也会列出几台设备
             if dev_n >= 8:
-                return direct(role, '首页即产品列表页，设备词命中 %d 次（%s），兽用标志 %d 次'
-                                    % (dev_n, '、'.join(sorted(dev_hits)[:6]), vet_n), 'home')
+                _, h_co = self.count(all_text, self.kw.get('consumable') or [])
+                if not (h_co >= 3 and h_co >= dev_n * 3):
+                    return direct(role, '首页即产品列表页，设备词命中 %d 次（%s），兽用标志 %d 次'
+                                        % (dev_n, '、'.join(sorted(dev_hits)[:6]), vet_n), 'home', man_note)
             # 只零星提到设备，证据不够，判待确认
             out.update({
                 'role': role, 'verdict': '待确认', 'step': 4,
@@ -542,6 +637,8 @@ class Judge:
 
 if __name__ == '__main__':
     j = Judge()
+    print('判型版本：%s' % JUDGE_VERSION)
+    print('规则文件：%s，角色 %d 类' % (j.rules.get('version'), len(j.roles)))
     print('关键词组 %d 组，共 %d 词' % (len(j.kw), sum(len(v) for v in j.kw.values())))
     print()
     for d in ['ela.vet', 'sanitavet.com', 'yandex.com', 'vetsuture.com',

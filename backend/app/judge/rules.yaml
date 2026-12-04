@@ -1,0 +1,330 @@
+# ============================================================
+# 判型规则配置
+#
+# 这份文件跟 Excel 总表「判型规则」页同源，内容一一对应。
+# 改一处必须同步另一处，不能只改一边。
+#
+# 三层分离：本文件只装「判据内容」，也就是业务人员能看懂、会改的部分。
+# 「匹配方式」和「判定顺序」属于技术逻辑，写在程序里，本文件只做记录。
+#
+# 版本说明（2026-12-04）：
+#   判据定义和角色定义这一轮没有改，所以 version 保持 V3.0。
+#   V3.1 的八处改动里，只有第七处在本文件体现，规则表新增 RULE-00（第 0 步，中国厂商名单）。
+#   其余七处不在这里：
+#     第一到第三处、第八处改词表，在 config/markets/tr.yaml
+#     第四、第五处改判断逻辑，在 judge_v30.py
+#     第六处改抓取去重键，在 fetch_pages_v30.py
+#   看到 version 是 V3.0 不要当成旧文件，这是故意的。
+# ============================================================
+
+version: V3.0
+updated: '2026-12-01'
+basis: 土耳其市场 124 家全量重判，销售复判 66 家，准确率 93.8％
+source: 商机信号测试_土耳其市场总表_V3.0.xlsx 判型规则页
+supersedes: V1.2（24 条用途映射，已废弃，见 rules_V1.2_已废弃.yaml）
+
+# 一句话说清这套规则在判什么
+principle: 一条判据，官网能不能看到兽用医疗设备。看得到判直接相关，看不到判不相关，看不出结论判待确认。
+
+# ============================================================
+# 一、判定：3 档
+# ============================================================
+verdicts:
+  - value: 直接相关
+    meaning: 要跟
+    definition: 官网能看到兽用医疗设备，或能看到竞品、产品线重叠
+
+  - value: 待确认
+    meaning: 官网看不出结论
+    definition: 官网打不开、内容为空、域名过期、域名未提供，或中国厂商海外站看不出有没有本地合作
+    note: 待确认不带任何后续动作
+
+  - value: 不相关
+    meaning: 不跟
+    definition: 官网看不到兽用医疗设备
+
+# ============================================================
+# 二、角色：9 类，一类对应一个判定
+#
+# definition 通用，换市场不动。
+# criteria 是官网判据，含当地语言关键词，换市场必须重写。
+# ============================================================
+roles:
+  - key: vet_device_dealer
+    name: 兽用设备经销商
+    verdict: 直接相关
+    definition: 代理或经销兽用医疗设备，有安装售后能力
+    criteria:
+      tr: anestezi、monitör、ultrason、röntgen、operasyon masası 分类页；品牌墙；kurulum／eğitim／teknik servis
+
+  - key: vet_device_manufacturer
+    name: 兽用设备制造商
+    verdict: 直接相关
+    definition: 自有工厂生产兽用医疗设备，自有品牌或贴牌。三段判定只看生产证据强弱，不影响三档结论
+    criteria:
+      tr: 硬词 fabrika、imalat、üretim tesisi、kendi üretim、yerli üretim 命中 ≥1 次即判制造商；硬词 0 次但泛词 üretim、üretici、ar-ge 命中 ≥3 次，仍判制造商但证据注明生产证据偏弱、可能贴牌；两类都不满足判经销商
+
+  - key: non_vet_device
+    name: 非兽用设备商
+    verdict: 不相关
+    definition: 卖医疗设备、实验室设备或检测设备，但不做兽用
+    criteria:
+      tr: 产品是牙科、透析、放疗、检验、介入、实验室器材、工程检测设备；官网无 veteriner 分类
+
+  - key: material_consumable
+    name: 物资与耗材商
+    verdict: 不相关
+    definition: 卖耗材、器械、畜牧物资与畜牧设备，不卖兽用医疗设备
+    criteria:
+      tr: sarf malzeme、toptan、stok；手套、缝合线、注射器、喂奶桶、耳标钳、挤奶机，无兽用医疗设备分类页
+
+  - key: pharma
+    name: 药品商
+    verdict: 不相关
+    definition: 卖兽药、疫苗、饲料添加剂
+    criteria:
+      tr: ilaç、aşı、antibiyotik、yem katkı；有注册许可表述，无设备页
+
+  - key: medical_institution
+    name: 医疗机构
+    verdict: 不相关
+    definition: 医院、诊所、兽医服务中心，是买方
+    criteria:
+      tr: hastane、klinik、poliklinik；有预约挂号入口
+
+  - key: platform_directory
+    name: 平台与目录站
+    verdict: 不相关
+    definition: 撮合平台、二手商、政府、协会、学校、媒体、目录、个人站
+    criteria:
+      tr: pazar yeri、ikinci el；.gov.tr／.edu.tr／.org.tr；新闻、黄页、论坛、搜索引擎
+
+  - key: china_overseas
+    name: 中国厂商海外站
+    verdict: 待确认
+    definition: 中国公司自己建的土耳其语站，是同行不是客户
+    criteria:
+      tr: tr 或 turkish 子域，强调自有工厂与产能，不在土耳其本地备货
+
+  - key: unidentifiable
+    name: 无法辨析
+    verdict: 待确认
+    definition: 官网打不开、内容为空、域名过期、域名未提供，看不出这家是什么，不猜主营
+    criteria:
+      tr: robots 拒绝、DNS 解析失败、页面空白、只有联系方式页、域名未提供
+
+# ============================================================
+# 三、判定规则：11 条，每条只对应一个结果
+#
+# 规则之间不叠加条件，看官网可见的事实，不推测。
+# evidence 是土耳其市场的实际案例，换市场时替换成当地案例。
+# ============================================================
+rules:
+  - id: RULE-00
+    what_you_see: 域名在人工确认的中国厂商名单里，是同行不是客户，不看页面直接排除
+    verdict: 不相关
+    evidence: [medicalequipment-msl.com, goleadultrasound.com]
+
+  - id: 1
+    what_you_see: 有兽用医疗设备：麻醉机、手术台、监护仪、超声、X 光、ICU 培养箱、笼具
+    verdict: 直接相关
+    evidence: [ela.vet, sanitavet, vetelsan, co-re-na]
+
+  - id: 2
+    what_you_see: 有竞品，或产品线跟麻醉机重叠
+    verdict: 直接相关
+    evidence: [pharmax, mvm, elcommedikal, draeger]
+
+  - id: 3
+    what_you_see: 人用设备商，但官网有兽医分类
+    verdict: 直接相关
+    evidence: [nisanmedikal]
+
+  - id: 4
+    what_you_see: 土耳其本土制造商，有兽用设备产品，不论自有品牌还是贴牌
+    verdict: 直接相关
+    evidence: [vetie]
+
+  - id: 5
+    what_you_see: 只卖缝合线、手套、注射器、手术器械、药品、宠物粮、宠物用品、畜牧物资与畜牧设备
+    verdict: 不相关
+    evidence: [vetsuture, katsanas, vettoptan, veterinermedikaldeposu, geppas]
+
+  - id: 6
+    what_you_see: 科研、实验室用途，客户是高校动物房、药企研发、CRO
+    verdict: 不相关
+    evidence: [alfagen, laborildam]
+
+  - id: 7
+    what_you_see: 医院、诊所、兽医服务中心
+    verdict: 不相关
+    evidence: [medicalpark, foxvet, erdemhastahanesi]
+
+  - id: 8
+    what_you_see: B2B 平台、二手交易
+    verdict: 不相关
+    evidence: [vetdep, vet-zon, dilekmedikal]
+
+  - id: 9
+    what_you_see: 政府、协会、学校、目录站、媒体、个人站，以及不属于医疗行业的公司
+    verdict: 不相关
+    evidence: [tvhb, europages, trendyol, yandex, testform]
+
+  - id: 10
+    what_you_see: 中国厂商自己的海外站
+    verdict: 待确认
+    evidence: [tr.topvetmed, tr.oxygenlongfian, veteqpt]
+
+  - id: 11
+    what_you_see: 官网打不开、内容为空、域名过期、域名未提供，角色归无法辨析
+    verdict: 待确认
+    evidence: [medipres, tr.apcmedgroup, ossamedikal]
+
+# ============================================================
+# 四、设备与耗材的边界
+#
+# 两步走：先看算不算设备，再看算不算兽用医疗设备。
+# ============================================================
+# 总原则：有动力、有电路、要安装的算设备；一次性、消耗性的不算。
+# 每一行的 note 照 Excel 逐条对应，改一处同步另一处。
+equipment_boundary:
+  categories:
+  - category: 手术室
+    equipment: [手术台, 操作台, 手术灯, 麻醉机, 监护仪, ICU 培养箱]
+    consumables: [手术刀片, 缝合线, 缝合针, 手套, 手术巾, 疝补片]
+    note: 有动力、有电路、要安装的算设备；一次性、消耗性的不算
+
+  - category: 诊断
+    equipment: [超声, X 光, DR, 内镜, 生化分析仪, 血球仪, 伍德灯, 耳镜, 检眼镜, 观片灯]
+    consumables: [试剂, 试纸, 采样管, 载玻片]
+    note: 仪器算设备，配套耗材不算
+
+  - category: 住院
+    equipment: [兽医笼, 住院笼, 保定笼, 输液泵, 注射泵]
+    consumables: [笼垫, 尿垫, 颈圈, 绷带]
+    note: 可重复使用的器具算设备
+
+  - category: 畜牧
+    equipment: [挤奶机, 饲喂系统, 畜舍环控]
+    consumables: [耳标, 耳标钳, 去尾钳, 喂奶桶, 鼻钳, 脚镣, 标记带]
+    note: 这一行是唯一例外：挤奶机、饲喂系统算设备，但不属于兽用医疗设备，按规则 5 判不相关
+
+# ============================================================
+# 五、取证深度要求
+#
+# 属于匹配方式，写进程序，不进数据库。此处只做记录。
+# 理由：业务人员能理解「麻醉机算设备」，理解不了「必须抓第二层页面」。
+# ============================================================
+evidence_depth:
+  implemented_in: code
+  requirement: 判断有没有设备，必须落到产品分类页或产品列表页
+  not_accepted: [首页标题, 公司简介, 代理品牌墙]
+  origin: 土耳其这一轮踩过坑，只看首页标题，把有独立兽医分类页、明确供应兽用麻醉机的一家判成了不相关
+
+# ============================================================
+# 六、判定顺序：4 步，顺序不能反
+#
+# 属于技术逻辑，写进程序。此处只做记录。
+# ============================================================
+verdict_order:
+  implemented_in: code
+  steps:
+    - step: 1
+      name: 能不能看
+      do: 官网打不开的直接出结论
+      hit: robots 拒绝、DNS 失败、页面空白、域名过期、域名未提供
+      result: 判待确认，不往下走
+
+    - step: 2
+      name: 是不是同行
+      do: 中国厂商自己的海外站先挑出来
+      hit: tr／turkish 子域，强调自有工厂与产能，不在本地备货
+      result: 判待确认，不往下走
+
+    - step: 3
+      name: 是不是渠道
+      do: 政府、协会、学校、目录站、媒体、个人站、B2B 平台、二手商、非医疗行业公司先出池
+      hit: 域名后缀、站点性质
+      result: 判不相关，不往下走
+
+    - step: 4
+      name: 有没有兽用设备
+      do: 进产品分类页与产品列表页，看有没有兽用医疗设备、竞品、产品线重叠
+      hit: 麻醉机、手术台、监护、超声、X 光、ICU、笼具；或代理竞品。首页标题、公司简介、代理品牌墙不算，必须看到具体产品
+      result: 有判直接相关，没有判不相关
+
+# ============================================================
+# 七、域名类型：6 步，前一步命中即停
+#
+# 属于技术逻辑，写进程序。清单在 markets/xx.yaml。
+# ============================================================
+domain_type_order:
+  implemented_in: code
+  lists_in: markets/xx.yaml
+  steps:
+    - step: 1
+      type: 目录站
+      hit: directories 名单命中
+    - step: 2
+      type: 内容站
+      hit: content_blacklist 名单命中
+    - step: 3
+      type: 政府/教育/协会
+      hit: 政府、教育、协会域名后缀
+    - step: 4
+      type: 本地
+      hit: 本地域名后缀，或 local_domains 白名单命中
+      note: 本地指目标市场本地，土耳其市场即土耳其本地
+    - step: 5
+      type: 厂商/品牌
+      hit: brand_domains 名单命中
+    - step: 6
+      type: 境外其他
+      hit: 以上都不命中
+
+# ============================================================
+# 八、换市场时要换什么
+#
+# 逻辑通用，下面这些判据细节按市场换。换市场前照这张清单逐项过。
+# ============================================================
+market_adaptation:
+  - item: 角色判据里的当地语言关键词
+    where: roles 各条的 criteria
+    example_tr: anestezi、monitör、ultrason
+
+  - item: 政府、教育、协会域名后缀
+    where: 程序第 3 步判定
+    example_tr: .gov.tr、.edu.tr、.org.tr
+    example_mx: .gob.mx、.edu.mx、.org.mx
+
+  - item: 中国厂商海外站的子域特征
+    where: 规则 10 与程序第 2 步
+    example_tr: tr 或 turkish 子域
+    example_mx: mx 或 spanish、mexico 子域
+
+  - item: 本地域名后缀与白名单
+    where: markets/xx.yaml local_domains
+    example_tr: .tr 后缀，15 条白名单
+
+  - item: 目录站名单
+    where: markets/xx.yaml directories
+    example_tr: 19 条，其中 6 条土耳其专属（turkishexporter、madeinturkey、turkish-manufactur、turkish-manufacturers、firmarehberi、turkmall）
+
+# ============================================================
+# 九、判型维护教训
+# ============================================================
+lessons:
+  - title: 公司名不要放进内容站黑名单
+    detail: sanitavet 被当内容站关键词，结果把布尔萨的设备商扔了
+
+  - title: 名字像品牌的可能是本地经销商
+    detail: hasvet 在品牌名单里，实际是安塔利亚经销商
+
+  - title: 非本地域名不等于外国公司
+    detail: 土耳其公司常用 .com 或 .vet，要看地址和电话
+
+  - title: 判断有没有设备必须落到产品页
+    detail: 只看首页标题会把有独立兽医分类页的公司判错，取证深度要求写进程序
+
+  - title: 畜牧设备算设备但不算兽用医疗设备
+    detail: 挤奶机、饲喂系统有动力要安装，属于畜牧设备，仍按规则 5 判不相关
