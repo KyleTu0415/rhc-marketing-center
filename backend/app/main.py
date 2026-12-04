@@ -281,6 +281,11 @@ async def health():
 async def api_health():
     return {"status": "ok"}
 
+@app.get("/api/judge-version")
+async def api_judge_version():
+    from app.judge.judge_v30 import JUDGE_VERSION
+    return {"JUDGE_VERSION": JUDGE_VERSION}
+
 @app.post("/api/copy/generate", response_model=CopyResponse)
 async def api_copy_generate(req: CopyRequest):
     try:
@@ -917,7 +922,8 @@ def _ai_exclude_reason(page_type: str, buyer_type: str) -> str:
 
 def _local_exclude_reason(lead: dict) -> str:
     """本地排除规则。空串表示不排除，线索正常入库。
-    判型结果是「不相关」但角色不是平台与目录站、中国厂商海外站的，不在这四条里，返回空串。"""
+    判型角色是平台与目录站、中国厂商海外站、非目标站点、重复记录时触发系统排除。
+    判型结果是「不相关」但角色不是这几类的，不在这几条里，返回空串。"""
     title = ""
     for key in ("线索标题", "标题", "company_name", "page_title", "title"):
         value = str((lead or {}).get(key) or "").strip()
@@ -939,6 +945,10 @@ def _local_exclude_reason(lead: dict) -> str:
         return "rule:directory"
     if role == "中国厂商海外站":
         return "rule:manufacturer"
+    if role == "非目标站点":
+        return "rule:non_target"
+    if role == "重复记录":
+        return "rule:duplicate"
     return ""
 
 
@@ -949,7 +959,7 @@ def _apply_judge_role_exclusion(record_id: str, website: str, role: str):
         "官网": website or "https://kept.local",
         "判型角色": role,
     })
-    if reason in ("rule:directory", "rule:manufacturer"):
+    if reason in ("rule:directory", "rule:manufacturer", "rule:non_target", "rule:duplicate"):
         _update_leads_record(record_id, {"系统排除": reason})
 
 
@@ -3151,6 +3161,10 @@ def _build_search_queries(custom_queries: Optional[list] = None):
 
 # 主动获客抓取层诊断（最近一次搜索各引擎真实状态），供API返显到界面
 _lead_search_diag = {"engine_status": {}, "last_ok_engine": "", "ts": 0.0}
+# 当前搜索任务的日志。搜索函数往里追加每个词，任务结束时补新写入和汇总。
+_search_task_log = None
+_search_task_started_at = None
+_search_task_t0 = None
 _search_in_progress = False  # 搜索并发锁：防止两次搜索互相干扰
 # 轮次代号：每次启动搜索自增。旧轮次的后台线程（评分/补搜）若仍在跑，
 # 只能更新飞书，不得再覆盖全局 _lead_search_job / 锁 / _last_search_record_ids，
@@ -3282,6 +3296,14 @@ _COMPETITOR_HOST_MARKS = (
     "vetoquinol.", "hipra.com", "hipra.",
 )
 
+# 竞品名单里的中国厂商。命中竞品后再用这份名单区分「中国同行」和「境外同行」。
+# Mindray 是迈瑞；rwdstco / rwdlife 是深圳瑞沃德。名单里其余域名不是中国厂商。
+_CHINA_COMPETITOR_HOSTS = (
+    "mindray",
+    "rwdstco",
+    "rwdlife",
+)
+
 # 搜索 query 只挂头部竞品的 -site: 排除（Brave 对 query 长度有限制），
 # 其余竞品统一交给上面的后置域名过滤兜底。
 _COMPETITOR_SITE_EXCLUDE = (
@@ -3325,6 +3347,51 @@ _JUNK_HOST_MARKS = (
     "duckduckgo.com", "bing.com", "google.com", "google.", "yahoo.com", "mojeek.com",
 )
 
+# 非目标站点。匹配看 _is_non_target_host：整域名相等，或主机以「.名单项」结尾。
+# 名单写注册域名，不写裸词。裸词「yandex」接不上 yandex.com.tr，也会挡不住 www 前缀。
+_NON_TARGET_HOSTS = (
+    # 搜索引擎
+    "yandex.com", "yandex.com.tr",
+    # 电商平台
+    "trendyol.com", "hepsiburada.com", "n11.com", "sahibinden.com", "subito.it",
+    # 二手平台
+    "machinio.com", "bimedis.com",
+    # B2B 目录
+    "all.biz", "turkish-manufacturers.com", "turkishhealthcare.org", "uretia.com",
+    "sanayiplatformu.com", "makinaturkiye.com", "justdial.com", "agriexpo.online",
+    # 展会目录
+    "medicalexpo.com", "expomedistanbul.com",
+    # 图片站
+    "gettyimages.com", "istockphoto.com", "123rf.com",
+    # 文档分享
+    "scribd.com", "slideshare.net", "sharepoint.com",
+    # 论文库与出版
+    "sciencedirect.com", "europepmc.org", "ovid.com", "researchgate.net", "wiley.com",
+    "jove.com", "bjaed.org", "theclinics.com", "utppublishing.com",
+    # 招聘
+    "jooble.org",
+    # 博客平台
+    "tistory.com",
+    # 协会学会
+    "asahq.org", "aana.com", "ecri.org", "casrai.org", "aspcapro.org",
+    # 医院
+    "apollohospitals.com", "clevelandclinic.org", "ufhealth.org",
+    # 市场研究
+    "mordorintelligence.com", "datainsightsreports.com",
+    # 政府与国际组织
+    "europa.eu", "bel.tr",
+    # 行业媒体
+    "globalpetindustry.com", "aa.com.tr", "mavimarmaragazetesi.com",
+    "vettimes.com", "vettimes.co.uk", "inderes.dk",
+    # 工具与其他
+    "lego.com", "percdn.com", "kurationai.com", "fullegal.com", "belcert.com",
+    "dgroute.com", "icliniq.com", "geekymedics.com", "techtitute.com",
+    "neurotransmitter.net", "medikaltopluluk.org", "vetlexicon.com",
+    "knowledge.manus.amboss.com",
+    # 被黑子域
+    "info.dk-vet.com",
+)
+
 
 def _strip_www(host: str) -> str:
     return host[4:] if host.startswith("www.") else host
@@ -3347,6 +3414,10 @@ def _platform_mark_hit(host: str, mark: str) -> bool:
 
 def _is_competitor_host(host: str) -> bool:
     return any(mark in host for mark in _COMPETITOR_HOST_MARKS)
+
+
+def _is_china_competitor_host(host: str) -> bool:
+    return any(mark in host for mark in _CHINA_COMPETITOR_HOSTS)
 
 
 def _is_junk_result_url(url: str) -> bool:
@@ -3396,9 +3467,27 @@ def _apply_host_page_override(page_type: str, buyer_type: str, url: str) -> tupl
     return page_type, buyer_type
 
 
+def _is_non_target_host(host: str) -> bool:
+    """整域名匹配。host 等于名单项，或 host 以「.名单项」结尾，才算命中。"""
+    host = (host or "").lower().split(":")[0].strip(".")
+    if not host:
+        return False
+    return any(host == mark or host.endswith("." + mark) for mark in _NON_TARGET_HOSTS)
+
+
 def _filter_junk_results(results: list):
     """剔除聚合站/社媒结果，返回 (干净结果, 被过滤数)。"""
-    clean = [r for r in results if not _is_junk_result_url(r.get("url", ""))]
+    def _keep(url: str) -> bool:
+        if _is_junk_result_url(url):
+            return False
+        try:
+            from urllib.parse import urlparse
+            host = urlparse(url or "").netloc.lower()
+        except Exception:
+            host = ""
+        return not _is_non_target_host(host)
+
+    clean = [r for r in results if _keep(r.get("url", ""))]
     return clean, len(results) - len(clean)
 
 
@@ -3424,6 +3513,8 @@ def _serpapi_search(query: str, num: int = 10, start: int = 0, timeout: int = 20
     url = "https://serpapi.com/search?" + qs
 
     def _once():
+        if _search_task_log is not None:
+            _search_task_log.serp_http += 1
         req = _ur.Request(url, headers={"Accept": "application/json"}, method="GET")
         try:
             with _ur.urlopen(req, timeout=timeout) as resp:
@@ -3481,8 +3572,8 @@ def _multi_engine_search(query: str, timeout: int = 6, skip_brave: bool = False,
                          deadline: float = None) -> list:
     """只调 SerpAPI。返回 [{title, url, snippet}]。
 
-    每个词搜两页，start=0 和 start=10，各 num=10，合并后再去重过滤。
-    两页之间隔 1.1 秒。第二页超时或报错只记日志，用第一页的结果继续。
+    每个词只搜第 1 页，start=0，num=10。
+    词与词之间的 1.1 秒在调用方。这里不再翻第二页。
     timeout、skip_brave、deadline 保留签名，上游还在传。
     skip_brave 和 deadline 不再使用。timeout 是旧引擎的短超时，不往下传。
     """
@@ -3496,14 +3587,10 @@ def _multi_engine_search(query: str, timeout: int = 6, skip_brave: bool = False,
             raise
         failed_pages += 1
         print("[serpapi] start=0 超时，本词第一页跳过")
-    time.sleep(1.1)
-    try:
-        raw.extend(_serpapi_search(query, num=10, start=10, timeout=20))
-    except Exception as exc:
-        failed_pages += 1
-        if "跳过第二页" not in str(exc):
-            print(f"[serpapi] start=10 失败，用第一页继续：{exc}")
     clean, junk_n = _filter_junk_results(raw)
+    _lead_search_diag["last_query_stats"] = {
+        "raw": len(raw), "junk": junk_n, "clean": len(clean),
+    }
     note = f"原始{len(raw)}/过滤聚合{junk_n}/有效{len(clean)}"
     if failed_pages:
         note += f"/超时页{failed_pages}"
@@ -3734,7 +3821,7 @@ def _is_seller_or_section_url(url: str) -> bool:
 
 
 # 政府/教育等非买家主体的公共部门二级域（仅对两位字母国家后缀做组合判断，避免误伤 go.com 这类商业站）
-_GOV_EDU_SLD = {"gov", "go", "gob", "gouv", "govt", "mil", "edu", "ac"}
+_GOV_EDU_SLD = {"gov", "go", "gob", "gouv", "govt", "mil", "edu", "ac", "org", "bel", "k12"}
 # 官方贸易/出口指南路径特征（如 trade.gov/country-commercial-guides/...-distribution-sales-channels）
 _TRADE_GUIDE_MARKS = (
     "country-commercial-guides", "country-commercial-guide",
@@ -3744,7 +3831,7 @@ _TRADE_GUIDE_MARKS = (
 
 def _is_gov_edu_result(url: str) -> bool:
     """政府/军队/教育/官方贸易指南页：不是买家公司主体，命中即丢弃。
-    判定只看域名后缀（.gov/.gov.xx/.edu/.edu.xx/.ac.xx/.go.xx/.gob.xx/.gouv.xx/.mil）
+    判定只看域名后缀（.gov/.mil/.edu，以及两位国家后缀加 gov/edu/ac/org/bel/k12 等二级域）
     与官方指南路径，不看正文，避免误判提到政府的正常公司。"""
     u = (url or "").lower().split("?")[0]
     try:
@@ -3945,63 +4032,116 @@ def _pick_company_segment(title: str) -> str:
     return ""
 
 
+_DOMAIN_NAME_PREFIXES = ("www2.", "www.", "shop.", "store.", "en.", "tr.", "mt.", "m.")
+_DOMAIN_NAME_SUFFIXES = (
+    ".com.tr", ".org.tr", ".net.tr", ".gov.tr", ".edu.tr", ".bel.tr", ".biz.tr",
+    ".com", ".net", ".org", ".vet", ".eu", ".co", ".io", ".info", ".biz", ".tr",
+)
+
+
+def _company_from_domain(url: str) -> str:
+    """从网址的注册域名推公司名。推不出来返回空字符串。"""
+    if not (url or "").strip():
+        return ""
+    try:
+        from urllib.parse import urlparse
+        raw = url.strip()
+        if "://" not in raw:
+            raw = "https://" + raw
+        host = urlparse(raw).netloc.lower().split(":")[0].strip(".")
+        if not host:
+            return ""
+        changed = True
+        while changed and host:
+            changed = False
+            for prefix in _DOMAIN_NAME_PREFIXES:
+                if host.startswith(prefix):
+                    host = host[len(prefix):]
+                    changed = True
+                    break
+        for suffix in _DOMAIN_NAME_SUFFIXES:
+            if host.endswith(suffix) and len(host) > len(suffix):
+                host = host[: -len(suffix)]
+                break
+        host = host.strip(".")
+        if not host:
+            return ""
+        # books.akademisyen.net 去掉 .net 后还剩子域，公司名取最右边一段
+        label = host.rsplit(".", 1)[-1]
+        name = " ".join(part.capitalize() for part in label.replace("-", " ").split())
+        if not name or len(name) < 4:
+            return ""
+        tokens = re.findall(r"[a-z0-9]+", name.lower())
+        if tokens and all(token in _PRODUCT_GENERIC_WORDS for token in tokens):
+            return ""
+        return name
+    except Exception:
+        return ""
+
+
 def _extract_company_info(title: str, snippet: str, url: str) -> dict:
-    """从搜索结果中提取公司信息"""
+    """从搜索结果中提取公司信息。公司名优先用域名，推不出来再用标题。"""
     text = f"{title} {snippet}".lower()
-    # 提取公司名（跳过开头的导航段）
-    company = _pick_company_segment(title)
-    # 去掉通用词
-    for word in ["veterinary", "animal", "hospital", "equipment", "supplier",
-                  "importer", "distributor", "wholesale", "official",
-                  "manufacturer", "distributors", "suppliers", "manufacturers",
-                  "company", "companies", "corporation", "services", "solutions",
-                  "products", "international", "global", "worldwide"]:
-        company = company.replace(word, " ").replace("  ", " ").strip()
-    company = re.sub(r'\s+', ' ', company).strip()
     name_fail = ""
+    name_source = "title"
+    from_domain = _company_from_domain(url) if url else ""
+    if from_domain:
+        company = from_domain
+        name_source = "domain"
+    else:
+        # 提取公司名（跳过开头的导航段）
+        company = _pick_company_segment(title)
+        # 去掉通用词
+        for word in ["veterinary", "animal", "hospital", "equipment", "supplier",
+                      "importer", "distributor", "wholesale", "official",
+                      "manufacturer", "distributors", "suppliers", "manufacturers",
+                      "company", "companies", "corporation", "services", "solutions",
+                      "products", "international", "global", "worldwide"]:
+            company = company.replace(word, " ").replace("  ", " ").strip()
+        company = re.sub(r'\s+', ' ', company).strip()
 
-    # 剥离后若只是纯产品短语（无品牌）或空串，尝试用域名品牌
-    if _is_product_phrase(company) or len(company) < 2:
-        domain_brand = _brand_from_domain(url)
-        if domain_brand:
-            company = domain_brand
-        else:
-            if _is_product_phrase(company):
-                name_fail = "去掉通用词后只剩产品短语，域名也抽不出品牌"
-            elif not company:
-                name_fail = "去掉通用词后公司名为空，域名也抽不出品牌"
+        # 剥离后若只是纯产品短语（无品牌）或空串，尝试用域名品牌
+        if _is_product_phrase(company) or len(company) < 2:
+            domain_brand = _brand_from_domain(url)
+            if domain_brand:
+                company = domain_brand
             else:
-                name_fail = f"去掉通用词后只剩「{company}」，短于 2 个字符，域名也抽不出品牌"
-            company = ""
+                if _is_product_phrase(company):
+                    name_fail = "去掉通用词后只剩产品短语，域名也抽不出品牌"
+                elif not company:
+                    name_fail = "去掉通用词后公司名为空，域名也抽不出品牌"
+                else:
+                    name_fail = f"去掉通用词后只剩「{company}」，短于 2 个字符，域名也抽不出品牌"
+                company = ""
 
-    # 如果公司名只有一个词且是常见通用词（如国家名），也尝试用域名
-    if company and company.lower() in _COUNTRY_NAMES_ONLY:
-        domain_brand = _brand_from_domain(url)
-        if domain_brand:
-            company = domain_brand
-        else:
-            name_fail = "公司名只是国家或地区名，域名也抽不出品牌"
-            company = ""
+        # 如果公司名只有一个词且是常见通用词（如国家名），也尝试用域名
+        if company and company.lower() in _COUNTRY_NAMES_ONLY:
+            domain_brand = _brand_from_domain(url)
+            if domain_brand:
+                company = domain_brand
+            else:
+                name_fail = "公司名只是国家或地区名，域名也抽不出品牌"
+                company = ""
 
-    # 如果公司名以 "List of" / "Our " / "About " 等开头，尝试用域名
-    low_company = company.lower()
-    bad_company_starts = ("list of", "our ", "about ", "the ", "welcome",
-                          "home", "contact", "find ", "top ", "best ",
-                          "manufacturer of", "distributor of")
-    if any(low_company.startswith(p) for p in bad_company_starts):
-        domain_brand = _brand_from_domain(url)
-        if domain_brand:
-            company = domain_brand
-        else:
-            name_fail = "公司名以目录或导航词开头，域名也抽不出品牌"
-            company = ""
+        # 如果公司名以 "List of" / "Our " / "About " 等开头，尝试用域名
+        low_company = company.lower()
+        bad_company_starts = ("list of", "our ", "about ", "the ", "welcome",
+                              "home", "contact", "find ", "top ", "best ",
+                              "manufacturer of", "distributor of")
+        if any(low_company.startswith(p) for p in bad_company_starts):
+            domain_brand = _brand_from_domain(url)
+            if domain_brand:
+                company = domain_brand
+            else:
+                name_fail = "公司名以目录或导航词开头，域名也抽不出品牌"
+                company = ""
 
-    # 剥离标题里的页面样板噪音（Company home page / Shop for … / SA's number one …），
-    # 剥完无品牌主体则用域名品牌兜底；只影响最终保留的公司名
-    if company:
-        _stripped = _strip_company_name_noise(company, url)
-        if _stripped:
-            company = _stripped
+        # 剥离标题里的页面样板噪音（Company home page / Shop for … / SA's number one …），
+        # 剥完无品牌主体则用域名品牌兜底；只影响最终保留的公司名
+        if company:
+            _stripped = _strip_company_name_noise(company, url)
+            if _stripped:
+                company = _stripped
 
     # 识别国家
     country = ""
@@ -4037,6 +4177,7 @@ def _extract_company_info(title: str, snippet: str, url: str) -> dict:
         "is_importer": is_importer,
         "is_hospital": is_hospital,
         "name_fail": name_fail,
+        "name_source": name_source,
     }
 
 
@@ -5249,23 +5390,54 @@ def _generate_ai_suggestion(lead: dict) -> str:
         return f"可先通过LinkedIn或展会了解{company}业务详情，再定向推荐{demand}产品"
 
 
+# 两位国家后缀前面常见的公共二级域。com.tr / co.uk 整段算进注册域名。
+_CC_SECOND_LEVELS = {
+    "com", "org", "net", "co", "ac", "gov", "edu", "gob", "go", "gouv",
+    "govt", "mil", "bel", "k12", "biz", "info", "nom", "or", "ne",
+}
+
+
+def _registrable_domain(url: str) -> str:
+    """去掉 www 和子域，只留注册域名。末段是两位国家后缀时，主域带上它：
+    en.vegagroup.com.tr → vegagroup.com.tr，books.akademisyen.net → akademisyen.net。"""
+    from urllib.parse import urlparse
+    raw = (url or "").strip()
+    if not raw:
+        return ""
+    if "://" not in raw:
+        raw = "https://" + raw
+    try:
+        host = urlparse(raw).netloc.lower().split(":")[0].strip(".")
+    except Exception:
+        return ""
+    if host.startswith("www."):
+        host = host[4:]
+    labels = [part for part in host.split(".") if part]
+    if len(labels) < 2:
+        return ""
+    if len(labels[-1]) == 2 and len(labels) >= 3 and labels[-2] in _CC_SECOND_LEVELS:
+        return ".".join(labels[-3:])
+    return ".".join(labels[-2:])
+
+
+def _lead_registrable_domains(lead: dict) -> set:
+    found = set()
+    for key in ("官网", "website", "原文链接", "url"):
+        domain = _registrable_domain(str((lead or {}).get(key) or ""))
+        if domain:
+            found.add(domain)
+    return found
+
+
 def _dedup_with_existing_leads(new_leads: list, existing_leads: list) -> list:
-    """与飞书线索表中已有线索去重（按公司名+URL），返回去重后的新线索"""
-    existing_keys = set()
-    for ld in existing_leads:
-        company = (ld.get("公司/机构") or ld.get("company", "") or "").strip().lower()
-        url = (ld.get("原文链接") or ld.get("url") or "").strip().lower()
-        if company:
-            existing_keys.add(company)
-        if url:
-            existing_keys.add(url)
+    """与飞书线索表中已有线索按注册域名去重，返回还没入库的新线索。"""
+    existing_domains = set()
+    for lead in existing_leads:
+        existing_domains.update(_lead_registrable_domains(lead))
     deduped = []
     for lead in new_leads:
-        company_key = lead.get("company_name", "").lower().strip()
-        url_key = lead.get("website", "").lower().strip()
-        if company_key and company_key in existing_keys:
-            continue
-        if url_key and url_key in existing_keys:
+        domain = _registrable_domain(lead.get("website") or "")
+        if domain and domain in existing_domains:
             continue
         deduped.append(lead)
     return deduped
@@ -5321,6 +5493,155 @@ def _build_deep_search_queries():
     return extra
 
 
+def _bare_search_term(query: str) -> str:
+    """去掉系统追加的竞品站点和二手负词，留下原搜索词。"""
+    suffix = f" {_COMPETITOR_SITE_SUFFIX} {_SECONDHAND_SUFFIX}"
+    if query.endswith(suffix):
+        return query[:-len(suffix)]
+    return query
+
+
+def _search_log_dir() -> str:
+    return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "logs")
+
+
+class _SearchTaskLog:
+    """一次搜索任务一个文件。每个词写完立刻落盘，批末再把新线索数填回去。"""
+
+    def __init__(self, started_at, t0, term_count: int, batch_count: int):
+        self.started_at = started_at
+        self.t0 = t0
+        self.term_count = term_count
+        self.batch_count = batch_count
+        self.serp_http = 0
+        self.words = []
+        self.done = False
+        self.summary = ""
+        os.makedirs(_search_log_dir(), exist_ok=True)
+        stamp = started_at.strftime("%Y%m%d_%H%M%S")
+        path = os.path.join(_search_log_dir(), f"search_{stamp}.log")
+        n = 2
+        while os.path.exists(path):
+            path = os.path.join(_search_log_dir(), f"search_{stamp}_{n}.log")
+            n += 1
+        self.path = path
+        print(f"[search] 日志 {self.path}")
+
+    def add_word(self, name: str, raw: int, junk: int, kept: int):
+        self.words.append({
+            "name": name, "raw": raw, "junk": junk, "kept": kept, "new": 0,
+        })
+        self._flush()
+
+    def finish(self, diag: dict, new_by_query: dict, existing_dedup: int,
+               written_count: int, new_total: int):
+        if self.done:
+            return
+        for word in self.words:
+            word["new"] = int(new_by_query.get(word["name"], 0))
+        diag = diag or {}
+        raw_sum = sum(w["raw"] for w in self.words)
+        junk_sum = sum(w["junk"] for w in self.words)
+        kept_sum = sum(w["kept"] for w in self.words)
+        valid = int(diag.get("valid_leads") or 0)
+        elapsed = time.monotonic() - self.t0
+        batch_no = 1
+        n_words = self.term_count
+        self.summary = (
+            f"\n--- 第 {batch_no} 批汇总 ---\n"
+            f"原始 {raw_sum}\n"
+            f"聚合站过滤丢 {junk_sum}\n"
+            f"批内网址去重后 {kept_sum}\n"
+            f"抽不出公司名 {int(diag.get('no_name_dropped') or 0)} / "
+            f"像搜索词 {int(diag.get('phrase_dropped') or 0)} / "
+            f"同名 {int(diag.get('dup_name_dropped') or 0)}\n"
+            f"政府教育 {int(diag.get('gov_dropped') or 0)} / "
+            f"卖家页 {int(diag.get('seller_dropped') or 0)} / "
+            f"平台 {int(diag.get('platform_dropped') or 0)} / "
+            f"二手 {int(diag.get('secondhand_dropped') or 0)} / "
+            f"工厂 {int(diag.get('manufacturer_dropped') or 0)} / "
+            f"非公司标题 {int(diag.get('non_company_dropped') or 0)} / "
+            f"脏名 {int(diag.get('dirty_dropped') or 0)}\n"
+            f"有效线索 {valid} / 新线索 {new_total}\n"
+            f"\n--- 全局汇总 ---\n"
+            f"总耗时 {elapsed:.1f} 秒\n"
+            f"SerpAPI 请求 {self.serp_http}\n"
+            f"原始 {raw_sum} / 聚合站过滤后 {raw_sum - junk_sum} / 全局唯一网址 {kept_sum}\n"
+            f"有效线索 {valid} / 写入 {written_count} / 已有线索去重 {existing_dedup}\n"
+        )
+        self._batch_title_words = n_words
+        self.done = True
+        self._flush()
+
+    def _text(self) -> str:
+        n_words = self.term_count
+        lines = [
+            f"=== 搜索任务 {self.started_at.strftime('%Y-%m-%d %H:%M:%S')} ===\n",
+            f"词数 {n_words}，批数 {self.batch_count}\n",
+            "\n",
+            f"--- 第 1 批（{n_words} 词）---\n",
+        ]
+        for word in self.words:
+            lines.append(f"[词] {word['name']}\n")
+            lines.append(
+                f"  原始 {word['raw']} / 聚合站过滤 {word['junk']} / "
+                f"网址去重后 {word['kept']} / 新线索 {word['new']}\n"
+            )
+        if self.summary:
+            lines.append(self.summary)
+        return "".join(lines)
+
+    def _flush(self):
+        with open(self.path, "w", encoding="utf-8") as f:
+            f.write(self._text())
+
+
+def _open_search_task_log(term_count: int, batch_count: int = 1):
+    global _search_task_log, _search_task_started_at, _search_task_t0
+    if _search_task_log is not None:
+        return _search_task_log
+    started = _search_task_started_at or datetime.now(timezone(timedelta(hours=8)))
+    t0 = _search_task_t0 if _search_task_t0 is not None else time.monotonic()
+    _search_task_log = _SearchTaskLog(started, t0, term_count, batch_count)
+    _search_task_log._flush()
+    return _search_task_log
+
+
+def _log_search_word(name: str, added):
+    if _search_task_log is None:
+        return
+    stats = _lead_search_diag.get("last_query_stats") or {}
+    kept = 0 if added is None else added
+    _search_task_log.add_word(
+        name, int(stats.get("raw") or 0), int(stats.get("junk") or 0), kept)
+
+
+def _finish_search_task_log(raw_leads, new_leads, written_leads, dedup_done=False):
+    """新线索按 source_query 算回第一个词。新线索 = 有效线索 − 已有线索去重，不写飞书也算。"""
+    global _search_task_log
+    log = _search_task_log
+    if log is None or log.done:
+        return
+    try:
+        new_counts = {}
+        if dedup_done:
+            for lead in new_leads or []:
+                name = lead.get("source_query") or ""
+                new_counts[name] = new_counts.get(name, 0) + 1
+        written = [lead for lead in (written_leads or []) if lead.get("_record_id")]
+        existing = 0
+        if dedup_done:
+            existing = max(0, len(raw_leads or []) - len(new_leads or []))
+        diag = getattr(raw_leads, "_search_diag", None) or {}
+        valid = int(diag.get("valid_leads") or 0)
+        new_total = max(0, valid - existing) if dedup_done else 0
+        log.finish(diag, new_counts, existing, len(written), new_total)
+    except Exception as exc:
+        print(f"[search] 写搜索日志失败: {exc}")
+    finally:
+        _search_task_log = None
+
+
 class _DiagList(list):
     """list 子类：行为与普通 list 完全一致（append/sort/切片/len 皆可用），
     但额外允许挂自定义属性。内置 list 无 __dict__，不能直接 leads._search_diag=...。"""
@@ -5338,6 +5659,7 @@ def _run_lead_search(max_results: int = 30, custom_queries: Optional[list] = Non
     empty_rounds = 0  # 连续空结果轮次，用于判断是否被搜索引擎限流
     # 搜索节奏固定为最多 25 个词、间隔 1.1 秒。
     max_queries = min(len(queries), 25)
+    _open_search_task_log(max_queries, 1)
     gap = 1.1
     deep_search_triggered = False
     try:
@@ -5356,16 +5678,19 @@ def _run_lead_search(max_results: int = 30, custom_queries: Optional[list] = Non
     free_deadline = (_st.monotonic() + _FREE_FALLBACK_BUDGET_SEC) if free_mode else None
     search_aborted = False
 
-    def _ingest(query, results):
+    def _ingest(results, source_query, full_query=None):
         if not results:
-            return False
+            return None
+        added = 0
         for r in results:
-            url = r.get("url", "").lower().strip()
+            url = (r.get("url") or "").lower().strip()
             if url and url not in seen_urls:
                 seen_urls.add(url)
-                r["_query"] = query
+                r["_query"] = full_query if full_query is not None else source_query
+                r["source_query"] = source_query
                 all_raw.append(r)
-        return True
+                added += 1
+        return added
 
     for i, query in enumerate(queries[:max_queries]):
         # 整轮硬超时：立即收工
@@ -5401,7 +5726,10 @@ def _run_lead_search(max_results: int = 30, custom_queries: Optional[list] = Non
             free_deadline = _st.monotonic() + _FREE_FALLBACK_BUDGET_SEC
             print(f"[search] Brave 熔断({type(be).__name__})，切免费回退(≤3词/30秒)")
             continue
-        if not _ingest(query, results):
+        bare = _bare_search_term(query)
+        added = _ingest(results, source_query=bare, full_query=query)
+        _log_search_word(bare, added)
+        if added is None:
             empty_rounds += 1
         else:
             empty_rounds = 0
@@ -5438,7 +5766,9 @@ def _run_lead_search(max_results: int = 30, custom_queries: Optional[list] = Non
                 breaker_event = _brave_breaker.get("reason", "open")
                 break
             used_queries.append(dq)
-            _ingest(dq, results)
+            bare_dq = _bare_search_term(dq)
+            added_dq = _ingest(results, source_query=bare_dq, full_query=dq)
+            _log_search_word(bare_dq, added_dq)
             if len(all_raw) >= max_results * 3:
                 break
             if j < max_deep - 1:
@@ -5459,7 +5789,7 @@ def _run_lead_search(max_results: int = 30, custom_queries: Optional[list] = Non
         _title = r.get("title", "")
         _url = r.get("url", "")
         # 用完整提取逻辑获取公司名（与下游保持一致）
-        _tmp_info = _extract_company_info(_title, r.get("snippet", ""), _url)
+        _tmp_info = _extract_company_info(_title, r.get("snippet", ""), url=_url)
         _company_key = (_tmp_info.get("company_name") or "").lower().strip()
         # 公司名为空或短于 2 个字符
         if not _company_key or len(_company_key) < 2:
@@ -5546,7 +5876,7 @@ def _run_lead_search(max_results: int = 30, custom_queries: Optional[list] = Non
             non_company_dropped += 1
             _record_drop("non_company", r)
             continue
-        info = _extract_company_info(_r_title, r.get("snippet", ""), _r_url)
+        info = _extract_company_info(_r_title, r.get("snippet", ""), url=_r_url)
         if not info["company_name"] or len(info["company_name"]) < 3:
             dirty_dropped += 1
             _record_drop("dirty", r)
@@ -5577,6 +5907,7 @@ def _run_lead_search(max_results: int = 30, custom_queries: Optional[list] = Non
             "phone": "",
             "whatsapp": "",
             "source": f"{engine_name}: {r.get('_query', '')[:60]}",
+            "source_query": r.get("source_query") or "",
             "confidence": grade,
             "ai_suggestion": "",
             # 保留搜索命中的原始页面信息，供 Coze 判页面类型/买家类型（与飞书 原文链接/线索标题/摘要 对应）
@@ -5782,7 +6113,7 @@ async def api_leads_search(request: Request, req: Optional[LeadSearchRequest] = 
 _JUDGE_VERDICTS = ("直接相关", "待确认", "不相关")
 _JUDGE_ROLES = (
     "兽用设备经销商", "兽用设备制造商", "非兽用设备商", "物资与耗材商", "药品商",
-    "医疗机构", "平台与目录站", "中国厂商海外站", "无法辨析",
+    "医疗机构", "平台与目录站", "中国厂商海外站", "非目标站点", "重复记录", "中国同行", "境外同行", "境外厂商站", "无法辨析",
 )
 _VERDICT_RANK = {"直接相关": 0, "待确认": 1, "不相关": 2}
 _judge_worker = None
@@ -5849,6 +6180,17 @@ def _judge_one_lead(rec: dict, judge):
         home = _home_url(_lead_site_url(rec))
         if not home:
             raise RuntimeError("没有官网地址")
+        domain = _judge_domain(home)
+        from app.judge.judge_v30 import is_china_manufacturer_host
+        if domain and is_china_manufacturer_host(domain):
+            _write_judge_fields(record_id, "不相关", "中国厂商海外站", "中国厂商外贸站")
+            _apply_judge_role_exclusion(record_id, home, "中国厂商海外站")
+            return
+        if domain and _is_competitor_host(domain):
+            role = "中国同行" if _is_china_competitor_host(domain) else "境外同行"
+            _write_judge_fields(record_id, "不相关", role, "命中竞品名单")
+            _apply_judge_role_exclusion(record_id, home, role)
+            return
         html = _http_get(home, timeout=20)
         if not (html or "").strip():
             raise RuntimeError("页面为空")
@@ -5915,6 +6257,7 @@ def _run_lead_search_job(max_results: int = 30, custom_queries: Optional[list] =
     全程把进度/结果写入 _lead_search_job，供状态接口轮询；不向调用方抛异常。
     round_id：轮次代号，过期轮次只更新飞书、不写全局状态，避免与新轮串台。"""
     global _search_in_progress, _last_search_record_ids
+    global _search_task_started_at, _search_task_t0
 
     def _current():
         return _search_round
@@ -5922,8 +6265,13 @@ def _run_lead_search_job(max_results: int = 30, custom_queries: Optional[list] =
     def _stale():
         return _current() != round_id
 
+    _search_task_started_at = datetime.now(timezone(timedelta(hours=8)))
+    _search_task_t0 = time.monotonic()
     _search_in_progress = True
     leads_with_record_ids = []
+    raw_leads = []
+    new_leads = []
+    dedup_done = False
     coze_leads = []  # 评分线程已停用，不再占用搜索锁
     enrich_leads = []
     try:
@@ -5967,6 +6315,7 @@ def _run_lead_search_job(max_results: int = 30, custom_queries: Optional[list] =
         except Exception:
             existing_leads = []
         new_leads = _dedup_with_existing_leads(raw_leads, existing_leads)
+        dedup_done = True
 
         # 3) 写入飞书线索表（补搜状态=未补搜），记录record_id供后台补搜使用
         tid = _ensure_leads_table()
@@ -6178,6 +6527,7 @@ def _run_lead_search_job(max_results: int = 30, custom_queries: Optional[list] =
                 "status": "error", "error": f"搜索失败：{e}"})
         return
     finally:
+        _finish_search_task_log(raw_leads, new_leads, leads_with_record_ids, dedup_done)
         # 无后台评分线程时（或搜索阶段就异常）立即释放锁；有评分线程时由其 finally 释放。
         # 过期轮次一律不动锁与全局状态（交给最新轮次管理）。
         if _stale():
@@ -7552,6 +7902,13 @@ async def _scheduled_leads_search():
         print(f"[scheduler] {now_h} Brave 熔断中（{_brave_breaker.get('reason')}），定时搜索自动跳过")
         return
     print(f"[scheduler] 定时搜索开始: {now_h}")
+    global _search_task_started_at, _search_task_t0
+    _search_task_started_at = datetime.now(timezone(timedelta(hours=8)))
+    _search_task_t0 = time.monotonic()
+    raw_leads = []
+    new_leads = []
+    leads_with_record_ids = []
+    dedup_done = False
     try:
         raw_leads = await asyncio.to_thread(_run_lead_search, 30)
         try:
@@ -7559,6 +7916,7 @@ async def _scheduled_leads_search():
         except Exception:
             existing_leads = []
         new_leads = _dedup_with_existing_leads(raw_leads, existing_leads)
+        dedup_done = True
         if not new_leads:
             print("[scheduler] 本轮搜索无新线索")
             return
@@ -7619,6 +7977,8 @@ async def _scheduled_leads_search():
         print(f"[scheduler] 定时搜索完成，新增 {written}/{len(new_leads)} 条线索，补搜已启动")
     except Exception as e:
         print(f"[scheduler] 定时搜索异常: {e}")
+    finally:
+        _finish_search_task_log(raw_leads, new_leads, leads_with_record_ids, dedup_done)
 
 
 @app.on_event("startup")
