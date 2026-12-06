@@ -113,12 +113,21 @@ def find_product_links(raw_html, page_url, limit=4):
     return found
 
 
+def _script_chars(raw):
+    """script 标签内部的字数。用来认出只有脚本壳的页面。"""
+    total = 0
+    for block in re.findall(r"<script\b[^>]*>(.*?)</script>", raw or "", re.I | re.S):
+        total += len(block.strip())
+    return total
+
+
 def html_to_judge_page(html, url):
-    """HTML 转成一页。返回 level、title、meta、text。"""
+    """HTML 转成一页。返回 level、title、meta、text、script_chars。"""
     raw = html or ""
     return {
         "level": _page_level(url),
         "title": _title(raw),
         "meta": _meta_description(raw),
         "text": _html_to_text(raw),
+        "script_chars": _script_chars(raw),
     }

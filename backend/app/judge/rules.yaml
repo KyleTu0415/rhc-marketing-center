@@ -15,6 +15,10 @@
 #     第四、第五处改判断逻辑，在 judge_v30.py
 #     第六处改抓取去重键，在 fetch_pages_v30.py
 #   看到 version 是 V3.0 不要当成旧文件，这是故意的。
+#
+# 抓取承诺（2026-12-04）：有反爬机制的和付费墙的网站，坚决不爬。
+# 这是对客户的承诺，不是技术选择。细则在下面「抓取承诺」一节，
+# 代码在 app/judge/fetch_guard.py。
 # ============================================================
 
 version: V3.0
@@ -109,9 +113,9 @@ roles:
   - key: unidentifiable
     name: 无法辨析
     verdict: 待确认
-    definition: 官网打不开、内容为空、域名过期、域名未提供，看不出这家是什么，不猜主营
+    definition: 官网打不开、内容为空、域名过期、域名未提供，看不出这家是什么，不猜主营。反爬拦截和需登录也落在这一档，但那是对方拒绝，不重试
     criteria:
-      tr: robots 拒绝、DNS 解析失败、页面空白、只有联系方式页、域名未提供
+      tr: 反爬拦截、需登录或付费、DNS 解析失败、页面空白、只有联系方式页、域名未提供。前两类见抓取承诺，不重试；DNS、超时、证书错误、乱码可以重试
 
 # ============================================================
 # 三、判定规则：11 条，每条只对应一个结果
@@ -179,6 +183,61 @@ rules:
     what_you_see: 官网打不开、内容为空、域名过期、域名未提供，角色归无法辨析
     verdict: 待确认
     evidence: [medipres, tr.apcmedgroup, ossamedikal]
+
+# ============================================================
+# 抓取承诺
+#
+# 有反爬机制的和付费墙的网站，坚决不爬。这是对客户的承诺，不是技术选择。
+# 前两类是对方明确拒绝。重试一次都算不尊重。不换 UA，不走代理，不绕。
+# 第三类是我们自己没抓好，可以重试，可以修。
+# 前两类和第三类在 app/judge/fetch_guard.py 里分开。拒绝抛 FetchRefusal，
+# 技术故障仍是原来的超时、DNS、SSL、解码异常。
+# 判型入口是 main.py 的 _judge_one_lead。首页被拒绝，或同站后续页面被拒绝，
+# 都停下来，判型给待确认，角色给无法辨析，证据写清是哪一种。
+# robots.txt 只禁了某一个路径时，跳过那一个路径，不把整站当成拒绝。
+# ============================================================
+fetch_promise:
+  principle: 对方明确拒绝的站不爬。技术故障才重试。
+  refusal:
+    - id: antibot
+      name: 反爬拦截
+      see:
+        - HTTP 403
+        - HTTP 429
+        - Cloudflare 或验证页（HTTP 200，正文是 Just a moment、Checking your browser、Enable JavaScript and cookies）
+        - 状态码伪装成 200，正文命中 403 error、access denied、forbidden、you are limited to visit，以及上面三句验证话。命中任意一条都算
+        - robots.txt 明确 Disallow
+      body_mark: 反爬拦截，未抓取：正文命中拒绝特征
+      do_not: [重试, 换 UA, 走代理, 绕过]
+      mark: 反爬拦截，未抓取
+      verdict: 待确认
+      sales_copy: 反爬拦截，需人工查看
+    - id: login
+      name: 需要登录或付费
+      see:
+        - HTTP 401
+        - 重定向到登录页
+        - 页面有订阅或付费提示
+      do_not: [重试, 换 UA, 走代理, 绕过]
+      mark: 需登录，未抓取
+      verdict: 待确认
+      sales_copy: 需登录或付费，需人工查看
+  technical:
+    id: technical
+    name: 技术故障
+    see:
+      - 连接超时
+      - DNS 解析失败
+      - SSL 证书错误
+      - 正文编码乱码
+    may: [重试, 修复]
+    mark: 官网抓取失败
+browser_render:
+  when: 有效正文低于 500 字，同时 script 内容超过 1 万字
+  mark: 需浏览器渲染，未抓取：正文 N 字，script N 万字
+  verdict: 待确认
+  role: 无法辨析
+  do_not: 判不相关
 
 # ============================================================
 # 四、设备与耗材的边界

@@ -346,6 +346,13 @@ class Judge:
 
         # ---------- 第 1 步：能不能看 ----------
         t = norm(all_text)
+        script_chars = sum(int(p.get('script_chars') or 0) for p in pages)
+        # 正文还不到 500 字，脚本已经过万，看到的是壳，真实内容在 JS 里。
+        # 不能往下判成不相关。
+        if len(t) < 500 and script_chars > 10000:
+            out['evidence'] = '需浏览器渲染，未抓取：正文 %d 字，script %.1f 万字' % (
+                len(t), script_chars / 10000.0)
+            return out
         if len(t) < MIN_TEXT:
             out['evidence'] = '官网打不开、内容为空或域名过期（有效正文 %d 字）' % len(t)
             return out
