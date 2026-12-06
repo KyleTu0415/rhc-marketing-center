@@ -549,22 +549,24 @@ function showAntibotGuide(opts){
     <div class="page-header">
       <div><h2>商机信号</h2><p>信号库 = 系统自动搜索并打标的待认领客户</p></div>
     </div>
-    <!-- 主动获客行：始终可见 -->
+    <!-- 主动获客：模板不进页面。只有 admin 才克隆进 DOM，sales / viewer 没有这块 -->
+    <template id="search-results-tpl">
     <div class="card" id="search-results-card">
       <div class="card-header" style="flex-wrap:wrap;gap:8px 16px;justify-content:space-between;align-items:center">
         <h3>🔍 主动获客 · 搜索结果</h3>
         <div style="display:flex;align-items:center;gap:12px">
           <span class="card-sub" id="search-results-count"></span>
-          <button class="btn btn-primary btn-sm" id="search-new-btn" onclick="searchNewLeads()"> 搜索新线索</button>
+          <button class="btn btn-primary btn-sm" id="search-new-btn" onclick="searchNewLeads()"> 全网搜索</button>
           <button class="btn btn-sm" id="reset-search-btn" onclick="resetSearchState()" style="display:none;font-size:12px;padding:4px 10px;opacity:0.7"> 重置</button>
         </div>
       </div>
       <div class="card-body">
         <div id="search-results-list">
-          <div class="empty-state"><div class="es-icon">🔍</div><div class="es-title">暂无搜索结果</div><div class="es-desc">点击右侧「搜索新线索」，系统将实时全网检索潜在客户。</div></div>
+          <div class="empty-state"><div class="es-icon">🔍</div><div class="es-title">暂无搜索结果</div><div class="es-desc">点击右侧「全网搜索」，系统将实时全网检索潜在客户。</div></div>
         </div>
       </div>
     </div>
+    </template>
     <div class="card">
       <div class="card-header" style="flex-wrap:wrap;gap:8px 16px;justify-content:space-between;align-items:center">
         <h3>信号库</h3>
@@ -578,12 +580,12 @@ function showAntibotGuide(opts){
       </div>
     </div>
     <div class="card">
-      <div class="card-header"><h3>信源覆盖与处理规则</h3><span class="card-sub">规则说明 · 正式版以技术评估为准</span></div>
+      <div class="card-header"><h3>信源覆盖</h3><span class="card-sub">规则说明 · 正式版以技术评估为准</span></div>
       <div class="card-body">
-        <div class="intel-point"><span class="ip-tag">已接入</span><div><strong>Google 关键词搜索：</strong>系统按市场配置的关键词调用 Google 搜索，自动去重、过滤平台与目录站，抓取公司官网判型。每条线索附<strong>原文链接</strong>，可一键跳转核验。</div></div>
-        <div class="intel-point"><span class="ip-tag">接入中</span><div><strong>B2B 平台询盘：</strong>阿里国际站、Made-in-China 询盘与采购信息自动采集（部分接口受平台规则限制，接入方式待评估）。</div></div>
-        <div class="intel-point"><span class="ip-tag">接入中</span><div><strong>展会名录与官网询盘：</strong>VMX、WVC 等展会名片与参展商名录导入；官网询盘表单、企业社媒消息统一汇入信号流（正式版上线）。</div></div>
-        <div style="margin-top:12px;font-size:12px;color:var(--color-text-tertiary);line-height:1.8">正式版由 AI 按需搜索 → 初筛去噪 → 分级推送。判定分三档：<strong>直接相关</strong>（官网能看到兽用医疗设备或代理竞品）、<strong>待确认</strong>（官网打不开或看不出结论）、<strong>不相关</strong>（官网看不到兽用医疗设备）。处理流程：线上信号进公共池，<strong>认领</strong>即锁定归属（其他销售不可见联系方式，防止撞单）；线下信号（展会扫码、手动录入）录入即自动归属接待人，无需认领。归属后在时效内发开发信 → 客户回复确认后转为客户，档案自动建立。被过滤的噪音进入噪音列表，可逐条核查、误判可捞回。</div>
+        <div class="intel-point"><span class="ip-tag">已接入</span><div><strong>Google 关键词搜索：</strong>系统按市场配置的关键词调用 Google 搜索，自动去重、过滤平台与目录站、抓取公司官网判型。每条线索附原文链接，可一键跳转核验。</div></div>
+        <div class="intel-point"><span class="ip-tag">判定说明</span><div><strong>直接相关：</strong>官网能看到兽用医疗设备或代理竞品</div></div>
+        <div class="intel-point"><span class="ip-tag">判定说明</span><div><strong>待确认：</strong>官网打不开或看不出结论</div></div>
+        <div class="intel-point"><span class="ip-tag">判定说明</span><div><strong>不相关：</strong>官网看不到兽用医疗设备</div></div>
       </div>
     </div>
     </section>
@@ -1672,8 +1674,7 @@ function loadCurrentUser(){
     .then(function(r){return r.ok?r.json():{ok:false}})
     .then(function(d){
       if(d&&d.ok){currentUser=d.user}
-      var resetBtn=document.getElementById('reset-search-btn');
-      if(resetBtn) resetBtn.style.display=(currentUser&&currentUser.role==='admin')?'':'none';
+      if(currentUser&&currentUser.role==='admin') mountAdminSearchCard();
       return currentUser
     })
     .catch(function(){return null});
@@ -3168,7 +3169,7 @@ function renderPublicPool(){
     ?('筛选后 '+filtered.length+' / 共 '+publicPoolLeads.length+' 条信号')
     :('共 '+publicPoolLeads.length+' 条信号 · 直接相关优先');
   if(!publicPoolLeads.length){
-    el.innerHTML='<div class="empty-state"><div class="es-icon">'+SIGNAL_ICON_RSS+'</div><div class="es-title">暂无可认领的商机</div><div class="es-desc">点击「搜索新线索」，系统将实时全网检索南美/非洲/欧洲/东南亚的兽用器械买家。新线索搜索完成后即进入公海池，可在下方「今日新入池」中快速查看。</div></div>';
+    el.innerHTML='<div class="empty-state"><div class="es-icon">'+SIGNAL_ICON_RSS+'</div><div class="es-title">暂无可认领的商机</div><div class="es-desc">点击「全网搜索」，系统将实时全网检索南美/非洲/欧洲/东南亚的兽用器械买家。新线索搜索完成后即进入公海池，可在下方「今日新入池」中快速查看。</div></div>';
     return;
   }
   if(!filtered.length){
@@ -3513,9 +3514,19 @@ function resetSearchState() {
     .then(function(res) {
       var d=res.data||{};
       if (res.status===403) { showToast(d.message||'需要管理员权限','error'); return; }
-      if (d.ok) { showToast('搜索状态已清除，请重新点击「搜索新线索」','success'); }
+      if (d.ok) { showToast('搜索状态已清除，请重新点击「全网搜索」','success'); }
       else { showToast(d.message||'重置失败','error'); }
     }).catch(function() { showToast('网络错误，请稍后重试','error'); });
+}
+function mountAdminSearchCard(){
+  if(document.getElementById('search-results-card')) return;
+  var tpl=document.getElementById('search-results-tpl');
+  var page=document.getElementById('page-signals');
+  if(!tpl||!page) return;
+  var anchor=page.querySelector('.card');
+  page.insertBefore(tpl.content.cloneNode(true), anchor);
+  var resetBtn=document.getElementById('reset-search-btn');
+  if(resetBtn) resetBtn.style.display='';
 }
 function searchNewLeads() {
   var btn = document.getElementById('search-new-btn');
@@ -3532,7 +3543,7 @@ function searchNewLeads() {
   // 禁用按钮，显示灰色"搜索中..."
   if(btn){ btn.disabled=true; btn.textContent=' 搜索中…'; btn.style.opacity='0.5'; btn.style.cursor='not-allowed'; }
 
-  function resetBtn(){ if(btn){ btn.disabled=false; btn.textContent=' 搜索新线索'; btn.style.opacity=''; btn.style.cursor=''; } }
+  function resetBtn(){ if(btn){ btn.disabled=false; btn.textContent=' 全网搜索'; btn.style.opacity=''; btn.style.cursor=''; } }
   function showFail(title, desc){
     list.innerHTML='<div class="empty-state" style="padding:40px 24px"><div class="es-icon">⚠️</div><div class="es-title">'+escHtml(title)+'</div><div class="es-desc">'+escHtml(desc)+'</div></div>';
     countEl.textContent='';
@@ -3615,7 +3626,7 @@ function searchNewLeads() {
       // 命中缓存：直接返回结果
       if(data.status==='finished'){ resetBtn(); finishSearch(data); return; }
       // 已启动后台任务：进入轮询
-      renderProgress('已开始搜索…', 0, 0);
+      renderProgress('已全网搜索…', 0, 0);
       var elapsed=0, interval=2500, maxWait=300000;  // 最多等 5 分钟
       var timer=setInterval(function(){
         elapsed+=interval;
@@ -3632,12 +3643,12 @@ function searchNewLeads() {
             renderProgress(st.phase, st.done_queries||0, st.total_queries||0);
             if(elapsed>=maxWait){
               clearInterval(timer); resetBtn();
-              showFail('搜索仍在进行','本轮搜索耗时较长，仍在后台继续；请稍等 1 分钟后再点「搜索新线索」查看结果。');
+              showFail('搜索仍在进行','本轮搜索耗时较长，仍在后台继续；请稍等 1 分钟后再点「全网搜索」查看结果。');
             }
           }else if(st.status==='idle'){
             // 后端空闲（多为发版重启清空了任务态）：停止转圈，允许重新点
             clearInterval(timer); resetBtn();
-            showFail('搜索已重置','服务刚完成更新或本轮任务已清空，请再点一次「搜索新线索」。');
+            showFail('搜索已重置','服务刚完成更新或本轮任务已清空，请再点一次「全网搜索」。');
           }
         })
         .catch(function(){ /* 单次轮询失败不致命，下一轮继续 */ });

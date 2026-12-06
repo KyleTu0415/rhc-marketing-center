@@ -6152,7 +6152,7 @@ async def api_admin_reset_search(request: Request):
 @app.post("/api/leads/search")
 async def api_leads_search(request: Request, req: Optional[LeadSearchRequest] = None):
     """AI主动搜索：立即在后台启动全网搜索任务并返回（不阻塞，避免长请求被网关掐断）。
-    前端随后轮询 GET /api/leads/search/status 获取进度与结果。需登录。"""
+    前端随后轮询 GET /api/leads/search/status 获取进度与结果。仅管理员。"""
     token = _get_token_from_request(request)
     user_info = _verify_token(token) if token else None
     if not user_info:
@@ -6160,6 +6160,8 @@ async def api_leads_search(request: Request, req: Optional[LeadSearchRequest] = 
     blocked = _reject_viewer(user_info)
     if blocked:
         return blocked
+    if user_info.get("role") != "admin":
+        return JSONResponse({"ok": False, "message": "搜索仅管理员可用"}, status_code=403)
 
     max_results = 30
     force_refresh = False
