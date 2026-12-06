@@ -337,6 +337,8 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 .lpc-hint{margin-top:10px;font-size:12px;color:var(--color-text-secondary);background:var(--color-bg);border-left:3px solid var(--color-primary-light);border-radius:0 var(--radius-sm) var(--radius-sm) 0;padding:9px 12px;line-height:1.7}
 .lpc-hint strong{color:var(--color-text)}
 .lpc-source-line{margin-top:10px;font-size:12px}
+.lpc-manual-review{margin-top:8px;font-size:12px;line-height:1.5;color:#9A3412}
+.lpc-manual-review a{margin-left:6px;font-weight:600}
 /* 底行按钮 */
 .lpc-actions{display:flex;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--color-border-light);flex-wrap:wrap;align-items:center}
 @media (max-width:760px){.lpc-info-grid{grid-template-columns:1fr;gap:6px}.lead-public-grid{grid-template-columns:1fr}.lead-public-card{padding:10px 14px;width:100%!important;min-width:unset!important;max-width:unset!important;flex-basis:100%!important}}
@@ -2957,6 +2959,7 @@ function normalizeLead(ld){
   n.company=leadPick(ld,['公司/机构','公司名','公司机构','company_name','company'])||leadPick(ld,['线索标题','标题','title'])||'（未知公司）';
   n.verdict=leadPick(ld,['判型结果','verdict']);
   n.role=leadPick(ld,['判型角色','role']);
+  n.evidence=leadPick(ld,['判型证据','evidence']);
   n.pageType=leadPick(ld,['页面类型','page_type']);
   n.country=leadPick(ld,['国家','country']);
   if(!n.country){
@@ -2989,6 +2992,18 @@ function normalizeLead(ld){
   n.poolTime=leadPick(ld,['入池时间','pool_time','created_at']);
   n.isClaimed=(n.claimStatus==='已认领')||!!n.claimer||!!ld.claimed;
   return n;
+}
+function manualReviewHtml(n){
+  var ev=String(n.evidence||'');
+  var label='';
+  if(ev.indexOf('反爬拦截，未抓取')===0) label='反爬拦截，需人工查看';
+  else if(ev.indexOf('需登录，未抓取')===0) label='需登录或付费，需人工查看';
+  if(!label) return '';
+  var link=n.website||n.sourceUrl||'';
+  var h='<div class="lpc-manual-review">'+esc(label);
+  if(link) h+=' <a href="'+esc(link)+'" target="_blank" rel="noopener noreferrer">打开网站 ↗</a>';
+  h+='</div>';
+  return h;
 }
 /* 卡片信息行 */
 function lpcInfo(icon,label,valueHtml,full){
@@ -3029,6 +3044,7 @@ function renderLeadCard(ld,scope){
   h+='</span>';
   if(n.website)h+='<a class="lpc-company-link" href="'+esc(n.website)+'" target="_blank" rel="noopener noreferrer" title="官网新窗口打开">🌐</a>';
   h+='</div>';
+  h+=manualReviewHtml(n);
   /* 信息分区 */
   h+='<div class="lpc-info-grid">';
   if(n.country||n.industry){
@@ -3201,6 +3217,7 @@ function renderCompactPoolCard(ld,claimerName){
   h+='</div>';
   h+='<div class="lpc-compact-row2" style="display:block">';
   h+='<div style="font-size:14px;font-weight:600;color:#1F2937;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden" title="'+esc(cardTitle)+'">'+esc(cardTitle)+'</div>';
+  h+=manualReviewHtml(n);
   h+='</div>';
   // 第三行：认领、补全信息、查看来源
   h+='<div class="lpc-compact-row3">';
@@ -3692,6 +3709,7 @@ function openCustomerDetail(rid,scope,writeMode){
   ph+=pf('📨','发信次数',n.sentCount!==''?esc(n.sentCount):'');
   ph+=pf('🕘','最近发信时间',esc(n.lastSentAt));
   ph+=pf('💡','跟进建议',esc(n.followAdvice),true);
+  ph+=manualReviewHtml(n);
   ph+=pf('📞','其他联系方式',esc(n.contact),true);
   document.getElementById('cd-profile').innerHTML=ph||'<div style="grid-column:1/-1;font-size:12.5px;color:var(--color-text-tertiary)">暂无更多档案信息，可点击卡片「补全信息」后自动汇聚。</div>';
 
