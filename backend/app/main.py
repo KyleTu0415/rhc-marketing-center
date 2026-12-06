@@ -731,7 +731,9 @@ async def api_admin_account_delete(record_id: str, request: Request):
 # 转客户或释放；邮件助手直接引用跟进中线索作为收件客户。
 # 表结构不存在时自动建表；启动时后台预热（同系统账号表模式）。
 # ============================================================
-LEADS_TABLE_NAME = "商机线索"
+# 不配环境变量时按表名找生产表。配了 FEISHU_LEADS_TABLE_ID 就用那张表，不再按名字找、也不新建。
+LEADS_TABLE_NAME = os.getenv("FEISHU_LEADS_TABLE_NAME", "商机线索")
+LEADS_TABLE_ID = os.getenv("FEISHU_LEADS_TABLE_ID", "").strip()
 LEADS_FIELD_MAP = {
     "标题": "线索标题",
     "商机类型": "商机类型",
@@ -784,12 +786,20 @@ _LEADS_CACHE_TTL = 30  # 线索列表内存缓存秒数（信号接口 enrichmen
 
 
 def _ensure_leads_table():
-    """确保多维表中存在「商机线索」表，返回 table_id；不存在则自动创建。"""
+    """返回商机线索表的 table_id。
+
+    FEISHU_LEADS_TABLE_ID 有值时直接用这张表，不新建。
+    没配时按 FEISHU_LEADS_TABLE_NAME（默认「商机线索」）查找，没有才创建。
+    """
     global _leads_table_id
     if _leads_table_id:
         return _leads_table_id
     if not FEISHU_ATK:
         raise RuntimeError("FEISHU_APP_TOKEN 未配置")
+    if LEADS_TABLE_ID:
+        _leads_table_id = LEADS_TABLE_ID
+        _ensure_leads_fields(_leads_table_id)
+        return _leads_table_id
     resp = _feishu_api("GET", f"/bitable/v1/apps/{FEISHU_ATK}/tables?page_size=100")
     for t in resp.get("data", {}).get("items", []):
         if t.get("name") == LEADS_TABLE_NAME:
@@ -1392,24 +1402,20 @@ _web_opener.addheaders = [
 ]
 
 
+def _request_url(url: str) -> str:
+    """请求行只能是 ASCII。路径和查询里的非 ASCII 按 UTF-8 百分号编码，结构字符保留。"""
+    from urllib.parse import quote, unquote
+    return quote(unquote(url or ""), safe=":/?&=#")
+
+
 def _http_fetch(url: str, timeout: int = _EMAIL_FETCH_TIMEOUT):
-    """带浏览器 UA + cookie 的 GET，跟随重定向。
-    返回 (final_url, html_text)；非 HTML/异常时返回 (url, "") 或抛出由调用方处理。"""
-    with _web_opener.open(url, timeout=timeout) as r:
-        ctype = r.headers.get("Content-Type", "")
-        final_url = r.geturl()
-        if "text/html" not in ctype and "application/xhtml" not in ctype and \
-           "text/plain" not in ctype and not final_url.endswith((".html", ".htm", "/")):
-            return final_url, ""
-        raw = r.read(2_000_000)
-    enc = "utf-8"
-    try:
-        m = re.search(r"charset=([\w-]+)", ctype, re.I)
-        if m:
-            enc = m.group(1)
-    except Exception:
-        pass
-    return final_url, raw.decode(enc, "ignore")
+    """带浏览器 UA + cookie 的 GET，跟随重定向。只请求一次。
+
+    反爬拦截和登录/付费墙抛 FetchRefusal，调用方不得重试、不得换入口再绕。
+    超时、DNS、SSL、乱码仍抛原来的异常，那是技术故障，可以重试、可以修。
+    非 HTML 时返回 (url, "")。"""
+    from app.judge.fetch_guard import fetch_once
+    return fetch_once(_web_opener, _request_url(url), timeout)
 
 
 def _http_get(url: str, timeout: int = _EMAIL_FETCH_TIMEOUT) -> str:
@@ -1751,17 +1757,23 @@ def _crawl_official_site(host: str, deadline: float) -> list:
     pages = []
     if time.time() > deadline:
         return pages
+    from app.judge.fetch_guard import FetchRefusal
+
     home_html = ""
     home = "https://" + host + "/"
     try:
         home_html = _http_get(home)
+    except FetchRefusal:
+        return pages
     except Exception:
         home_html = ""
     if not home_html:
-        # https 失败/为空兜底试一次 http
+        # 只有技术故障或空页才换 http。对方拒绝不再试第二个入口。
         home = "http://" + host + "/"
         try:
             home_html = _http_get(home)
+        except FetchRefusal:
+            return pages
         except Exception:
             return pages
     if not home_html:
@@ -1797,6 +1809,8 @@ def _crawl_official_site(host: str, deadline: float) -> list:
             txt = _http_get(su)
             if txt:
                 pages.append({"url": su, "html": txt})
+        except FetchRefusal:
+            break
         except Exception:
             continue
     return pages
@@ -3289,7 +3303,7 @@ _COMPETITOR_HOST_MARKS = (
     "gradymedical.com", "rwdstco.com", "rwdlife.com", "midmark.com",
     # 全球动物保健/兽医设备制造商（主体身份即厂家，非采购方；host-only 匹配，
     # 经销商页面"提到"这些品牌不受影响）。与 Coze 分类 prompt 的 competitor 名单保持一致
-    "zoetis.com", "zoetis.", "msd-animal-health.com", "msd-animal-health.",
+    "zoetis.com", "zoetis.", "zoetisus.com", "msd-animal-health.com", "msd-animal-health.",
     "merck-animal-health.com", "merck-animal-health.", "elanco.com", "elanco.",
     "ceva.com", "ceva.", "virbac.com", "virbac.", "boehringer-ingelheim.com",
     "boehringer-ingelheim.", "dechra.com", "dechra.", "vetoquinol.com",
@@ -3380,6 +3394,10 @@ _NON_TARGET_HOSTS = (
     "mordorintelligence.com", "datainsightsreports.com",
     # 政府与国际组织
     "europa.eu", "bel.tr",
+    # 土耳其政府域名
+    "gov.tr",
+    # 论坛
+    "eksisozluk.com",
     # 行业媒体
     "globalpetindustry.com", "aa.com.tr", "mavimarmaragazetesi.com",
     "vettimes.com", "vettimes.co.uk", "inderes.dk",
@@ -3390,6 +3408,8 @@ _NON_TARGET_HOSTS = (
     "knowledge.manus.amboss.com",
     # 被黑子域
     "info.dk-vet.com",
+    # 牙科设备
+    "anzhedentalfactory.com",
 )
 
 
@@ -4978,6 +4998,7 @@ def _fetch_official_site_contacts(website: str, company: str = "") -> dict:
         candidates.append(root + path)
     seen_pages = set()
     import time as _time
+    from app.judge.fetch_guard import FetchRefusal
     deadline = _time.time() + 30
     for url in candidates:
         if _time.time() > deadline or len(seen_pages) >= 5:
@@ -4987,6 +5008,10 @@ def _fetch_official_site_contacts(website: str, company: str = "") -> dict:
         seen_pages.add(url)
         try:
             html = _http_get(url, timeout=8)
+        except FetchRefusal as refusal:
+            if refusal.kind == "antibot":
+                result["antibot"] = True
+            return result
         except Exception:
             continue
         if not html:
@@ -5420,6 +5445,21 @@ def _registrable_domain(url: str) -> str:
     return ".".join(labels[-2:])
 
 
+def _url_path_len(url: str) -> int:
+    """路径长度，不含查询参数。空路径和单独的 / 都算 0。没有网址时返回大数，避免空链接抢最短。"""
+    from urllib.parse import urlparse
+    raw = (url or "").strip()
+    if not raw:
+        return 10**6
+    if "://" not in raw:
+        raw = "https://" + raw
+    try:
+        path = urlparse(raw).path or ""
+    except Exception:
+        return 10**6
+    return len(path.rstrip("/"))
+
+
 def _lead_registrable_domains(lead: dict) -> set:
     found = set()
     for key in ("官网", "website", "原文链接", "url"):
@@ -5441,6 +5481,41 @@ def _dedup_with_existing_leads(new_leads: list, existing_leads: list) -> list:
             continue
         deduped.append(lead)
     return deduped
+
+
+def _drop_duplicate_domain_leads(new_leads: list, existing_leads: list):
+    """写库前再扫一遍。已入库记录和本批合在一起按注册域名分组。
+
+    同域名只留 record_id 最早的一条。没有 record_id 的新线索排在已入库记录之后，
+    record_id 相同则已入库的优先。落选的新线索不写库。算不出域名的新线索照常保留。
+    返回 (kept, dropped_count)。
+    """
+    groups = {}
+    seq = 0
+    for lead in existing_leads or []:
+        rid = str(lead.get("record_id") or lead.get("_record_id") or "").strip()
+        for domain in _lead_registrable_domains(lead):
+            groups.setdefault(domain, []).append((rid, 0, seq, None))
+            seq += 1
+    for index, lead in enumerate(new_leads or []):
+        domain = _registrable_domain(lead.get("website") or "")
+        if not domain:
+            continue
+        groups.setdefault(domain, []).append(("", 1, index, lead))
+    drop_indexes = set()
+    for items in groups.values():
+        items.sort(key=lambda item: (item[0] == "", item[0], item[1], item[2]))
+        for _rid, is_new, index, _lead in items[1:]:
+            if is_new:
+                drop_indexes.add(index)
+    kept = []
+    for index, lead in enumerate(new_leads or []):
+        if index in drop_indexes:
+            continue
+        kept.append(lead)
+    dropped = len(drop_indexes)
+    print(f"[search] 域名重复丢弃 {dropped} 条")
+    return kept, dropped
 
 
 def _build_custom_deep_queries(base_queries: list):
@@ -5534,7 +5609,7 @@ class _SearchTaskLog:
         self._flush()
 
     def finish(self, diag: dict, new_by_query: dict, existing_dedup: int,
-               written_count: int, new_total: int):
+               written_count: int, new_total: int, domain_dropped: int = 0):
         if self.done:
             return
         for word in self.words:
@@ -5568,6 +5643,7 @@ class _SearchTaskLog:
             f"SerpAPI 请求 {self.serp_http}\n"
             f"原始 {raw_sum} / 聚合站过滤后 {raw_sum - junk_sum} / 全局唯一网址 {kept_sum}\n"
             f"有效线索 {valid} / 写入 {written_count} / 已有线索去重 {existing_dedup}\n"
+            f"域名重复丢弃 {int(domain_dropped or 0)} 条\n"
         )
         self._batch_title_words = n_words
         self.done = True
@@ -5616,8 +5692,9 @@ def _log_search_word(name: str, added):
         name, int(stats.get("raw") or 0), int(stats.get("junk") or 0), kept)
 
 
-def _finish_search_task_log(raw_leads, new_leads, written_leads, dedup_done=False):
-    """新线索按 source_query 算回第一个词。新线索 = 有效线索 − 已有线索去重，不写飞书也算。"""
+def _finish_search_task_log(raw_leads, new_leads, written_leads, dedup_done=False,
+                            domain_dropped=0):
+    """新线索按 source_query 算回第一个词。新线索 = 有效线索 − 已有线索去重 − 域名重复丢弃。"""
     global _search_task_log
     log = _search_task_log
     if log is None or log.done:
@@ -5629,13 +5706,14 @@ def _finish_search_task_log(raw_leads, new_leads, written_leads, dedup_done=Fals
                 name = lead.get("source_query") or ""
                 new_counts[name] = new_counts.get(name, 0) + 1
         written = [lead for lead in (written_leads or []) if lead.get("_record_id")]
+        domain_dropped = int(domain_dropped or 0)
         existing = 0
         if dedup_done:
-            existing = max(0, len(raw_leads or []) - len(new_leads or []))
+            existing = max(0, len(raw_leads or []) - len(new_leads or []) - domain_dropped)
         diag = getattr(raw_leads, "_search_diag", None) or {}
         valid = int(diag.get("valid_leads") or 0)
-        new_total = max(0, valid - existing) if dedup_done else 0
-        log.finish(diag, new_counts, existing, len(written), new_total)
+        new_total = max(0, valid - existing - domain_dropped) if dedup_done else 0
+        log.finish(diag, new_counts, existing, len(written), new_total, domain_dropped)
     except Exception as exc:
         print(f"[search] 写搜索日志失败: {exc}")
     finally:
@@ -5816,6 +5894,30 @@ def _run_lead_search(max_results: int = 30, custom_queries: Optional[list] = Non
         print(f"[search] 内部去重: 原始{raw_count_total}条 → 去重后{len(_deduped_raw)}条"
               f"（抽不出公司名{_no_name_drop}，像搜索词{_phrase_drop}，同名{_dup_drop}）")
     all_raw = _deduped_raw
+
+    # 批内第三道：同注册域名留路径最短的一条，长度相同保留先出现的
+    _picked = {}
+    _no_domain = []
+    _domain_intra_drop = 0
+    for index, r in enumerate(all_raw):
+        url = r.get("url") or ""
+        domain = _registrable_domain(url)
+        if not domain:
+            _no_domain.append((index, r))
+            continue
+        path_len = _url_path_len(url)
+        prev = _picked.get(domain)
+        if prev is None or path_len < prev[0]:
+            if prev is not None:
+                _domain_intra_drop += 1
+            _picked[domain] = (path_len, index, r)
+        else:
+            _domain_intra_drop += 1
+    _chosen = _no_domain + [(index, r) for _path_len, index, r in _picked.values()]
+    _chosen.sort(key=lambda item: item[0])
+    if _domain_intra_drop:
+        print(f"[search] 批内注册域名去重: 去掉{_domain_intra_drop}条")
+    all_raw = [r for _index, r in _chosen]
 
     # 提取公司信息（用 _DiagList，末尾挂 _search_diag 诊断属性）
     leads = _DiagList()
@@ -6169,8 +6271,148 @@ def _write_judge_fields(record_id: str, verdict: str, role: str, evidence: str):
     })
 
 
+_JUDGE_FETCH_TIMEOUT = 30
+_JUDGE_FETCH_RETRIES = 2
+_JUDGE_FETCH_RETRY_GAP = 3
+_JUDGE_DNS_RETRY_GAP = 5
+_CERT_NOTE = "证书校验失败，忽略验证后打开"
+
+
+def _is_ssl_cert_error(exc) -> bool:
+    import ssl
+    reason = getattr(exc, "reason", None)
+    if isinstance(exc, ssl.SSLCertVerificationError) or isinstance(reason, ssl.SSLCertVerificationError):
+        return True
+    text = str(exc).lower()
+    return "certificate verify failed" in text or "hostname mismatch" in text
+
+
+def _is_dns_error(exc) -> bool:
+    import socket
+    reason = getattr(exc, "reason", None)
+    if isinstance(exc, socket.gaierror) or isinstance(reason, socket.gaierror):
+        return True
+    text = str(exc).lower()
+    return (
+        "nodename nor servname" in text
+        or "name or service not known" in text
+        or "temporary failure in name resolution" in text
+        or "no address associated with hostname" in text
+    )
+
+
+def _is_ssl_eof(exc) -> bool:
+    """对方在 TLS 握手时主动掐断。这是拒绝，不是线路故障。"""
+    import ssl
+    reason = getattr(exc, "reason", None)
+    if isinstance(exc, ssl.SSLEOFError) or isinstance(reason, ssl.SSLEOFError):
+        return True
+    text = str(exc)
+    return "UNEXPECTED_EOF_WHILE_READING" in text
+
+
+def _is_tls_handshake_timeout(exc) -> bool:
+    text = str(exc)
+    return "handshake operation timed out" in text or "_ssl.c:993" in text
+
+
+def _is_retryable_technical(exc) -> bool:
+    """超时、连接被拒、对方中途断开、证书错误、DNS 失败才重试。
+
+    TLS 握手超时算技术故障。对方把握手掐断不算，那是拒绝。
+    """
+    import socket
+    from http.client import RemoteDisconnected
+    if _is_ssl_cert_error(exc) or _is_dns_error(exc):
+        return True
+    reason = getattr(exc, "reason", exc)
+    text = str(exc).lower()
+    if isinstance(exc, (TimeoutError, socket.timeout)) or isinstance(reason, (TimeoutError, socket.timeout)):
+        return True
+    if "timed out" in text:
+        return True
+    if isinstance(exc, ConnectionRefusedError) or isinstance(reason, ConnectionRefusedError):
+        return True
+    if "connection refused" in text:
+        return True
+    if isinstance(exc, (ConnectionResetError, RemoteDisconnected)) or isinstance(reason, ConnectionResetError):
+        return True
+    if "remote end closed" in text or "connection reset" in text:
+        return True
+    return False
+
+
+def _http_get_unverified(url: str, timeout: int) -> str:
+    """证书校验失败后的那一次。仍走抓取承诺，反爬和登录照样停。"""
+    import ssl
+    import urllib.request as _ur
+    from app.judge.fetch_guard import fetch_once
+    opener = _ur.build_opener(
+        _ur.ProxyHandler({}),
+        _ur.HTTPSHandler(context=ssl._create_unverified_context()),
+    )
+    opener.addheaders = list(_web_opener.addheaders)
+    return fetch_once(opener, _request_url(url), timeout)[1]
+
+
+def _judge_http_get(url: str):
+    """判型用的 GET。超时 30 秒。技术故障再试 2 次。
+
+    超时、连接被拒、对方中途断开、证书错误间隔 3 秒。
+    DNS 失败间隔 5 秒。TLS 握手超时同样再试 2 次。
+    反爬拦截、需登录、TLS 握手被对方掐断，直接抛出，不重试。
+    证书错误先忽略验证试一次，成功则带回标记。
+    返回 (html, 是否忽略了证书验证)。
+    """
+    from app.judge.fetch_guard import FetchRefusal
+    tried_insecure = False
+    last = None
+    for attempt in range(_JUDGE_FETCH_RETRIES + 1):
+        try:
+            return _http_get(url, timeout=_JUDGE_FETCH_TIMEOUT), False
+        except FetchRefusal:
+            raise
+        except Exception as exc:
+            last = exc
+            if _is_ssl_eof(exc):
+                raise FetchRefusal("antibot", "TLS 握手被拒绝")
+            if _is_ssl_cert_error(exc) and not tried_insecure:
+                tried_insecure = True
+                try:
+                    return _http_get_unverified(url, _JUDGE_FETCH_TIMEOUT), True
+                except FetchRefusal:
+                    raise
+                except Exception as insecure_exc:
+                    if _is_ssl_eof(insecure_exc):
+                        raise FetchRefusal("antibot", "TLS 握手被拒绝")
+                    last = insecure_exc
+            if not _is_retryable_technical(last) or attempt >= _JUDGE_FETCH_RETRIES:
+                if _is_tls_handshake_timeout(last):
+                    raise RuntimeError("TLS 握手超时")
+                raise last
+            time.sleep(_JUDGE_DNS_RETRY_GAP if _is_dns_error(last) else _JUDGE_FETCH_RETRY_GAP)
+    if _is_tls_handshake_timeout(last):
+        raise RuntimeError("TLS 握手超时")
+    raise last
+
+
+def _with_cert_note(evidence: str, cert_bypassed: bool) -> str:
+    if not cert_bypassed:
+        return evidence or ""
+    text = evidence or ""
+    if _CERT_NOTE in text:
+        return text
+    return text + "（" + _CERT_NOTE + "）"
+
+
 def _judge_one_lead(rec: dict, judge):
-    """抓首页和最多 4 个产品页，判型后回写。单条失败写成待确认，不向外抛。"""
+    """抓首页和最多 4 个产品页，判型后回写。单条失败写成待确认，不向外抛。
+
+    反爬拦截、登录/付费墙、TLS 握手被掐断写成「未抓取」，不重试。
+    超时、连接被拒、对方中途断开、证书错误、TLS 握手超时按技术故障重试，间隔 3 秒。
+    DNS 失败重试 2 次，间隔 5 秒。
+    """
+    from app.judge.fetch_guard import FetchRefusal
     from app.judge.html_extract import find_product_links, html_to_judge_page
 
     record_id = str(rec.get("record_id") or rec.get("_record_id") or "").strip()
@@ -6191,7 +6433,11 @@ def _judge_one_lead(rec: dict, judge):
             _write_judge_fields(record_id, "不相关", role, "命中竞品名单")
             _apply_judge_role_exclusion(record_id, home, role)
             return
-        html = _http_get(home, timeout=20)
+        if domain and _is_non_target_host(domain):
+            _write_judge_fields(record_id, "不相关", "非目标站点", "命中非目标名单")
+            _apply_judge_role_exclusion(record_id, home, "非目标站点")
+            return
+        html, cert_bypassed = _judge_http_get(home)
         if not (html or "").strip():
             raise RuntimeError("页面为空")
         home_page = html_to_judge_page(html, home)
@@ -6199,7 +6445,14 @@ def _judge_one_lead(rec: dict, judge):
         pages = [home_page]
         for link in find_product_links(html, home, limit=4):
             try:
-                sub = _http_get(link, timeout=20)
+                sub, sub_cert = _judge_http_get(link)
+                cert_bypassed = cert_bypassed or sub_cert
+            except FetchRefusal as refusal:
+                if refusal.detail == "robots.txt Disallow":
+                    continue
+                print(f"[judge] 产品页被拒绝，停止继续抓 {link}: {refusal.evidence}")
+                _write_judge_fields(record_id, "待确认", "无法辨析", refusal.evidence)
+                return
             except Exception as sub_err:
                 print(f"[judge] 产品页抓取失败 {link}: {sub_err}")
                 continue
@@ -6213,17 +6466,30 @@ def _judge_one_lead(rec: dict, judge):
             record_id,
             result.get("verdict") or "",
             result.get("role") or "",
-            result.get("evidence") or "",
+            _with_cert_note(result.get("evidence") or "", cert_bypassed),
         )
         _apply_judge_role_exclusion(record_id, home, result.get("role") or "")
+    except FetchRefusal as refusal:
+        print(f"[judge] 对方拒绝，未抓取 {record_id}: {refusal.evidence}")
+        _write_judge_fields(record_id, "待确认", "无法辨析", refusal.evidence)
     except Exception as e:
         reason = str(e).strip() or type(e).__name__
         print(f"[judge] 线索判型失败 {record_id}: {reason}")
         _write_judge_fields(record_id, "待确认", "无法辨析", f"官网抓取失败：{reason}")
 
 
+def _mark_duplicate_lead(rec: dict):
+    """同域名的其余记录直接落重复，不抓页面。"""
+    record_id = str(rec.get("record_id") or rec.get("_record_id") or "").strip()
+    if not record_id:
+        return
+    website = str(rec.get("官网") or rec.get("website") or rec.get("原文链接") or rec.get("url") or "")
+    _write_judge_fields(record_id, "不相关", "重复记录", "同域名重复")
+    _apply_judge_role_exclusion(record_id, website, "重复记录")
+
+
 def judge_new_leads(lead_records):
-    """并发判型一批新线索。同时最多 5 条，单条失败不阻塞其余。"""
+    """并发判型一批新线索。同注册域名只判第一条，其余直接标重复记录。同时最多 5 条。"""
     from concurrent.futures import ThreadPoolExecutor, as_completed
 
     records = [
@@ -6232,9 +6498,24 @@ def judge_new_leads(lead_records):
     ]
     if not records:
         return
+    seen_domains = set()
+    to_judge = []
+    for rec in records:
+        domain = _registrable_domain(
+            str(rec.get("官网") or rec.get("website") or rec.get("原文链接") or rec.get("url") or "")
+        )
+        if domain and domain in seen_domains:
+            _mark_duplicate_lead(rec)
+            continue
+        if domain:
+            seen_domains.add(domain)
+        to_judge.append(rec)
+    if not to_judge:
+        _invalidate_leads_cache()
+        return
     judge = _judge_engine()
     with ThreadPoolExecutor(max_workers=5) as pool:
-        futures = [pool.submit(_judge_one_lead, rec, judge) for rec in records]
+        futures = [pool.submit(_judge_one_lead, rec, judge) for rec in to_judge]
         for future in as_completed(futures):
             try:
                 future.result()
@@ -6272,6 +6553,7 @@ def _run_lead_search_job(max_results: int = 30, custom_queries: Optional[list] =
     raw_leads = []
     new_leads = []
     dedup_done = False
+    domain_dropped = 0
     coze_leads = []  # 评分线程已停用，不再占用搜索锁
     enrich_leads = []
     try:
@@ -6316,6 +6598,7 @@ def _run_lead_search_job(max_results: int = 30, custom_queries: Optional[list] =
             existing_leads = []
         new_leads = _dedup_with_existing_leads(raw_leads, existing_leads)
         dedup_done = True
+        new_leads, domain_dropped = _drop_duplicate_domain_leads(new_leads, existing_leads)
 
         # 3) 写入飞书线索表（补搜状态=未补搜），记录record_id供后台补搜使用
         tid = _ensure_leads_table()
@@ -6472,9 +6755,9 @@ def _run_lead_search_job(max_results: int = 30, custom_queries: Optional[list] =
                 "raw_count": search_diag.get("raw_count", search_diag.get("raw_results", 0)),
                 "post_internal_dedup": search_diag.get("raw_results", 0),
                 "internal_dedup_dropped": search_diag.get("internal_dedup_dropped", 0),
-                "existing_dedup_dropped": len(raw_leads) - len(new_leads),
+                "existing_dedup_dropped": max(0, len(raw_leads) - len(new_leads) - domain_dropped),
                 "dedup_count": (search_diag.get("internal_dedup_dropped", 0)
-                                + max(0, len(raw_leads) - len(new_leads))),
+                                + max(0, len(raw_leads) - len(new_leads) - domain_dropped)),
                 "new_leads": len(new_leads),
                 "company_count": _company_count,
                 # 三档分流：规则已定性跳过 Coze 数 / 实际送 Coze 数（节省无效调用可追溯）
@@ -6527,7 +6810,8 @@ def _run_lead_search_job(max_results: int = 30, custom_queries: Optional[list] =
                 "status": "error", "error": f"搜索失败：{e}"})
         return
     finally:
-        _finish_search_task_log(raw_leads, new_leads, leads_with_record_ids, dedup_done)
+        _finish_search_task_log(
+            raw_leads, new_leads, leads_with_record_ids, dedup_done, domain_dropped)
         # 无后台评分线程时（或搜索阶段就异常）立即释放锁；有评分线程时由其 finally 释放。
         # 过期轮次一律不动锁与全局状态（交给最新轮次管理）。
         if _stale():
@@ -7909,6 +8193,7 @@ async def _scheduled_leads_search():
     new_leads = []
     leads_with_record_ids = []
     dedup_done = False
+    domain_dropped = 0
     try:
         raw_leads = await asyncio.to_thread(_run_lead_search, 30)
         try:
@@ -7917,6 +8202,7 @@ async def _scheduled_leads_search():
             existing_leads = []
         new_leads = _dedup_with_existing_leads(raw_leads, existing_leads)
         dedup_done = True
+        new_leads, domain_dropped = _drop_duplicate_domain_leads(new_leads, existing_leads)
         if not new_leads:
             print("[scheduler] 本轮搜索无新线索")
             return
@@ -7978,7 +8264,8 @@ async def _scheduled_leads_search():
     except Exception as e:
         print(f"[scheduler] 定时搜索异常: {e}")
     finally:
-        _finish_search_task_log(raw_leads, new_leads, leads_with_record_ids, dedup_done)
+        _finish_search_task_log(
+            raw_leads, new_leads, leads_with_record_ids, dedup_done, domain_dropped)
 
 
 @app.on_event("startup")
