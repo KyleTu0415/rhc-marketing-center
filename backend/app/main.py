@@ -3210,10 +3210,9 @@ _search_task_started_at = None
 _search_task_t0 = None
 _search_in_progress = False  # 搜索并发锁：防止两次搜索互相干扰
 # 轮次代号：每次启动搜索自增。旧轮次的后台线程（评分/补搜）若仍在跑，
-# 只能更新飞书，不得再覆盖全局 _lead_search_job / 锁 / _last_search_record_ids，
+# 只能更新飞书，不得再覆盖全局 _lead_search_job / 锁，
 # 防止"新轮已开始、旧线程把 stats/结果串台写回"。
 _search_round = 0
-_last_search_record_ids: list[str] = []  # 上一次搜索结果中的 record_id 列表，用于下次搜索时推入公海池
 
 # 异步搜索任务状态：POST 立即启动后台线程并返回，前端轮询 /status 直到 finished/error。
 # 这样全网搜索（Brave 1QPS，常 60s+）不会被平台网关按长请求掐断。
@@ -6670,10 +6669,10 @@ def _start_judge_background(lead_records):
 
 def _run_lead_search_job(max_results: int = 30, custom_queries: Optional[list] = None,
                          round_id: int = 0):
-    """后台执行完整搜索管线（迁移公海→全网搜索→去重→写入飞书→启动判型）。
+    """后台执行完整搜索管线（全网搜索→去重→写入飞书→启动判型）。
     全程把进度/结果写入 _lead_search_job，供状态接口轮询；不向调用方抛异常。
     round_id：轮次代号，过期轮次只更新飞书、不写全局状态，避免与新轮串台。"""
-    global _search_in_progress, _last_search_record_ids
+    global _search_in_progress
     global _search_task_started_at, _search_task_t0
 
     def _current():
@@ -6691,23 +6690,9 @@ def _run_lead_search_job(max_results: int = 30, custom_queries: Optional[list] =
     dedup_done = False
     domain_dropped = 0
     coze_leads = []  # 评分线程已停用，不再占用搜索锁
-    enrich_leads = []
     try:
         _lead_search_job["searching"] = True
-        _lead_search_job["phase"] = "正在把上一轮线索整理进公海池…"
-        if _last_search_record_ids:
-            migrate_time = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S")
-            tid = _ensure_leads_table()
-            for rid in _last_search_record_ids:
-                try:
-                    _feishu_api(
-                        "PUT",
-                        f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records/{rid}",
-                        {"fields": {"入池时间": migrate_time}})
-                except Exception as me:
-                    print(f"[search] 迁移线索到公海池失败 ({rid}): {me}")
-            _invalidate_leads_cache()
-            print(f"[search] 已将 {len(_last_search_record_ids)} 条上轮线索推入公海池")
+        _lead_search_job["phase"] = "正在全网搜索买家线索…"
 
         # 1) 执行基础搜索（本函数已在后台线程中，直接同步调用）
         _lead_search_job["searching"] = True
@@ -6796,9 +6781,6 @@ def _run_lead_search_job(max_results: int = 30, custom_queries: Optional[list] =
                 leads_with_record_ids.append(lead)
             except Exception as we:
                 print(f"[search] 写入线索表失败: {we}")
-        # 记录本次搜索结果的 record_id，供下次搜索时推入公海池（仅最新轮次可写）
-        if not _stale():
-            _last_search_record_ids = [l["_record_id"] for l in leads_with_record_ids if l.get("_record_id")]
         _invalidate_leads_cache()
         _start_judge_background([
             {
@@ -6881,7 +6863,6 @@ def _run_lead_search_job(max_results: int = 30, custom_queries: Optional[list] =
             "cached": False,
             "empty_reason": empty_reason,
             "diag": search_diag,
-            "enrichment": "started" if enrich_leads else "none",
             "stats": {
                 "total_found": len(raw_leads),
                 "raw_count": search_diag.get("raw_count", search_diag.get("raw_results", 0)),
