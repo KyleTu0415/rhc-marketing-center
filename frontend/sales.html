@@ -3032,7 +3032,8 @@ function normalizeLead(ld){
   n.claimStatus=leadPick(ld,['认领状态','claim_status']);
   n.claimer=leadPick(ld,['认领人','claimer','claimed_by']);
   n.claimedAt=leadPick(ld,['认领时间','claimed_at']);
-  n.followStatus=leadPick(ld,['跟进状态','follow_status','状态','status'])||'待开发';
+  n.followStatus=leadPick(ld,['跟进状态','follow_status'])||'待开发';
+  n.leadStatus=leadPick(ld,['状态','status']);
   n.sentCount=leadPick(ld,['发信次数','sent_count','email_count']);
   n.lastSentAt=leadPick(ld,['最近发信时间','last_sent_at']);
   n.emailSource=leadPick(ld,['邮箱来源','email_source']);
@@ -3769,6 +3770,7 @@ function fillMcDrawer(rid){
     '</div></div>'+
     '<div class="mc-sec"><h4>跟进记录</h4><div class="mc-kv">'+
       mcKv('跟进状态',select)+
+      mcKv('客户状态',mcDash(n.leadStatus))+
       mcKv('发信次数',mcCountText(n))+
       mcKv('最近发信时间',mcDash(n.lastSentAt))+
       mcKv('发件邮箱',mcDash(n.senderEmail))+
