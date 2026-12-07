@@ -383,6 +383,18 @@ def _tv(v):
     if isinstance(v, dict): return v.get("text", str(v))
     return str(v)
 
+def _person_key(s) -> str:
+    return "".join(str(s or "").split()).casefold()
+
+def _is_record_claimer(user_info, fields) -> bool:
+    """当前登录人是否为该线索的认领人。姓名比较与私海池一致。"""
+    me = _person_key(_auth_display_name(user_info))
+    if not me:
+        return False
+    if _tv(fields.get("认领状态")).strip() != "已认领":
+        return False
+    return _person_key(_tv(fields.get("认领人"))) == me
+
 # ============================================================
 # 系统账号表（飞书多维表格数据源，替代硬编码 USERS）
 # 用户可直接在飞书表「系统账号」中增删账号；表结构不存在时自动建表+种子数据。
@@ -1173,6 +1185,7 @@ class LeadUpdateRequest(BaseModel):
     exclusion: Optional[str] = None
     region: Optional[str] = None
     observation: Optional[str] = None
+    follow_status: Optional[str] = None
 
 
 class LeadFindEmailRequest(BaseModel):
@@ -1288,6 +1301,21 @@ async def api_leads_update(record_id: str, req: LeadUpdateRequest, request: Requ
             fields["地区"] = req.region.strip()
         if req.observation is not None:
             fields["观察标签"] = req.observation.strip()
+        if req.follow_status is not None:
+            resp = _feishu_api(
+                "GET",
+                f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records/{record_id}")
+            rec = (resp.get("data") or {}).get("record") or {}
+            if not rec:
+                return JSONResponse({"ok": False, "message": "线索不存在"}, status_code=404)
+            if not _is_record_claimer(user_info, rec.get("fields") or {}):
+                return JSONResponse({"ok": False, "message": "仅认领人可修改该客户"}, status_code=403)
+            follow = req.follow_status.strip()
+            if follow not in LEAD_FOLLOW_STATUS_OPTIONS:
+                return JSONResponse(
+                    {"ok": False, "message": "跟进状态仅支持：%s" % "/".join(LEAD_FOLLOW_STATUS_OPTIONS)},
+                    status_code=400)
+            fields["跟进状态"] = follow
         if not fields:
             return {"ok": True, "message": "无需要更新的内容"}
         _feishu_api(
@@ -8077,7 +8105,8 @@ async def api_brave_breaker_reset(request: Request):
 
 @app.post("/api/leads/{record_id}/enrich")
 async def api_leads_enrich(record_id: str, req: Optional[EnrichLeadRequest] = None, request: Request = None):
-    """手动触发单条线索补全信息。depth: light=轻补搜, deep=深度补搜。需JWT认证。观察者只读。"""
+    """手动触发单条线索补全信息。depth: light=轻补搜, deep=深度补搜。
+    需JWT认证。观察者只读。公海未认领与本人认领可补全，他人已认领返回 403。"""
     token = _get_token_from_request(request)
     user_info = _verify_token(token) if token else None
     if not user_info:
@@ -8097,6 +8126,9 @@ async def api_leads_enrich(record_id: str, req: Optional[EnrichLeadRequest] = No
         company_name = _tv(fields.get("公司/机构"))
         country = _tv(fields.get("地区", "")).split(" - ")[-1] if _tv(fields.get("地区")) else ""
         website = _tv(fields.get("官网")) or _tv(fields.get("原文链接"))
+        claim_status = _tv(fields.get("认领状态")).strip()
+        if claim_status == "已认领" and not _is_record_claimer(user_info, fields):
+            return JSONResponse({"ok": False, "message": "该客户已被其他销售认领"}, status_code=403)
         if not company_name:
             return JSONResponse({"ok": False, "message": "线索不存在或缺少公司名称"}, status_code=400)
 

@@ -344,6 +344,16 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 @media (max-width:760px){.lpc-info-grid{grid-template-columns:1fr;gap:6px}.lead-public-grid{grid-template-columns:1fr}.lead-public-card{padding:10px 14px;width:100%!important;min-width:unset!important;max-width:unset!important;flex-basis:100%!important}}
 @media (min-width:761px) and (max-width:1200px){.lead-public-grid{grid-template-columns:repeat(2,1fr)}}
 @media (min-width:1201px) and (max-width:1600px){.lead-public-grid{grid-template-columns:repeat(3,1fr)}}
+.pool-sec+.pool-sec{margin-top:18px}
+.pool-sec-hd{display:flex;align-items:center;gap:6px;width:100%;margin:0 0 8px;padding:4px 2px;border:0;background:transparent;cursor:pointer;text-align:left;color:inherit;font:inherit}
+.pool-sec-arr{flex:0 0 auto;color:var(--color-text-tertiary);transition:transform 200ms ease}
+.pool-sec.open .pool-sec-arr{transform:rotate(90deg)}
+.pool-sec-title{font-size:14px;font-weight:650;color:var(--color-text)}
+.pool-sec-count{font-size:13px;font-weight:400;color:var(--color-text-tertiary)}
+.pool-sec-body{display:grid;grid-template-rows:0fr;transition:grid-template-rows 200ms ease}
+.pool-sec.open .pool-sec-body{grid-template-rows:1fr}
+.pool-sec-clip{overflow:hidden;min-height:0}
+.pool-sec-clip .lead-public-grid{padding-bottom:4px}
 
 /* ===== 客户详情 + 开发信弹窗 ===== */
 .cd-overlay{display:none;position:fixed;inset:0;background:rgba(17,24,39,0.5);z-index:9998;align-items:center;justify-content:center;padding:20px}
@@ -467,6 +477,40 @@ function showAntibotGuide(opts){
 .mc-fields{display:grid;grid-template-columns:1fr 1fr;gap:8px 16px;margin:10px 0;font-size:12px}
 .mc-actions{display:flex;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid var(--color-border-light);flex-wrap:wrap;align-items:center}
 .mc-badge-count{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--color-primary-xlight);color:var(--color-primary-dark);font-size:11px;font-weight:700;margin-left:4px}
+.mc-filters{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:0 0 12px;font-size:12.5px}
+.mc-filters label{color:var(--color-text-tertiary)}
+.mc-filters select{height:30px;border:1px solid var(--color-border);border-radius:6px;background:#fff;color:var(--color-text);padding:0 8px;font-size:12.5px}
+.mc-table-scroll{max-height:calc(100vh - 240px);overflow:auto}
+.mc-table{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
+.mc-table th{position:sticky;top:0;z-index:2;background:#F7F8FA;text-align:left;font-size:12px;font-weight:650;color:var(--color-text-secondary);padding:10px 12px;border-bottom:1px solid var(--color-border);white-space:nowrap}
+.mc-table th.mc-sortable{cursor:pointer;user-select:none}
+.mc-table td{padding:10px 12px;border-bottom:1px solid var(--color-border-light);vertical-align:middle;color:var(--color-text)}
+.mc-table tbody tr:nth-child(even){background:#FAFBFC}
+.mc-table tbody tr:hover{background:#F3F6FF}
+.mc-table tbody tr{cursor:pointer}
+.mc-ellipsis{display:inline-block;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom;font-weight:650}
+.mc-role-tag{display:inline-flex;padding:2px 8px;border-radius:4px;font-size:12px;background:#F5F6F8;color:#6B7280}
+.mc-cards{display:none}
+.mc-mcard{background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-md);padding:12px 14px;margin-bottom:10px}
+.mc-mcard-top{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.mc-drawer-mask{display:none;position:fixed;inset:0;background:rgba(17,24,39,.45);z-index:9000}
+.mc-drawer-mask.show{display:block}
+.mc-drawer{position:fixed;top:0;right:0;height:100%;width:480px;max-width:100%;background:#fff;z-index:9001;transform:translateX(100%);transition:transform .25s ease;overflow:auto;box-shadow:-8px 0 24px rgba(0,0,0,.12)}
+.mc-drawer.show{transform:translateX(0)}
+.mc-drawer-hd{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px;border-bottom:1px solid var(--color-border-light);position:sticky;top:0;background:#fff;z-index:1}
+.mc-drawer-hd h3{margin:0;font-size:16px}
+.mc-drawer-bd{padding:8px 18px 24px}
+.mc-sec{padding:14px 0;border-bottom:1px solid var(--color-border-light)}
+.mc-sec h4{margin:0 0 10px;font-size:13px;color:var(--color-text-secondary)}
+.mc-kv{display:grid;grid-template-columns:88px 1fr;gap:6px 8px;font-size:13px;line-height:1.55}
+.mc-kv .k{color:var(--color-text-tertiary)}
+.mc-drawer-actions{display:flex;flex-wrap:wrap;gap:8px}
+.mc-drawer textarea,.mc-drawer select{width:100%;box-sizing:border-box;border:1px solid var(--color-border);border-radius:6px;padding:6px 8px;font-size:13px;font-family:inherit}
+@media(max-width:600px){.mc-drawer{width:100%}}
+@media(max-width:767px){
+  .mc-table-scroll{display:none}
+  .mc-cards{display:block}
+}
 
 @media(max-width:860px){
   .sidebar{width:56px;min-width:56px}
@@ -605,6 +649,7 @@ function showAntibotGuide(opts){
         <span class="card-sub" id="mc-stats">加载中…</span>
       </div>
       <div class="card-body">
+        <div id="mc-filters" class="mc-filters"></div>
         <div id="mc-list">
           <div class="loading-state"><div class="spin"></div><div>正在加载我的客户…</div></div>
         </div>
@@ -2121,6 +2166,7 @@ function releaseLead(rid,companyName){
         updateMcBadge();
         // 详情弹窗正显示该客户则关闭
         if(currentDetailLead&&String(currentDetailLead.rid)===rid){closeCustomerDetail();}
+        if(typeof closeMcDrawer==='function')closeMcDrawer();
       }else if(res.status===401){
         showToast('登录已过期，请重新登录','error');
       }else{
@@ -2989,6 +3035,9 @@ function normalizeLead(ld){
   n.followStatus=leadPick(ld,['跟进状态','follow_status','状态','status'])||'待开发';
   n.sentCount=leadPick(ld,['发信次数','sent_count','email_count']);
   n.lastSentAt=leadPick(ld,['最近发信时间','last_sent_at']);
+  n.emailSource=leadPick(ld,['邮箱来源','email_source']);
+  n.senderEmail=leadPick(ld,['发件邮箱','sender_email']);
+  n.note=leadPick(ld,['跟进备注','note']);
   n.enrichStatus=leadPick(ld,['补搜状态','enrich_status']);
   n.poolTime=leadPick(ld,['入池时间','pool_time','created_at']);
   n.isClaimed=(n.claimStatus==='已认领')||!!n.claimer||!!ld.claimed;
@@ -3156,6 +3205,54 @@ function applyPoolFilters(leads){
     return true;
   });
 }
+function poolMondayStart(){
+  var now=new Date();
+  var start=new Date(now.getFullYear(),now.getMonth(),now.getDate());
+  var day=start.getDay();
+  start.setDate(start.getDate()+(day===0?-6:1-day));
+  start.setHours(0,0,0,0);
+  return start;
+}
+function poolLeadIsNewThisWeek(ld){
+  var d=_poolDate(normalizeLead(ld).poolTime);
+  if(!d)return false;
+  return d.getTime()>=poolMondayStart().getTime();
+}
+function poolFoldKey(){
+  var id=(currentUser&&(currentUser.username||currentUser.name))||'';
+  return 'rhc_pool_fold:'+id;
+}
+function poolFoldStored(){
+  try{
+    var raw=localStorage.getItem(poolFoldKey());
+    if(!raw)return null;
+    var o=JSON.parse(raw);
+    if(!o||typeof o.week!=='boolean'||typeof o.history!=='boolean')return null;
+    return {week:o.week,history:o.history};
+  }catch(e){return null;}
+}
+function poolFoldSave(st){
+  try{localStorage.setItem(poolFoldKey(),JSON.stringify({week:!!st.week,history:!!st.history}));}catch(e){}
+}
+function poolFoldOpen(which,weekN,histN){
+  var stored=poolFoldStored();
+  if(which==='week'){
+    if(!weekN)return false;
+    return stored?stored.week:true;
+  }
+  if(!histN)return false;
+  if(!weekN)return true;
+  return stored?stored.history:false;
+}
+function poolSectionHtml(key,title,items,open,claimerName){
+  var arr='<svg class="pool-sec-arr" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  return '<section class="pool-sec'+(open?' open':'')+'" data-sec="'+key+'">'+
+    '<button type="button" class="pool-sec-hd">'+arr+
+      '<span class="pool-sec-title">'+title+'</span><span class="pool-sec-count">（'+items.length+'）</span></button>'+
+    '<div class="pool-sec-body"><div class="pool-sec-clip"><div class="lead-public-grid">'+
+      items.map(function(ld){return renderCompactPoolCard(ld,claimerName);}).join('')+
+    '</div></div></div></section>';
+}
 function renderPublicPool(){
   var el=document.getElementById('public-pool-list');
   var stats=document.getElementById('public-pool-stats');
@@ -3163,23 +3260,35 @@ function renderPublicPool(){
   renderPoolFilters();
   var claimerName=getClaimerName();
   var filtered=applyPoolFilters(publicPoolLeads);
-  var filtering=(poolFilter.time!=='all');
-  var verdictOn=poolFilter.verdict&&poolFilter.verdict!=='all';
-  if(stats)stats.textContent=(filtering||verdictOn)
-    ?('筛选后 '+filtered.length+' / 共 '+publicPoolLeads.length+' 条信号')
-    :('共 '+publicPoolLeads.length+' 条信号 · 直接相关优先');
+  if(stats)stats.textContent=(!publicPoolLeads.length?'0':String(filtered.length))+' 条';
   if(!publicPoolLeads.length){
-    el.innerHTML='<div class="empty-state"><div class="es-icon">'+SIGNAL_ICON_RSS+'</div><div class="es-title">暂无可认领的商机</div><div class="es-desc">点击「全网搜索」，系统将实时全网检索南美/非洲/欧洲/东南亚的兽用器械买家。新线索搜索完成后即进入公海池，可在下方「今日新入池」中快速查看。</div></div>';
+    el.innerHTML='<div class="empty-state"><div class="es-title">还没有信号。等系统跑一轮搜索。</div></div>';
     return;
   }
   if(!filtered.length){
     el.innerHTML='<div class="empty-state" style="padding:32px 20px"><div class="es-icon">🔎</div><div class="es-title">当前筛选下没有线索</div><div class="es-desc">试试把入池时间改回「全部」。</div></div>';
     return;
   }
-  var html='<div class="lead-public-grid">';
-  html+=filtered.map(function(ld){return renderCompactPoolCard(ld,claimerName)}).join('');
-  html+='</div>';
+  var week=[],hist=[];
+  filtered.forEach(function(ld){
+    if(poolLeadIsNewThisWeek(ld))week.push(ld);else hist.push(ld);
+  });
+  var html='';
+  if(week.length)html+=poolSectionHtml('week','本周新增',week,poolFoldOpen('week',week.length,hist.length),claimerName);
+  if(hist.length)html+=poolSectionHtml('history','历史信号',hist,poolFoldOpen('history',week.length,hist.length),claimerName);
   el.innerHTML=html;
+  el.onclick=function(ev){
+    var hd=ev.target.closest('.pool-sec-hd');
+    if(!hd||!el.contains(hd))return;
+    var sec=hd.closest('.pool-sec');
+    if(!sec)return;
+    var key=sec.getAttribute('data-sec');
+    var willOpen=!sec.classList.contains('open');
+    sec.classList.toggle('open',willOpen);
+    var st=poolFoldStored()||{week:true,history:false};
+    st[key]=willOpen;
+    poolFoldSave(st);
+  };
 }
 function renderCompactPoolCard(ld,claimerName){
   var n=normalizeLead(ld);
@@ -3287,7 +3396,7 @@ function enrichLead(rid,btn){
   // 前端40秒硬超时：后端深度补全已限25秒，留余量；超时不再无限转圈
   var ctrl=null,timer=null;
   try{ctrl=new AbortController();timer=setTimeout(function(){ctrl.abort();},40000);}catch(e){}
-  fetch('/api/leads/'+encodeURIComponent(rid)+'/enrich',{
+  return fetch('/api/leads/'+encodeURIComponent(rid)+'/enrich',{
     method:'POST',
     headers:Object.assign({'Content-Type':'application/json'},authHeaders()),
     body:JSON.stringify({depth:'deep'}),
@@ -3397,9 +3506,15 @@ function claimLead(rid,btn){
   }).then(function(res){
     if(res.status===200&&res.data&&res.data.ok){
       showToast('认领成功，已进入「我的客户」','success');
-      publicPoolCache=null;
+      publicPoolLeads=publicPoolLeads.filter(function(ld){
+        return String(normalizeLead(ld).rid)!==String(rid);
+      });
+      if(publicPoolCache){
+        publicPoolCache.items=publicPoolLeads.slice();
+        publicPoolCache.timestamp=Date.now();
+      }
+      renderPublicPool();
       myCustomersCache=null;
-      loadPublicPool(true);
       loadMyCustomers(true);
       updateMcBadge();
     }else if(res.status===409){
@@ -3472,19 +3587,274 @@ function loadMyCustomers(forceRefresh){
     });
 }
 
+var mcSort={key:'claimedAt',dir:'desc'};
+var mcFilter={status:'all',role:'all',time:'all'};
+var mcDrawerRid='';
+var MC_FOLLOW=['待开发','开发信已发','客户已回','洽谈中','已成交','已搁置'];
+function mcDash(v){return (v==null||String(v).trim()==='')?'—':esc(String(v));}
+function mcCountText(n){
+  var v=n.sentCount;
+  if(v==null||String(v).trim()===''||Number(v)===0)return '—';
+  return esc(String(v));
+}
+function mcWithinTime(claimedAt,mode){
+  if(mode==='all')return true;
+  var d=_poolDate(claimedAt);
+  if(!d)return false;
+  var days=mode==='7'?7:30;
+  return (Date.now()-d.getTime())<=days*86400000;
+}
+function mcVisibleLeads(){
+  var rows=myCustomersList.filter(function(ld){
+    var n=normalizeLead(ld);
+    if(mcFilter.status!=='all'&&n.followStatus!==mcFilter.status)return false;
+    if(mcFilter.role!=='all'&&n.role!==mcFilter.role)return false;
+    if(!mcWithinTime(n.claimedAt,mcFilter.time))return false;
+    return true;
+  });
+  rows.sort(function(a,b){
+    var na=normalizeLead(a),nb=normalizeLead(b);
+    var va=na[mcSort.key],vb=nb[mcSort.key];
+    var emptyA=va==null||String(va).trim()==='',emptyB=vb==null||String(vb).trim()==='';
+    if(emptyA&&emptyB)return 0;
+    if(emptyA)return 1;
+    if(emptyB)return -1;
+    var d=mcSort.key==='sentCount'?(Number(va)||0)-(Number(vb)||0):String(va).localeCompare(String(vb));
+    return mcSort.dir==='asc'?d:-d;
+  });
+  return rows;
+}
+function mcRoleTag(role){
+  if(!role)return '—';
+  return '<span class="mc-role-tag">'+esc(role)+'</span>';
+}
+function mcSortMark(key){
+  if(mcSort.key!==key)return '';
+  return mcSort.dir==='asc'?' ↑':' ↓';
+}
+function renderMcFilters(rows){
+  var box=document.getElementById('mc-filters');
+  if(!box)return;
+  var roles={};
+  myCustomersList.forEach(function(ld){var r=normalizeLead(ld).role;if(r)roles[r]=1;});
+  var roleOpts='<option value="all">全部</option>'+Object.keys(roles).sort().map(function(r){
+    return '<option value="'+esc(r)+'"'+(mcFilter.role===r?' selected':'')+'>'+esc(r)+'</option>';
+  }).join('');
+  var statusOpts='<option value="all">全部</option>'+MC_FOLLOW.map(function(s){
+    return '<option value="'+s+'"'+(mcFilter.status===s?' selected':'')+'>'+s+'</option>';
+  }).join('');
+  box.innerHTML=
+    '<label>跟进状态</label><select id="mc-filter-status">'+statusOpts+'</select>'+
+    '<label>角色</label><select id="mc-filter-role">'+roleOpts+'</select>'+
+    '<label>时间范围</label><select id="mc-filter-time">'+
+      '<option value="all"'+(mcFilter.time==='all'?' selected':'')+'>全部</option>'+
+      '<option value="7"'+(mcFilter.time==='7'?' selected':'')+'>7 天</option>'+
+      '<option value="30"'+(mcFilter.time==='30'?' selected':'')+'>30 天</option>'+
+    '</select>';
+  box.querySelector('#mc-filter-status').onchange=function(){mcFilter.status=this.value;renderMyCustomers();};
+  box.querySelector('#mc-filter-role').onchange=function(){mcFilter.role=this.value;renderMyCustomers();};
+  box.querySelector('#mc-filter-time').onchange=function(){mcFilter.time=this.value;renderMyCustomers();};
+}
 function renderMyCustomers(){
   var el=document.getElementById('mc-list');
   var stats=document.getElementById('mc-stats');
   if(!el)return;
-  if(stats)stats.textContent='共 '+myCustomersList.length+' 位客户 · 按认领时间降序';
+  renderMcFilters();
   if(!myCustomersList.length){
-    el.innerHTML='<div class="empty-state"><div class="es-icon">'+SIGNAL_ICON_RSS+'</div><div class="es-title">暂无客户</div><div class="es-desc">你还没有认领任何线索。去「商机信号」挑选你的第一个客户吧</div><div style="margin-top:14px"><button class="btn btn-primary btn-sm" onclick="switchPage(\'signals\',document.querySelector(\'[data-page=signals]\'))">去商机信号</button></div></div>';
+    if(stats)stats.textContent='共 0 位客户';
+    document.getElementById('mc-filters').innerHTML='';
+    el.innerHTML='<div class="empty-state"><div class="es-title">还没有认领客户。去信号库看看。</div></div>';
     return;
   }
-  var html='<div class="lead-public-grid">';
-  html+=myCustomersList.map(function(ld){return renderLeadCard(ld,'mine')}).join('');
-  html+='</div>';
+  var rows=mcVisibleLeads();
+  if(stats)stats.textContent='显示 '+rows.length+' / 共 '+myCustomersList.length+' 位客户 · 默认认领时间倒序';
+  if(!rows.length){
+    el.innerHTML='<div class="empty-state"><div class="es-title">当前筛选下没有客户</div></div>';
+    return;
+  }
+  function rowHtml(ld){
+    var n=normalizeLead(ld);
+    var rid=esc(String(n.rid));
+    return '<tr data-rid="'+rid+'">'+
+      '<td><span class="mc-ellipsis" title="'+esc(n.company)+'">'+esc(n.company)+'</span></td>'+
+      '<td>'+mcRoleTag(n.role)+'</td>'+
+      '<td>'+mcDash(n.country)+'</td>'+
+      '<td>'+followStatusTagHtml(n.followStatus)+'</td>'+
+      '<td>'+mcCountText(n)+'</td>'+
+      '<td>'+mcDash(n.lastSentAt)+'</td>'+
+      '<td>'+mcDash(n.claimedAt)+'</td>'+
+      '<td><button type="button" class="btn btn-outline btn-sm" data-mc-open="'+rid+'">查看</button></td>'+
+    '</tr>';
+  }
+  function cardHtml(ld){
+    var n=normalizeLead(ld);
+    var rid=esc(String(n.rid));
+    return '<div class="mc-mcard" data-rid="'+rid+'">'+
+      '<div class="mc-mcard-top"><span class="mc-ellipsis" title="'+esc(n.company)+'">'+esc(n.company)+'</span>'+
+      '<button type="button" class="btn btn-outline btn-sm" data-mc-open="'+rid+'">查看</button></div>'+
+      '<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">'+mcRoleTag(n.role)+followStatusTagHtml(n.followStatus)+'</div>'+
+      '<div style="margin-top:6px;font-size:12px;color:var(--color-text-secondary)">'+mcDash(n.country)+' · 认领 '+mcDash(n.claimedAt)+'</div>'+
+    '</div>';
+  }
+  var html='<div class="mc-table-scroll"><table class="mc-table"><thead><tr>'+
+    '<th>公司/机构</th><th>角色</th><th>地区</th><th>跟进状态</th>'+
+    '<th class="mc-sortable" data-sort="sentCount">发信次数'+mcSortMark('sentCount')+'</th>'+
+    '<th class="mc-sortable" data-sort="lastSentAt">最近发信'+mcSortMark('lastSentAt')+'</th>'+
+    '<th class="mc-sortable" data-sort="claimedAt">认领时间'+mcSortMark('claimedAt')+'</th>'+
+    '<th>操作</th></tr></thead><tbody>'+
+    rows.map(rowHtml).join('')+'</tbody></table></div>'+
+    '<div class="mc-cards">'+rows.map(cardHtml).join('')+'</div>';
   el.innerHTML=html;
+  el.onclick=function(ev){
+    var th=ev.target.closest('th[data-sort]');
+    if(th){
+      var key=th.getAttribute('data-sort');
+      if(mcSort.key===key)mcSort.dir=mcSort.dir==='asc'?'desc':'asc';
+      else{mcSort.key=key;mcSort.dir=key==='claimedAt'?'desc':'desc';}
+      renderMyCustomers();
+      return;
+    }
+    var openBtn=ev.target.closest('[data-mc-open]');
+    var tr=ev.target.closest('tr[data-rid]');
+    var card=ev.target.closest('.mc-mcard[data-rid]');
+    var rid=openBtn?openBtn.getAttribute('data-mc-open'):(tr?tr.getAttribute('data-rid'):(card?card.getAttribute('data-rid'):''));
+    if(rid)openMcDrawer(rid);
+  };
+  if(mcDrawerRid){
+    var still=myCustomersList.some(function(ld){return String(normalizeLead(ld).rid)===mcDrawerRid;});
+    if(still)fillMcDrawer(mcDrawerRid);
+    else closeMcDrawer();
+  }
+}
+function mcFindRaw(rid){
+  rid=String(rid||'');
+  for(var i=0;i<myCustomersList.length;i++){
+    if(String(normalizeLead(myCustomersList[i]).rid)===rid)return myCustomersList[i];
+  }
+  return null;
+}
+function mcKv(label,html){
+  return '<div class="k">'+label+'</div><div>'+(html||'—')+'</div>';
+}
+function fillMcDrawer(rid){
+  var raw=mcFindRaw(rid);
+  var body=document.getElementById('mc-drawer-body');
+  if(!raw||!body)return;
+  var n=normalizeLead(raw);
+  var site=n.website?'<a href="'+esc(n.website)+'" target="_blank" rel="noopener noreferrer">'+esc(n.website)+'</a>':'—';
+  var mail=n.email?'<a href="mailto:'+esc(n.email)+'">'+esc(n.email)+'</a>':'—';
+  var phone=n.phone?esc(n.phone):'—';
+  var li=n.linkedinUrl?'<a href="'+esc(n.linkedinUrl)+'" target="_blank" rel="noopener noreferrer">'+esc(n.linkedin||n.linkedinUrl)+'</a>':mcDash(n.linkedin);
+  var opts=MC_FOLLOW.slice();
+  if(opts.indexOf(n.followStatus)<0)opts.unshift(n.followStatus);
+  var select='<select id="mc-follow-select" data-prev="'+esc(n.followStatus)+'">'+opts.map(function(s){
+    return '<option value="'+esc(s)+'"'+(s===n.followStatus?' selected':'')+'>'+esc(s)+'</option>';
+  }).join('')+'</select>';
+  var src=n.sourceUrl?'<a class="btn btn-outline btn-sm" href="'+esc(n.sourceUrl)+'" target="_blank" rel="noopener noreferrer">查看来源</a>':'<button type="button" class="btn btn-outline btn-sm" disabled>查看来源</button>';
+  body.innerHTML=
+    '<div class="mc-sec"><h4>基本信息</h4><div class="mc-kv">'+
+      mcKv('公司/机构',esc(n.company))+
+      mcKv('官网',site)+
+      mcKv('地区',mcDash(n.country))+
+      mcKv('角色',mcRoleTag(n.role))+
+      mcKv('判型结果',mcDash(n.verdict))+
+      mcKv('判型证据',mcDash(n.evidence))+
+    '</div></div>'+
+    '<div class="mc-sec"><h4>联系方式</h4><div class="mc-kv">'+
+      mcKv('邮箱',mail)+
+      mcKv('电话',phone)+
+      mcKv('决策人',mcDash(n.decisionMaker))+
+      mcKv('LinkedIn',li)+
+      mcKv('邮箱来源',/^https?:\/\//i.test(n.emailSource)?'<a href="'+esc(n.emailSource)+'" target="_blank" rel="noopener noreferrer">'+esc(n.emailSource)+'</a>':mcDash(n.emailSource))+
+    '</div></div>'+
+    '<div class="mc-sec"><h4>跟进记录</h4><div class="mc-kv">'+
+      mcKv('跟进状态',select)+
+      mcKv('发信次数',mcCountText(n))+
+      mcKv('最近发信时间',mcDash(n.lastSentAt))+
+      mcKv('发件邮箱',mcDash(n.senderEmail))+
+      mcKv('跟进备注','<textarea id="mc-note" rows="3">'+esc(n.note||'')+'</textarea>')+
+    '</div></div>'+
+    '<div class="mc-sec"><h4>操作</h4><div class="mc-drawer-actions">'+
+      buildEnrichButtonHtml(n.rid,n.enrichStatus)+
+      '<button type="button" class="btn btn-primary btn-sm" id="mc-mail-btn">发开发信</button>'+
+      src+
+      '<button type="button" class="btn btn-outline-danger btn-sm" id="mc-release-btn">释放客户</button>'+
+    '</div></div>';
+  document.getElementById('mc-drawer-title').textContent=n.company;
+  document.getElementById('mc-follow-select').onchange=function(){
+    var sel=this;
+    var next=sel.value;
+    var prev=sel.getAttribute('data-prev')||'';
+    if(next===prev)return;
+    sel.disabled=true;
+    fetch('/api/leads/'+encodeURIComponent(n.rid),{
+      method:'PUT',
+      headers:Object.assign({'Content-Type':'application/json'},authHeaders()),
+      body:JSON.stringify({follow_status:next})
+    }).then(function(r){return r.json().then(function(d){return {status:r.status,data:d};}).catch(function(){return {status:r.status,data:{}};});})
+      .then(function(res){
+        sel.disabled=false;
+        if(res.status===200&&res.data&&res.data.ok){
+          sel.setAttribute('data-prev', next);
+          raw['跟进状态']=next;
+          var html=followStatusTagHtml(next);
+          var nodes=document.querySelectorAll('#mc-list tr[data-rid], #mc-list .mc-mcard[data-rid]');
+          for(var i=0;i<nodes.length;i++){
+            if(nodes[i].getAttribute('data-rid')!==String(n.rid))continue;
+            if(nodes[i].tagName==='TR'){
+              var cell=nodes[i].cells&&nodes[i].cells[3];
+              if(cell)cell.innerHTML=html;
+            }else{
+              var tag=nodes[i].querySelector('.mc-status-tag');
+              if(tag)tag.outerHTML=html;
+            }
+          }
+        }else{
+          sel.value=prev;
+          showToast((res.data&&(res.data.message||res.data.detail))||'跟进状态保存失败','error');
+        }
+      }).catch(function(){
+        sel.disabled=false;
+        sel.value=prev;
+        showToast('网络异常，跟进状态保存失败','error');
+      });
+  };
+  document.getElementById('mc-note').onchange=function(){
+    var note=this.value;
+    raw['跟进备注']=note;
+    fetch('/api/leads/'+encodeURIComponent(n.rid),{
+      method:'PUT',
+      headers:Object.assign({'Content-Type':'application/json'},authHeaders()),
+      body:JSON.stringify({note:note})
+    }).then(function(r){return r.json().then(function(d){return {status:r.status,data:d}})})
+      .then(function(res){
+        if(!(res.status===200&&res.data&&res.data.ok))showToast((res.data&&res.data.message)||'备注保存失败','error');
+      }).catch(function(){showToast('网络异常，备注保存失败','error');});
+  };
+  var enrichBtn=body.querySelector('.btn-enrich');
+  if(enrichBtn&&!enrichBtn.disabled){
+    enrichBtn.onclick=function(){
+      var p=enrichLead(n.rid,enrichBtn);
+      if(p&&p.then)p.then(function(){myCustomersCache=null;loadMyCustomers(true);});
+    };
+  }
+  document.getElementById('mc-mail-btn').onclick=function(){openCustomerDetail(n.rid,'mine',true);};
+  document.getElementById('mc-release-btn').onclick=function(){releaseLead(n.rid,n.company);};
+}
+function openMcDrawer(rid){
+  rid=String(rid||'');
+  if(!mcFindRaw(rid))return;
+  mcDrawerRid=rid;
+  fillMcDrawer(rid);
+  document.getElementById('mc-drawer-mask').classList.add('show');
+  document.getElementById('mc-drawer').classList.add('show');
+}
+function closeMcDrawer(){
+  mcDrawerRid='';
+  var mask=document.getElementById('mc-drawer-mask');
+  var dw=document.getElementById('mc-drawer');
+  if(mask)mask.classList.remove('show');
+  if(dw)dw.classList.remove('show');
 }
 
 function updateMcBadge(){
@@ -3754,10 +4124,11 @@ function closeCustomerDetail(){
   currentDetailLead=null;currentDetailRaw=null;
 }
 document.addEventListener('keydown',function(e){
-  if(e.key==='Escape'){
-    var m=document.getElementById('customer-detail-modal');
-    if(m&&m.classList.contains('show'))closeCustomerDetail();
-  }
+  if(e.key!=='Escape')return;
+  var m=document.getElementById('customer-detail-modal');
+  if(m&&m.classList.contains('show')){closeCustomerDetail();return;}
+  var dw=document.getElementById('mc-drawer');
+  if(dw&&dw.classList.contains('show'))closeMcDrawer();
 });
 
 /* 发信历史：GET /api/emails?record_id=xxx（items 内为中文字段，做容错） */
@@ -3905,6 +4276,11 @@ function sendCustomerEmail(){
 }
 
 </script>
+<div id="mc-drawer-mask" class="mc-drawer-mask" onclick="closeMcDrawer()"></div>
+<aside id="mc-drawer" class="mc-drawer" aria-label="客户详情">
+  <div class="mc-drawer-hd"><h3 id="mc-drawer-title">客户</h3><button type="button" class="btn btn-outline btn-sm" onclick="closeMcDrawer()">关闭</button></div>
+  <div id="mc-drawer-body" class="mc-drawer-bd"></div>
+</aside>
 <script src="assets/rhc-widget.js?v=20260831jw"></script>
 </body>
 </html>
