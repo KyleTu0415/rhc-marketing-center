@@ -83,7 +83,7 @@ def main():
     started = time.perf_counter()
 
     if args.dry_run:
-        def capture(record_id, verdict, role, evidence):
+        def capture(record_id, verdict, role, evidence, site="", current_site="", company=""):
             if verdict not in app_main._JUDGE_VERDICTS:
                 verdict = "待确认"
             with lock:

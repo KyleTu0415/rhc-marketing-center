@@ -6184,7 +6184,8 @@ def _record_stored_site(rec: dict) -> str:
 
 
 def _write_judge_fields(record_id: str, verdict: str, role: str, evidence: str,
-                        site: str = "", current_site: str = ""):
+                        site: str = "", current_site: str = "",
+                        company: str = ""):
     if verdict not in _JUDGE_VERDICTS:
         verdict = "待确认"
     if role not in _JUDGE_ROLES:
@@ -6197,6 +6198,9 @@ def _write_judge_fields(record_id: str, verdict: str, role: str, evidence: str,
     site = (site or "").strip()
     if site and not _tv(current_site).strip():
         fields["官网"] = site
+    company = (company or "").strip()
+    if company:
+        fields["公司/机构"] = company
     _update_leads_record(record_id, fields)
 
 
@@ -6541,6 +6545,37 @@ def _auto_enrich_one(job: dict) -> bool:
         return False
 
 
+def _folded_company_name(name: str) -> str:
+    """去全部空格后转小写。İ 保持原样，不走会把它拆成 i 加组合符的默认小写。"""
+    folded = []
+    for ch in str(name or ""):
+        if ch.isspace():
+            continue
+        folded.append(ch if ch == "İ" else ch.lower())
+    return "".join(folded)
+
+
+def _stored_company_name(rec: dict) -> str:
+    for key in ("公司/机构", "公司机构", "company_name", "company"):
+        text = _tv((rec or {}).get(key)).strip()
+        if text:
+            return text
+    return ""
+
+
+def _company_fix_for_site_name(stored: str, site_name: str) -> str:
+    """去空格小写后相同、字面不同时，返回页面上的 site_name。否则返回空串。"""
+    site_name = (site_name or "").strip()
+    if not site_name:
+        return ""
+    stored = (stored or "").strip()
+    if stored == site_name:
+        return ""
+    if _folded_company_name(stored) == _folded_company_name(site_name):
+        return site_name
+    return ""
+
+
 def _judge_one_lead(rec: dict, judge):
     """抓首页和最多 4 个产品页，判型后回写。单条失败写成待确认，不向外抛。
 
@@ -6556,6 +6591,7 @@ def _judge_one_lead(rec: dict, judge):
         return
     home = ""
     current_site = _record_stored_site(rec)
+    company_fix = ""
     try:
         home = _home_url(_lead_site_url(rec))
         if not home:
@@ -6563,16 +6599,16 @@ def _judge_one_lead(rec: dict, judge):
         domain = _judge_domain(home)
         from app.judge.judge_v30 import is_china_manufacturer_host
         if domain and is_china_manufacturer_host(domain):
-            _write_judge_fields(record_id, "不相关", "中国厂商海外站", "中国厂商外贸站", home, current_site)
+            _write_judge_fields(record_id, "不相关", "中国厂商海外站", "中国厂商外贸站", home, current_site, company_fix)
             _apply_judge_role_exclusion(record_id, home, "中国厂商海外站")
             return
         if domain and _is_competitor_host(domain):
             role = "中国同行" if _is_china_competitor_host(domain) else "境外同行"
-            _write_judge_fields(record_id, "不相关", role, "命中竞品名单", home, current_site)
+            _write_judge_fields(record_id, "不相关", role, "命中竞品名单", home, current_site, company_fix)
             _apply_judge_role_exclusion(record_id, home, role)
             return
         if domain and _is_non_target_host(domain):
-            _write_judge_fields(record_id, "不相关", "非目标站点", "命中非目标名单", home, current_site)
+            _write_judge_fields(record_id, "不相关", "非目标站点", "命中非目标名单", home, current_site, company_fix)
             _apply_judge_role_exclusion(record_id, home, "非目标站点")
             return
         html, cert_bypassed = _judge_http_get(home)
@@ -6586,6 +6622,8 @@ def _judge_one_lead(rec: dict, judge):
         home_page = html_to_judge_page(html, home)
         home_page["level"] = "home"
         pages = [home_page]
+        company_fix = _company_fix_for_site_name(
+            _stored_company_name(rec), home_page.get("site_name") or "")
         for link in find_product_links(html, home, limit=4):
             try:
                 sub, sub_cert = _judge_http_get(link)
@@ -6594,7 +6632,7 @@ def _judge_one_lead(rec: dict, judge):
                 if refusal.detail == "robots.txt Disallow":
                     continue
                 print(f"[judge] 产品页被拒绝，停止继续抓 {link}: {refusal.evidence}")
-                _write_judge_fields(record_id, "待确认", "无法辨析", refusal.evidence, home, current_site)
+                _write_judge_fields(record_id, "待确认", "无法辨析", refusal.evidence, home, current_site, company_fix)
                 return
             except Exception as sub_err:
                 print(f"[judge] 产品页抓取失败 {link}: {sub_err}")
@@ -6613,6 +6651,7 @@ def _judge_one_lead(rec: dict, judge):
             _with_cert_note(result.get("evidence") or "", cert_bypassed),
             home,
             current_site,
+            company_fix,
         )
         _apply_judge_role_exclusion(record_id, home, result.get("role") or "")
         if verdict not in _JUDGE_VERDICTS:
@@ -6626,11 +6665,11 @@ def _judge_one_lead(rec: dict, judge):
                 _update_leads_record(record_id, {"补搜状态": "补搜失败"})
     except FetchRefusal as refusal:
         print(f"[judge] 对方拒绝，未抓取 {record_id}: {refusal.evidence}")
-        _write_judge_fields(record_id, "待确认", "无法辨析", refusal.evidence, home, current_site)
+        _write_judge_fields(record_id, "待确认", "无法辨析", refusal.evidence, home, current_site, company_fix)
     except Exception as e:
         reason = str(e).strip() or type(e).__name__
         print(f"[judge] 线索判型失败 {record_id}: {reason}")
-        _write_judge_fields(record_id, "待确认", "无法辨析", f"官网抓取失败：{reason}", home, current_site)
+        _write_judge_fields(record_id, "待确认", "无法辨析", f"官网抓取失败：{reason}", home, current_site, company_fix)
 
 
 def _mark_duplicate_lead(rec: dict):
@@ -6809,6 +6848,7 @@ def _run_lead_search_job(max_results: int = 30, custom_queries: Optional[list] =
                 "record_id": lead.get("_record_id"),
                 "官网": lead.get("website") or "",
                 "联系邮箱": "",
+                "公司/机构": lead.get("company_name") or "",
             }
             for lead in leads_with_record_ids if lead.get("_record_id")
         ])
@@ -8398,6 +8438,7 @@ async def _scheduled_leads_search():
                 "record_id": lead.get("_record_id"),
                 "官网": lead.get("website") or "",
                 "联系邮箱": "",
+                "公司/机构": lead.get("company_name") or "",
             }
             for lead in leads_with_record_ids if lead.get("_record_id")
         ]

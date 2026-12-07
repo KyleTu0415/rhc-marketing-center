@@ -52,6 +52,17 @@ def _title(raw):
     return _collapse(html_lib.unescape(inner))
 
 
+def _meta_content(tag):
+    content = re.search(
+        r"""\bcontent\s*=\s*(['"])(.*?)\1""", tag, re.I | re.S)
+    if content:
+        return _collapse(html_lib.unescape(content.group(2)))
+    bare = re.search(r"""\bcontent\s*=\s*([^\s>]+)""", tag, re.I)
+    if bare:
+        return _collapse(html_lib.unescape(bare.group(1)))
+    return ""
+
+
 def _meta_description(raw):
     for tag in _META_RE.findall(raw or ""):
         name = re.search(r"""\bname\s*=\s*(['"])description\1""", tag, re.I)
@@ -59,13 +70,25 @@ def _meta_description(raw):
             name = re.search(r"""\bname\s*=\s*description\b""", tag, re.I)
         if not name:
             continue
-        content = re.search(
-            r"""\bcontent\s*=\s*(['"])(.*?)\1""", tag, re.I | re.S)
-        if content:
-            return _collapse(html_lib.unescape(content.group(2)))
-        bare = re.search(r"""\bcontent\s*=\s*([^\s>]+)""", tag, re.I)
-        if bare:
-            return _collapse(html_lib.unescape(bare.group(1)))
+        text = _meta_content(tag)
+        if text:
+            return text
+    return ""
+
+
+def _meta_site_name(raw):
+    """去标签之前读 og:site_name。property 和 name 两种写法都认。"""
+    for tag in _META_RE.findall(raw or ""):
+        keyed = re.search(
+            r"""\b(?:property|name)\s*=\s*(['"])og:site_name\1""", tag, re.I)
+        if not keyed:
+            keyed = re.search(
+                r"""\b(?:property|name)\s*=\s*og:site_name\b""", tag, re.I)
+        if not keyed:
+            continue
+        text = _meta_content(tag)
+        if text:
+            return text
     return ""
 
 
@@ -122,12 +145,13 @@ def _script_chars(raw):
 
 
 def html_to_judge_page(html, url):
-    """HTML 转成一页。返回 level、title、meta、text、script_chars。"""
+    """HTML 转成一页。返回 level、title、meta、text、script_chars、site_name。"""
     raw = html or ""
     return {
         "level": _page_level(url),
         "title": _title(raw),
         "meta": _meta_description(raw),
+        "site_name": _meta_site_name(raw),
         "text": _html_to_text(raw),
         "script_chars": _script_chars(raw),
     }
