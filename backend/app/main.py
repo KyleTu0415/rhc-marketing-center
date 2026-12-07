@@ -6172,16 +6172,32 @@ def _judge_domain(home: str) -> str:
     return host
 
 
-def _write_judge_fields(record_id: str, verdict: str, role: str, evidence: str):
+def _record_stored_site(rec: dict) -> str:
+    """飞书「官网」的当前值。
+
+    从表里读出的记录带「原文链接」，「官网」就是库里的值。
+    搜索刚写入的记录没有「原文链接」，「官网」键放的是这次要抓的地址，库里的官网是空的。
+    """
+    if "原文链接" in (rec or {}):
+        return _tv((rec or {}).get("官网")).strip()
+    return ""
+
+
+def _write_judge_fields(record_id: str, verdict: str, role: str, evidence: str,
+                        site: str = "", current_site: str = ""):
     if verdict not in _JUDGE_VERDICTS:
         verdict = "待确认"
     if role not in _JUDGE_ROLES:
         role = "无法辨析"
-    _update_leads_record(record_id, {
+    fields = {
         "判型结果": verdict,
         "判型角色": role,
         "判型证据": (evidence or "")[:2000],
-    })
+    }
+    site = (site or "").strip()
+    if site and not _tv(current_site).strip():
+        fields["官网"] = site
+    _update_leads_record(record_id, fields)
 
 
 _JUDGE_FETCH_TIMEOUT = 30
@@ -6538,6 +6554,8 @@ def _judge_one_lead(rec: dict, judge):
     record_id = str(rec.get("record_id") or rec.get("_record_id") or "").strip()
     if not record_id:
         return
+    home = ""
+    current_site = _record_stored_site(rec)
     try:
         home = _home_url(_lead_site_url(rec))
         if not home:
@@ -6545,16 +6563,16 @@ def _judge_one_lead(rec: dict, judge):
         domain = _judge_domain(home)
         from app.judge.judge_v30 import is_china_manufacturer_host
         if domain and is_china_manufacturer_host(domain):
-            _write_judge_fields(record_id, "不相关", "中国厂商海外站", "中国厂商外贸站")
+            _write_judge_fields(record_id, "不相关", "中国厂商海外站", "中国厂商外贸站", home, current_site)
             _apply_judge_role_exclusion(record_id, home, "中国厂商海外站")
             return
         if domain and _is_competitor_host(domain):
             role = "中国同行" if _is_china_competitor_host(domain) else "境外同行"
-            _write_judge_fields(record_id, "不相关", role, "命中竞品名单")
+            _write_judge_fields(record_id, "不相关", role, "命中竞品名单", home, current_site)
             _apply_judge_role_exclusion(record_id, home, role)
             return
         if domain and _is_non_target_host(domain):
-            _write_judge_fields(record_id, "不相关", "非目标站点", "命中非目标名单")
+            _write_judge_fields(record_id, "不相关", "非目标站点", "命中非目标名单", home, current_site)
             _apply_judge_role_exclusion(record_id, home, "非目标站点")
             return
         html, cert_bypassed = _judge_http_get(home)
@@ -6576,7 +6594,7 @@ def _judge_one_lead(rec: dict, judge):
                 if refusal.detail == "robots.txt Disallow":
                     continue
                 print(f"[judge] 产品页被拒绝，停止继续抓 {link}: {refusal.evidence}")
-                _write_judge_fields(record_id, "待确认", "无法辨析", refusal.evidence)
+                _write_judge_fields(record_id, "待确认", "无法辨析", refusal.evidence, home, current_site)
                 return
             except Exception as sub_err:
                 print(f"[judge] 产品页抓取失败 {link}: {sub_err}")
@@ -6593,6 +6611,8 @@ def _judge_one_lead(rec: dict, judge):
             verdict,
             result.get("role") or "",
             _with_cert_note(result.get("evidence") or "", cert_bypassed),
+            home,
+            current_site,
         )
         _apply_judge_role_exclusion(record_id, home, result.get("role") or "")
         if verdict not in _JUDGE_VERDICTS:
@@ -6606,11 +6626,11 @@ def _judge_one_lead(rec: dict, judge):
                 _update_leads_record(record_id, {"补搜状态": "补搜失败"})
     except FetchRefusal as refusal:
         print(f"[judge] 对方拒绝，未抓取 {record_id}: {refusal.evidence}")
-        _write_judge_fields(record_id, "待确认", "无法辨析", refusal.evidence)
+        _write_judge_fields(record_id, "待确认", "无法辨析", refusal.evidence, home, current_site)
     except Exception as e:
         reason = str(e).strip() or type(e).__name__
         print(f"[judge] 线索判型失败 {record_id}: {reason}")
-        _write_judge_fields(record_id, "待确认", "无法辨析", f"官网抓取失败：{reason}")
+        _write_judge_fields(record_id, "待确认", "无法辨析", f"官网抓取失败：{reason}", home, current_site)
 
 
 def _mark_duplicate_lead(rec: dict):
@@ -6619,7 +6639,9 @@ def _mark_duplicate_lead(rec: dict):
     if not record_id:
         return
     website = str(rec.get("官网") or rec.get("website") or rec.get("原文链接") or rec.get("url") or "")
-    _write_judge_fields(record_id, "不相关", "重复记录", "同域名重复")
+    _write_judge_fields(
+        record_id, "不相关", "重复记录", "同域名重复",
+        _home_url(website), _record_stored_site(rec))
     _apply_judge_role_exclusion(record_id, website, "重复记录")
 
 

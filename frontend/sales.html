@@ -298,13 +298,13 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 .lead-public-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 .lead-public-grid .lead-public-card{width:100%;margin-bottom:0;min-width:0;max-width:100%;overflow:hidden}
 /* 专业B2B客户卡片 - 紧凑三行布局 */
-.lead-public-card{padding:10px 14px;border:1px solid var(--color-border);border-radius:var(--radius-md);background:var(--color-surface);transition:box-shadow var(--transition-fast),border-color var(--transition-fast)}
+.lead-public-card{display:flex;flex-direction:column;padding:10px 14px;border:1px solid var(--color-border);border-radius:var(--radius-md);background:var(--color-surface);transition:box-shadow var(--transition-fast),border-color var(--transition-fast)}
 .lead-public-card:hover{box-shadow:var(--shadow-md);border-color:var(--color-primary-light)}
 .lead-public-card.claimed{opacity:0.62;filter:grayscale(0.35)}
 .lead-public-card.claimed:hover{opacity:0.8;filter:grayscale(0.15)}
 /* 紧凑卡片三行布局 */
 .lpc-compact-row1{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.lpc-compact-row2{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:4px;font-size:12px;color:var(--color-text-secondary);min-width:0;overflow:hidden}
+.lpc-compact-row2{display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex:1;margin-top:4px;font-size:12px;color:var(--color-text-secondary);min-width:0;overflow:hidden}
 .lpc-compact-row2 .lpc-sep{color:var(--color-border)}
 .lpc-compact-row3{display:flex;align-items:center;gap:8px;margin-top:8px;padding-top:6px;border-top:1px solid var(--color-border-light);flex-wrap:wrap}
 .lpc-compact-row3 .btn{text-transform:none;font-size:12px;padding:3px 10px}
@@ -504,6 +504,8 @@ function showAntibotGuide(opts){
 .mc-sec h4{margin:0 0 10px;font-size:13px;color:var(--color-text-secondary)}
 .mc-kv{display:grid;grid-template-columns:88px 1fr;gap:6px 8px;font-size:13px;line-height:1.55}
 .mc-kv .k{color:var(--color-text-tertiary)}
+.mc-note-status{margin-top:4px;font-size:12px;line-height:1.4;color:var(--color-text-tertiary)}
+.mc-note-status:empty{display:none}
 .mc-drawer-actions{display:flex;flex-wrap:wrap;gap:8px}
 .mc-drawer textarea,.mc-drawer select{width:100%;box-sizing:border-box;border:1px solid var(--color-border);border-radius:6px;padding:6px 8px;font-size:13px;font-family:inherit}
 @media(max-width:600px){.mc-drawer{width:100%}}
@@ -3050,11 +3052,7 @@ function manualReviewHtml(n){
   if(ev.indexOf('反爬拦截，未抓取')===0) label='反爬拦截，需人工查看';
   else if(ev.indexOf('需登录，未抓取')===0) label='需登录或付费，需人工查看';
   if(!label) return '';
-  var link=n.website||n.sourceUrl||'';
-  var h='<div class="lpc-manual-review">'+esc(label);
-  if(link) h+=' <a href="'+esc(link)+'" target="_blank" rel="noopener noreferrer">打开网站 ↗</a>';
-  h+='</div>';
-  return h;
+  return '<div class="lpc-manual-review">'+esc(label)+'</div>';
 }
 /* 卡片信息行 */
 function lpcInfo(icon,label,valueHtml,full){
@@ -3774,7 +3772,7 @@ function fillMcDrawer(rid){
       mcKv('发信次数',mcCountText(n))+
       mcKv('最近发信时间',mcDash(n.lastSentAt))+
       mcKv('发件邮箱',mcDash(n.senderEmail))+
-      mcKv('跟进备注','<textarea id="mc-note" rows="3">'+esc(n.note||'')+'</textarea>')+
+      mcKv('跟进备注','<textarea id="mc-note" rows="3">'+esc(n.note||'')+'</textarea><div id="mc-note-status" class="mc-note-status"></div>')+
     '</div></div>'+
     '<div class="mc-sec"><h4>操作</h4><div class="mc-drawer-actions">'+
       buildEnrichButtonHtml(n.rid,n.enrichStatus)+
@@ -3821,8 +3819,12 @@ function fillMcDrawer(rid){
         showToast('网络异常，跟进状态保存失败','error');
       });
   };
+  var noteSaveSeq=0;
   document.getElementById('mc-note').onchange=function(){
     var note=this.value;
+    var status=document.getElementById('mc-note-status');
+    var seq=++noteSaveSeq;
+    if(status)status.textContent='保存中…';
     raw['跟进备注']=note;
     fetch('/api/leads/'+encodeURIComponent(n.rid),{
       method:'PUT',
@@ -3830,8 +3832,23 @@ function fillMcDrawer(rid){
       body:JSON.stringify({note:note})
     }).then(function(r){return r.json().then(function(d){return {status:r.status,data:d}})})
       .then(function(res){
-        if(!(res.status===200&&res.data&&res.data.ok))showToast((res.data&&res.data.message)||'备注保存失败','error');
-      }).catch(function(){showToast('网络异常，备注保存失败','error');});
+        if(seq!==noteSaveSeq)return;
+        if(res.status===200&&res.data&&res.data.ok){
+          if(status){
+            status.textContent='已保存';
+            setTimeout(function(){
+              if(seq===noteSaveSeq&&status.textContent==='已保存')status.textContent='';
+            },2000);
+          }
+        }else{
+          if(status)status.textContent='';
+          showToast((res.data&&res.data.message)||'备注保存失败','error');
+        }
+      }).catch(function(){
+        if(seq!==noteSaveSeq)return;
+        if(status)status.textContent='';
+        showToast('网络异常，备注保存失败','error');
+      });
   };
   var enrichBtn=body.querySelector('.btn-enrich');
   if(enrichBtn&&!enrichBtn.disabled){
