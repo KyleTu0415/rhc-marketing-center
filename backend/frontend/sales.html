@@ -60,11 +60,13 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 .page-header h2{font-size:18px;font-weight:700;color:var(--color-text);margin:0 0 4px}
 .page-header p{margin:0;font-size:14px;color:var(--color-text-secondary)}
 .page-header-actions{display:flex;align-items:center;gap:12px;flex-shrink:0}
-.signals-head-main{flex:1;min-width:0}
-.signals-title-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-.signals-title-row h2{margin:0}
-.signals-head-main>p{margin-top:4px}
-.search-progress-line{margin-top:4px;font-size:12px;line-height:1.5;color:var(--color-text-secondary)}
+.pool-card-header{flex-wrap:wrap;align-items:center}
+.pool-card-tools{display:flex;align-items:center;justify-content:flex-end;gap:12px;margin-left:auto;flex:1 1 auto;min-width:0;flex-wrap:wrap}
+.pool-card-tools .sig-stats{white-space:nowrap;flex-shrink:0}
+.pool-search-actions{display:flex;align-items:center;gap:12px;flex-shrink:0}
+.pool-search-actions:empty{display:none}
+.pool-search-actions .btn{white-space:nowrap}
+.search-progress-line{padding:10px 0 0;font-size:12px;line-height:1.5;color:var(--color-text-secondary)}
 .search-progress-line:empty{display:none}
 .search-progress-line.is-error{color:var(--color-danger)}
 .content-area{flex:1;overflow-y:auto;padding:20px 28px 28px;scroll-behavior:smooth}
@@ -567,20 +569,18 @@ function showAntibotGuide(opts){
     <main class="content-area">
     <section class="page active" id="page-signals">
     <div class="page-header">
-      <div class="signals-head-main">
-        <div class="signals-title-row">
-          <h2>商机信号</h2>
-        </div>
-        <div id="search-progress-line" class="search-progress-line"></div>
-        <p>信号库 = 系统自动搜索并打标的待认领客户</p>
-      </div>
+      <div><h2>商机信号</h2><p>信号库 = 系统自动搜索并打标的待认领客户</p></div>
     </div>
     <div class="card">
-      <div class="card-header" style="flex-wrap:wrap;gap:8px 16px;justify-content:space-between;align-items:center">
+      <div class="card-header pool-card-header">
         <h3>信号库</h3>
-        <span class="card-sub sig-stats" id="public-pool-stats">加载中…</span>
+        <div class="pool-card-tools">
+          <span class="card-sub sig-stats" id="public-pool-stats">加载中…</span>
+          <div class="pool-search-actions" id="pool-search-actions"></div>
+        </div>
       </div>
       <div class="card-body" style="padding-top:0">
+        <div id="search-progress-line" class="search-progress-line"></div>
         <div id="public-pool-filters" style="display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:10px 0 12px;font-size:12.5px"></div>
         <div id="public-pool-list">
           <div class="loading-state"><div class="spin"></div><div>正在加载信号库…</div></div>
@@ -3903,13 +3903,10 @@ function resetSearchState() {
 }
 function mountAdminSearchCard(){
   if(document.getElementById('search-new-btn')) return;
-  var row=document.querySelector('#page-signals .signals-title-row');
-  if(!row) return;
-  var actions=document.createElement('div');
-  actions.className='page-header-actions';
-  actions.innerHTML='<button class="btn btn-primary btn-sm" id="search-new-btn" onclick="searchNewLeads()">全网搜索</button>'
+  var slot=document.getElementById('pool-search-actions');
+  if(!slot) return;
+  slot.innerHTML='<button class="btn btn-primary btn-sm" id="search-new-btn" onclick="searchNewLeads()">全网搜索</button>'
     +'<button class="btn btn-outline btn-sm" id="reset-search-btn" onclick="resetSearchState()">重置</button>';
-  row.appendChild(actions);
 }
 function searchNewLeads() {
   var btn = document.getElementById('search-new-btn');
