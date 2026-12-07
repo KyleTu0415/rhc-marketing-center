@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from typing import List, Dict, Optional, Any
 import os
 import sys
+import queue
 import threading
 import uvicorn
 from datetime import datetime, timezone, timedelta
@@ -4741,18 +4742,20 @@ _ENRICH_DELAY = 0.5          # 每条补搜间隔（秒）
 _ENRICH_TIMEOUT = 10         # 单条补搜超时（秒）
 
 
-def _update_leads_record(record_id: str, fields: dict):
-    """更新飞书线索表单条记录的指定字段"""
+def _update_leads_record(record_id: str, fields: dict) -> bool:
+    """更新飞书线索表单条记录的指定字段。写成功返回 True。"""
     if not record_id:
-        return
+        return False
     tid = _ensure_leads_table()
     try:
         _feishu_api(
             "PUT",
             f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records/{record_id}",
             {"fields": fields})
+        return True
     except Exception as e:
         print(f"[enrich] 更新线索记录失败 ({record_id}): {e}")
+        return False
 
 
 def backfill_lead_grades(apply: bool = False) -> dict:
@@ -4988,11 +4991,29 @@ def _parse_contact_html(html: str, host: str) -> dict:
     return out
 
 
-def _fetch_official_site_contacts(website: str, company: str = "") -> dict:
+# 判型和自动补全抓页面共用。上限 6，拿不到就等。手动补全不进这里。
+_PAGE_FETCH_LIMIT = 6
+_page_fetch_slots = threading.Semaphore(_PAGE_FETCH_LIMIT)
+
+
+class _page_fetch_slot:
+    """发一次页面请求前占用一个名额，请求结束就放开，重试等待不占名额。"""
+
+    def __enter__(self):
+        _page_fetch_slots.acquire()
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        _page_fetch_slots.release()
+        return False
+
+
+def _fetch_official_site_contacts(website: str, company: str = "", *, contact_only: bool = False) -> dict:
     """登录官网联系页直取：返回 {email, phone, linkedin, decision_maker, antibot}。
     仅抓公司自家官网（过 _real_website 且非聚合/平台/社媒/政府），最多首页+联系/关于约 4 页，
     单页 8 秒、整步约 30 秒上限；任何失败静默返回已拿到的部分，绝不抛错。
-    antibot=True 表示官网存在强反爬/JS 挑战（已知域名或实抓到挑战页），自动补全拿不到，转人工。"""
+    antibot=True 表示官网存在强反爬/JS 挑战（已知域名或实抓到挑战页），自动补全拿不到，转人工。
+    contact_only=True 时只抓联系页，不抓首页和关于页。手动补全保持默认 False。"""
     result = {"email": "", "phone": "", "linkedin": "", "decision_maker": "",
               "antibot": False, "known_email": ""}
     root = _site_root(website or "")
@@ -5021,8 +5042,12 @@ def _fetch_official_site_contacts(website: str, company: str = "") -> dict:
     except Exception:
         return result
     # 候选页：首页 + 常见联系/关于路径；首页里若出现 contact/about 链接再补（去重、同域）
-    candidates = [root + "/"]
+    # contact_only 不抓首页、不抓关于页，只留联系页。
+    _about_only = {"/about", "/about-us", "/aboutus", "/about/company"}
+    candidates = [] if contact_only else [root + "/"]
     for path in _CONTACT_PATH_CANDIDATES:
+        if contact_only and path in _about_only:
+            continue
         candidates.append(root + path)
     seen_pages = set()
     import time as _time
@@ -5035,7 +5060,8 @@ def _fetch_official_site_contacts(website: str, company: str = "") -> dict:
             continue
         seen_pages.add(url)
         try:
-            html = _http_get(url, timeout=8)
+            with _page_fetch_slot():
+                html = _http_get(url, timeout=8)
         except FetchRefusal as refusal:
             if refusal.kind == "antibot":
                 result["antibot"] = True
@@ -5055,6 +5081,7 @@ def _fetch_official_site_contacts(website: str, company: str = "") -> dict:
             continue
         if info["email"] and not result["email"]:
             result["email"] = info["email"]
+            result["email_page"] = url
         if info["phone"] and not result["phone"]:
             result["phone"] = info["phone"]
         if info["linkedin"] and not result["linkedin"]:
@@ -5065,10 +5092,16 @@ def _fetch_official_site_contacts(website: str, company: str = "") -> dict:
         if result["email"] and result["phone"]:
             break
         # 从首页导航里再发现同域联系/关于链接（最多补 6 个，含多语言）
+        # contact_only 不再收集关于页链接。
         if len(seen_pages) <= 1:
+            link_re = (
+                r"/(contact[\w\-/]*|imprint|impressum|kontakt|contatti|contacto|contactez-nous|get-in-touch|reach-us)(?:/)?$"
+                if contact_only else
+                r"/(contact[\w\-/]*|about[\w\-/]*|imprint|impressum|kontakt|contatti|contacto|contactez-nous|get-in-touch|reach-us)(?:/)?$"
+            )
             for m in re.finditer(r'href=["\']([^"\']+)["\']', html, re.I):
                 href = m.group(1).strip().lower()
-                if re.search(r"/(contact[\w\-/]*|about[\w\-/]*|imprint|impressum|kontakt|contatti|contacto|contactez-nous|get-in-touch|reach-us)(?:/)?$", href) and len(seen_pages) < 9:
+                if re.search(link_re, href) and len(seen_pages) < 9:
                     if href.startswith("/"):
                         full = root + href
                     elif href.startswith(root):
@@ -5263,155 +5296,6 @@ async def deep_enrich_lead(company_name: str, country: str, website: str = "") -
     except Exception as e:
         print(f"[enrich] 深度补搜失败 ({company_name}): {e}")
     return result
-
-
-async def _enrich_all_leads_async(new_leads: list):
-    """后台线程：对全量线索跑轻补搜 → 重评分 → Top5深度补搜
-    1. 每条线索调 light_enrich_lead → 更新飞书表（补搜状态=已轻补）
-    2. 轻补搜完成后，对所有线索重新调 call_coze_scoring_workflow
-    3. 按新评分排序，取Top5调 deep_enrich_lead（补搜状态=已深度补全）
-    4. 全过程中每条更新都写回飞书表，前端轮询能看到进度"""
-    from concurrent.futures import ThreadPoolExecutor
-    print(f"[enrich] 后台补搜启动，共 {len(new_leads)} 条线索")
-
-    # Phase 1: 全量轻补搜
-    for i, lead in enumerate(new_leads):
-        record_id = lead.get("_record_id", "")
-        if not record_id:
-            continue
-        # 标记轻补搜中
-        _update_leads_record(record_id, {"补搜状态": "轻补搜中"})
-        try:
-            enriched = await asyncio.wait_for(
-                light_enrich_lead(lead.get("company_name", ""), lead.get("country", ""),
-                                  lead.get("website", "")),
-                timeout=_ENRICH_TIMEOUT * 2)
-            # 更新飞书表
-            update_fields = {
-                "补搜状态": "已轻补",
-            }
-            if enriched.get("website"):
-                update_fields["官网"] = enriched["website"]
-                lead["website"] = enriched["website"]
-            if enriched.get("industry"):
-                update_fields["行业"] = enriched["industry"]
-                lead["industry"] = enriched["industry"]
-            if enriched.get("email_pattern"):
-                update_fields["邮箱格式"] = enriched["email_pattern"]
-                lead["email_pattern"] = enriched["email_pattern"]
-            if enriched.get("phone"):
-                update_fields["电话"] = enriched["phone"]
-                lead["phone"] = enriched["phone"]
-            if enriched.get("decision_maker"):
-                update_fields["决策人"] = enriched["decision_maker"]
-                lead["decision_maker"] = enriched["decision_maker"]
-            if enriched.get("linkedin"):
-                update_fields["LinkedIn"] = enriched["linkedin"]
-                lead["linkedin"] = enriched["linkedin"]
-            _update_leads_record(record_id, update_fields)
-            lead.update(enriched)
-        except asyncio.TimeoutError:
-            print(f"[enrich] 轻补搜超时: {lead.get('company_name')}")
-            _update_leads_record(record_id, {"补搜状态": "补搜失败"})
-        except Exception as e:
-            print(f"[enrich] 轻补搜异常 ({lead.get('company_name')}): {e}")
-            _update_leads_record(record_id, {"补搜状态": "补搜失败"})
-        # 控制频率
-        await asyncio.sleep(_ENRICH_DELAY)
-
-    _invalidate_leads_cache()
-    print("[enrich] 轻补搜完成，按判型挑选深度补搜")
-
-    # 深度补搜：直接相关优先，同档按入池时间倒序，取前 5 条。不再按综合评分。
-    ranked = _rank_leads_for_deep_enrich(new_leads)
-    top5 = ranked[:5]
-    print(f"[enrich] Top5深度补搜: {[l.get('company_name','') for l in top5]}")
-    for lead in top5:
-        record_id = lead.get("_record_id", "")
-        if not record_id:
-            continue
-        _update_leads_record(record_id, {"补搜状态": "深度补搜中"})
-        try:
-            deep = await asyncio.wait_for(
-                deep_enrich_lead(
-                    lead.get("company_name", ""),
-                    lead.get("country", ""),
-                    lead.get("website", "")),
-                timeout=_ENRICH_TIMEOUT * 2)
-            got_any = bool(deep.get("decision_maker") or deep.get("linkedin")
-                           or deep.get("phone") or deep.get("import_record")
-                           or deep.get("email"))
-            if got_any:
-                enrich_state = "已深度补全"
-            elif deep.get("antibot"):
-                enrich_state = "需人工补全·官网反爬"
-            else:
-                enrich_state = "已检索·未找到联系方式"
-            update_fields = {"补搜状态": enrich_state}
-            if deep.get("decision_maker"):
-                update_fields["决策人"] = deep["decision_maker"]
-                lead["decision_maker"] = deep["decision_maker"]
-            if deep.get("linkedin"):
-                update_fields["LinkedIn"] = deep["linkedin"]
-                lead["linkedin"] = deep["linkedin"]
-            if deep.get("phone"):
-                update_fields["电话"] = deep["phone"]
-                lead["phone"] = deep["phone"]
-            if deep.get("import_record"):
-                update_fields["进口记录"] = deep["import_record"]
-                lead["import_record"] = deep["import_record"]
-            # 深度补搜阶段也回写邮箱（修复历史写入遗漏）
-            if deep.get("email"):
-                update_fields["联系邮箱"] = deep["email"]
-                update_fields["邮箱来源"] = lead.get("website") or ""
-                lead["email"] = deep["email"]
-            _update_leads_record(record_id, update_fields)
-        except asyncio.TimeoutError:
-            _update_leads_record(record_id, {"补搜状态": "补搜失败"})
-        except Exception as e:
-            print(f"[enrich] 深度补搜异常 ({lead.get('company_name')}): {e}")
-            _update_leads_record(record_id, {"补搜状态": "补搜失败"})
-        await asyncio.sleep(_ENRICH_DELAY)
-
-    _invalidate_leads_cache()
-    print(f"[enrich] 全量补搜流程完成")
-
-
-def _rank_leads_for_deep_enrich(leads: list) -> list:
-    """直接相关排前面，同一档按入池时间从新到旧。判型结果读飞书，因为写库后才由后台判型填上。"""
-    ranked = []
-    for lead in leads or []:
-        item = dict(lead)
-        record_id = str(item.get("_record_id") or "").strip()
-        if record_id:
-            try:
-                tid = _ensure_leads_table()
-                resp = _feishu_api(
-                    "GET",
-                    f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records/{record_id}")
-                fields = ((resp.get("data") or {}).get("record") or {}).get("fields") or {}
-                item["判型结果"] = _tv(fields.get("判型结果"))
-                pool_time = _tv(fields.get("入池时间"))
-                if pool_time:
-                    item["入池时间"] = pool_time
-            except Exception as e:
-                print(f"[enrich] 读取判型结果失败 ({record_id}): {e}")
-        ranked.append(item)
-    ranked.sort(key=lambda item: item.get("入池时间") or "", reverse=True)
-    ranked.sort(key=lambda item: 0 if (item.get("判型结果") or "").strip() == "直接相关" else 1)
-    return ranked
-
-
-def _start_enrichment_background(leads_with_ids: list):
-    """启动后台补搜线程（异步转同步桥接）"""
-    def _run():
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-        try:
-            loop.run_until_complete(_enrich_all_leads_async(leads_with_ids))
-        finally:
-            loop.close()
-    threading.Thread(target=_run, daemon=True).start()
 
 
 def _recommend_product(demand: str) -> str:
@@ -6399,7 +6283,8 @@ def _judge_http_get(url: str):
     last = None
     for attempt in range(_JUDGE_FETCH_RETRIES + 1):
         try:
-            return _http_get(url, timeout=_JUDGE_FETCH_TIMEOUT), False
+            with _page_fetch_slot():
+                return _http_get(url, timeout=_JUDGE_FETCH_TIMEOUT), False
         except FetchRefusal:
             raise
         except Exception as exc:
@@ -6409,7 +6294,8 @@ def _judge_http_get(url: str):
             if _is_ssl_cert_error(exc) and not tried_insecure:
                 tried_insecure = True
                 try:
-                    return _http_get_unverified(url, _JUDGE_FETCH_TIMEOUT), True
+                    with _page_fetch_slot():
+                        return _http_get_unverified(url, _JUDGE_FETCH_TIMEOUT), True
                 except FetchRefusal:
                     raise
                 except Exception as insecure_exc:
@@ -6433,6 +6319,211 @@ def _with_cert_note(evidence: str, cert_bypassed: bool) -> str:
     if _CERT_NOTE in text:
         return text
     return text + "（" + _CERT_NOTE + "）"
+
+
+def _auto_enrich_enabled() -> bool:
+    """ENABLE_AUTO_ENRICH 为 1/true/yes/on 时才在判型后自动补全。没配或其他值都关闭。"""
+    return os.environ.get("ENABLE_AUTO_ENRICH", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _pick_email_from_homepage(html: str) -> str:
+    """从已经抓到的首页 HTML 里正则提一个邮箱。提不到返回空，不编地址。
+
+    多个时只留一个：本地部分含 sales，其次 info，其次 contact，其余按字母序取第一个。
+    """
+    if not html:
+        return ""
+    import html as _html_mod
+    text = _html_mod.unescape(html)
+    found = set(_EMAIL_RE.findall(text))
+    for mm in _CF_EMAIL_RE.finditer(html):
+        decoded = _decode_cf_email(mm.group(1))
+        if "@" in decoded:
+            found.add(decoded)
+    for mm in _AT_DOT_RE.finditer(text):
+        found.add(f"{mm.group(1)}@{mm.group(2)}.{mm.group(3)}")
+    ranked = []
+    seen = set()
+    for raw in found:
+        em = str(raw or "").strip().strip(".,;:)'\"").lower()
+        if not em or em in seen or not _is_valid_email(em):
+            continue
+        if any(b in em for b in _CONTACT_EMAIL_BLOCK):
+            continue
+        seen.add(em)
+        local = em.split("@", 1)[0]
+        if "sales" in local:
+            rank = 0
+        elif "info" in local:
+            rank = 1
+        elif "contact" in local:
+            rank = 2
+        else:
+            rank = 3
+        ranked.append((rank, em))
+    if not ranked:
+        return ""
+    ranked.sort()
+    return ranked[0][1]
+
+
+def _load_lead_fields(record_id: str):
+    """读一条线索的飞书字段。读不到返回 None，调用方不要据此覆盖已有值。"""
+    if not record_id:
+        return None
+    try:
+        tid = _ensure_leads_table()
+        resp = _feishu_api(
+            "GET",
+            f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records/{record_id}")
+        record = ((resp.get("data") or {}).get("record") or {})
+        if not record:
+            return None
+        return record.get("fields") or {}
+    except Exception as e:
+        print(f"[leads] 读取线索失败 {record_id}: {e}")
+        return None
+
+
+def _save_judge_side_email(record_id: str, rec: dict, html: str) -> str:
+    """把首页里提到的邮箱写入联系邮箱。返回 filled / empty / unknown。
+
+    已经有联系邮箱的不覆盖。读不到当前值时返回 unknown，也不写。
+    与 ENABLE_AUTO_ENRICH 无关。
+    """
+    if "联系邮箱" in rec or "email" in rec:
+        current = str(rec.get("联系邮箱") or rec.get("email") or "").strip()
+    else:
+        fields = _load_lead_fields(record_id)
+        if fields is None:
+            return "unknown"
+        current = str(_tv(fields.get("联系邮箱")) or "").strip()
+        rec["联系邮箱"] = current
+    if current:
+        return "filled"
+    # 重判脚本的 dry-run 会换掉判型回写。那种跑法只统计，不把邮箱写进飞书。
+    if getattr(_write_judge_fields, "__name__", "") != "_write_judge_fields":
+        return "empty"
+    email = _pick_email_from_homepage(html)
+    if not email:
+        return "empty"
+    if not _update_leads_record(record_id, {"联系邮箱": email, "邮箱来源": "判型顺带提取"}):
+        return "empty"
+    rec["联系邮箱"] = email
+    return "filled"
+
+
+_AUTO_ENRICH_WORKERS = 3
+_auto_enrich_queue = queue.Queue(maxsize=200)
+_auto_enrich_guard = threading.Lock()
+_auto_enrich_started = False
+_auto_enrich_stats = {"n": 0, "ok": 0, "fail": 0, "pending": 0}
+
+
+def _enqueue_auto_enrich(record_id: str, website: str):
+    """把一条自动补全放进独立队列。不调用手动补全接口，因此不受前端 30 秒连点限制。
+
+    开关关闭时直接返回。入队不等待抓取。
+    """
+    if not _auto_enrich_enabled():
+        return
+    if getattr(_write_judge_fields, "__name__", "") != "_write_judge_fields":
+        return
+    global _auto_enrich_started
+    with _auto_enrich_guard:
+        if not _auto_enrich_started:
+            for _ in range(_AUTO_ENRICH_WORKERS):
+                threading.Thread(
+                    target=_auto_enrich_worker, name="auto-enrich", daemon=True
+                ).start()
+            _auto_enrich_started = True
+        try:
+            _auto_enrich_queue.put_nowait({"record_id": record_id, "website": website or ""})
+        except queue.Full:
+            domain = _judge_domain(website or "") or website or record_id
+            print(f"[enrich] 队列已满，跳过 {domain}")
+            return
+        _auto_enrich_stats["pending"] += 1
+
+
+def _auto_enrich_worker():
+    while True:
+        job = _auto_enrich_queue.get()
+        ok = False
+        try:
+            ok = _auto_enrich_one(job)
+        except Exception as e:
+            domain = _judge_domain(str(job.get("website") or "")) or str(job.get("record_id") or "")
+            reason = str(e).strip() or type(e).__name__
+            print(f"[enrich] 补全失败 {domain}：{reason}")
+            ok = False
+        finally:
+            with _auto_enrich_guard:
+                _auto_enrich_stats["n"] += 1
+                if ok:
+                    _auto_enrich_stats["ok"] += 1
+                else:
+                    _auto_enrich_stats["fail"] += 1
+                _auto_enrich_stats["pending"] -= 1
+                done = _auto_enrich_stats["pending"] == 0
+                if done:
+                    n = _auto_enrich_stats["n"]
+                    m = _auto_enrich_stats["ok"]
+                    k = _auto_enrich_stats["fail"]
+                    _auto_enrich_stats["n"] = 0
+                    _auto_enrich_stats["ok"] = 0
+                    _auto_enrich_stats["fail"] = 0
+            if done:
+                print(f"[enrich] 自动补全：{n} 条，成功 {m} 条，失败 {k} 条")
+            _auto_enrich_queue.task_done()
+
+
+def _auto_enrich_one(job: dict) -> bool:
+    """只抓官网联系页并回写。单条异常在这里吃掉，返回 False。不走 api_leads_enrich。"""
+    record_id = str(job.get("record_id") or "").strip()
+    website = str(job.get("website") or "").strip()
+    domain = _judge_domain(website) or website or record_id
+    try:
+        if not record_id:
+            print(f"[enrich] 补全失败 {domain}：没有记录")
+            return False
+        if not website:
+            print(f"[enrich] 补全失败 {domain}：没有官网")
+            _update_leads_record(record_id, {"补搜状态": "补搜失败"})
+            return False
+        fields = _load_lead_fields(record_id)
+        if fields is None:
+            print(f"[enrich] 补全失败 {domain}：读取线索失败")
+            return False
+        if str(_tv(fields.get("联系邮箱")) or "").strip():
+            return True
+        contacts = _fetch_official_site_contacts(website, "", contact_only=True)
+        if contacts.get("antibot") and not contacts.get("email"):
+            print(f"[enrich] 补全失败 {domain}：官网反爬")
+            _update_leads_record(record_id, {"补搜状态": "补搜失败"})
+            return False
+        update = {}
+        if contacts.get("email"):
+            update["联系邮箱"] = contacts["email"]
+            update["邮箱来源"] = contacts.get("email_page") or website
+        if contacts.get("phone") and not str(_tv(fields.get("电话")) or "").strip():
+            update["电话"] = contacts["phone"]
+        if contacts.get("linkedin") and not str(_tv(fields.get("LinkedIn")) or "").strip():
+            update["LinkedIn"] = contacts["linkedin"]
+        if contacts.get("decision_maker") and not str(_tv(fields.get("决策人")) or "").strip():
+            update["决策人"] = contacts["decision_maker"]
+        update["补搜状态"] = "已轻补" if update else "已检索·未找到联系方式"
+        if not _update_leads_record(record_id, update):
+            print(f"[enrich] 补全失败 {domain}：写回飞书失败")
+            return False
+        _invalidate_leads_cache()
+        return True
+    except Exception as e:
+        reason = str(e).strip() or type(e).__name__
+        print(f"[enrich] 补全失败 {domain}：{reason}")
+        if record_id:
+            _update_leads_record(record_id, {"补搜状态": "补搜失败"})
+        return False
 
 
 def _judge_one_lead(rec: dict, judge):
@@ -6470,6 +6561,11 @@ def _judge_one_lead(rec: dict, judge):
         html, cert_bypassed = _judge_http_get(home)
         if not (html or "").strip():
             raise RuntimeError("页面为空")
+        email_state = "unknown"
+        try:
+            email_state = _save_judge_side_email(record_id, rec, html)
+        except Exception as email_err:
+            print(f"[judge] 顺带提取邮箱失败 {record_id}: {email_err}")
         home_page = html_to_judge_page(html, home)
         home_page["level"] = "home"
         pages = [home_page]
@@ -6492,13 +6588,23 @@ def _judge_one_lead(rec: dict, judge):
             product_page["level"] = "product"
             pages.append(product_page)
         result = judge.judge({"domain": _judge_domain(home), "pages": pages})
+        verdict = result.get("verdict") or ""
         _write_judge_fields(
             record_id,
-            result.get("verdict") or "",
+            verdict,
             result.get("role") or "",
             _with_cert_note(result.get("evidence") or "", cert_bypassed),
         )
         _apply_judge_role_exclusion(record_id, home, result.get("role") or "")
+        if verdict not in _JUDGE_VERDICTS:
+            verdict = "待确认"
+        if verdict == "直接相关" and email_state == "empty":
+            try:
+                _enqueue_auto_enrich(record_id, home)
+            except Exception as enrich_err:
+                reason = str(enrich_err).strip() or type(enrich_err).__name__
+                print(f"[enrich] 补全失败 {_judge_domain(home) or home}：{reason}")
+                _update_leads_record(record_id, {"补搜状态": "补搜失败"})
     except FetchRefusal as refusal:
         print(f"[judge] 对方拒绝，未抓取 {record_id}: {refusal.evidence}")
         _write_judge_fields(record_id, "待确认", "无法辨析", refusal.evidence)
@@ -6564,7 +6670,7 @@ def _start_judge_background(lead_records):
 
 def _run_lead_search_job(max_results: int = 30, custom_queries: Optional[list] = None,
                          round_id: int = 0):
-    """后台执行完整搜索管线（迁移公海→全网搜索→去重→写入飞书→启动评分/补搜）。
+    """后台执行完整搜索管线（迁移公海→全网搜索→去重→写入飞书→启动判型）。
     全程把进度/结果写入 _lead_search_job，供状态接口轮询；不向调用方抛异常。
     round_id：轮次代号，过期轮次只更新飞书、不写全局状态，避免与新轮串台。"""
     global _search_in_progress, _last_search_record_ids
@@ -6695,20 +6801,16 @@ def _run_lead_search_job(max_results: int = 30, custom_queries: Optional[list] =
             _last_search_record_ids = [l["_record_id"] for l in leads_with_record_ids if l.get("_record_id")]
         _invalidate_leads_cache()
         _start_judge_background([
-            {"record_id": lead.get("_record_id"), "官网": lead.get("website") or ""}
+            {
+                "record_id": lead.get("_record_id"),
+                "官网": lead.get("website") or "",
+                "联系邮箱": "",
+            }
             for lead in leads_with_record_ids if lead.get("_record_id")
         ])
+        _lead_search_job["phase"] = "搜索完成，正在判型"
 
-        # 4) 评分线程已停用。补搜仍在后台跑，本地排除掉的线索不补。
-        coze_leads = []
-        enrich_leads = [l for l in leads_with_record_ids if not l.get("_system_excluded")]
-        if enrich_leads:
-            print(f"[search] 本轮新线索{len(leads_with_record_ids)}条，"
-                  f"本地排除 {len(leads_with_record_ids) - len(enrich_leads)} 条，"
-                  f"送补搜 {len(enrich_leads)} 条")
-            _start_enrichment_background(enrich_leads)
-
-        # 5) 为每条新线索自动创建消息通知（后台线程，不阻塞返回）
+        # 4) 为每条新线索自动创建消息通知（后台线程，不阻塞返回）
         if new_leads:
             def _create_messages():
                 try:
@@ -6759,7 +6861,7 @@ def _run_lead_search_job(max_results: int = 30, custom_queries: Optional[list] =
         b_count = sum(1 for l in new_leads if l.get("confidence") == "B")
         c_count = sum(1 for l in new_leads if l.get("confidence") == "C")
 
-        # 立即返回基础结果，后台补搜异步进行中
+        # 立即返回基础结果。判型在后台跑，直接相关且没有邮箱的再进自动补全。
         # 无新线索时给出真实原因，避免"假无线索"
         empty_reason = ""
         if not new_leads:
@@ -6820,12 +6922,9 @@ def _run_lead_search_job(max_results: int = 30, custom_queries: Optional[list] =
             "brave_breaker": dict(_brave_breaker),
             "search_time": datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S"),
         }
-        # 评分线程已停用，搜索锁在本函数结束时释放。补搜在自己的后台线程里跑。
-        if enrich_leads:
-            _lead_search_job["phase"] = "搜索完成，后台正在补全联系方式…"
-        else:
-            _search_in_progress = False
-            _lead_search_job["running"] = False
+        # 评分线程已停用，搜索锁在本函数结束时释放。判型不占这把锁。
+        _search_in_progress = False
+        _lead_search_job["running"] = False
         _lead_search_job["status"] = "finished"
         _lead_search_job["result"] = result_payload
         return
@@ -8291,10 +8390,16 @@ async def _scheduled_leads_search():
             except Exception as we:
                 print(f"[scheduler] 写入线索失败: {we}")
         _invalidate_leads_cache()
-        # 启动后台补搜
-        if leads_with_record_ids:
-            _start_enrichment_background(leads_with_record_ids)
-        print(f"[scheduler] 定时搜索完成，新增 {written}/{len(new_leads)} 条线索，补搜已启动")
+        judge_records = [
+            {
+                "record_id": lead.get("_record_id"),
+                "官网": lead.get("website") or "",
+                "联系邮箱": "",
+            }
+            for lead in leads_with_record_ids if lead.get("_record_id")
+        ]
+        _start_judge_background(judge_records)
+        print(f"[scheduler] 定时搜索完成，新增 {written}/{len(new_leads)} 条线索，判型已启动 {len(judge_records)} 条")
     except Exception as e:
         print(f"[scheduler] 定时搜索异常: {e}")
     finally:
