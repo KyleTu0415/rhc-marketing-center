@@ -3183,11 +3183,6 @@ def _build_search_queries(custom_queries: Optional[list] = None):
         queries.append(f'veterinary hospital equipment supplier {country}')
         queries.append(f'veterinary clinic supply {country}')
 
-    # ===== 补充多样化查询（扩展覆盖面） =====
-    # 制造商/供应商搜索
-    for product in _SEARCH_PRODUCTS[:3]:
-        for country in random.sample(list(_SEARCH_COUNTRIES.keys()), min(6, len(_SEARCH_COUNTRIES))):
-            queries.append(f'"{product}" supplier OR manufacturer {country}')
     # 采购/经销相关
     for country in list(_SEARCH_COUNTRIES.keys())[4:14]:
         queries.append(f'veterinary medical equipment dealer {country}')
