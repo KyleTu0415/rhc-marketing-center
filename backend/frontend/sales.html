@@ -460,6 +460,11 @@ function showAntibotGuide(opts){
 .mc-filters{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:0 0 12px;font-size:12.5px}
 .mc-filters label{color:var(--color-text-tertiary)}
 .mc-filters select{height:30px;border:1px solid var(--color-border);border-radius:6px;background:#fff;color:var(--color-text);padding:0 8px;font-size:12.5px}
+.mc-filters input[type="search"]{height:30px;border:1px solid var(--color-border);border-radius:6px;background:#fff;color:var(--color-text);padding:0 8px;font-size:12.5px}
+.all-leads-count{font-size:12px;color:var(--color-text-secondary);padding:0 0 10px}
+.all-leads-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.all-leads-actions select{height:30px;border:1px solid var(--color-border);border-radius:6px;background:#fff;font-size:12px;padding:0 6px}
+#all-leads-list .mc-table tbody tr{cursor:default}
 .mc-table-scroll{max-height:calc(100vh - 240px);overflow:auto}
 .mc-table{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
 .mc-table th{position:sticky;top:0;z-index:2;background:#F7F8FA;text-align:left;font-size:12px;font-weight:650;color:var(--color-text-secondary);padding:10px 12px;border-bottom:1px solid var(--color-border);white-space:nowrap}
@@ -587,6 +592,7 @@ function showAntibotGuide(opts){
         </div>
       </div>
     </div>
+    <div id="all-leads-slot"></div>
     <div class="card">
       <div class="card-header"><h3>信源覆盖</h3><span class="card-sub">规则说明 · 正式版以技术评估为准</span></div>
       <div class="card-body">
@@ -1683,7 +1689,7 @@ function loadCurrentUser(){
     .then(function(r){return r.ok?r.json():{ok:false}})
     .then(function(d){
       if(d&&d.ok){currentUser=d.user}
-      if(currentUser&&currentUser.role==='admin') mountAdminSearchCard();
+      if(currentUser&&currentUser.role==='admin'){ mountAdminSearchCard(); mountAdminAllLeadsCard(); }
       return currentUser
     })
     .catch(function(){return null});
@@ -3901,6 +3907,200 @@ function resetSearchState() {
       else { showToast(d.message||'重置失败','error'); }
     }).catch(function() { showToast('网络错误，请稍后重试','error'); });
 }
+var allLeadsRows=[];
+function allLeadsErr(res, fallback){
+  var d=(res&&res.data)||{};
+  return d.message||d.detail||fallback;
+}
+function allLeadsRead(r){
+  return r.json().then(function(d){return {status:r.status,data:d||{}}}).catch(function(){return {status:r.status,data:{}}});
+}
+function allLeadsFiltered(){
+  var verdict=(document.getElementById('all-leads-verdict')||{}).value||'';
+  var claim=(document.getElementById('all-leads-claim')||{}).value||'';
+  var ex=(document.getElementById('all-leads-exclusion')||{}).value||'';
+  var q=((document.getElementById('all-leads-q')||{}).value||'').trim().toLowerCase();
+  var rows=allLeadsRows.filter(function(ld){
+    var n=normalizeLead(ld);
+    if(verdict&&n.verdict!==verdict) return false;
+    if(claim==='已认领'&&n.claimStatus!=='已认领') return false;
+    if(claim==='未认领'&&n.claimStatus==='已认领') return false;
+    var excluded=!!leadPick(ld,['系统排除']);
+    if(ex==='open'&&excluded) return false;
+    if(ex==='excluded'&&!excluded) return false;
+    if(q&&String(n.company||'').toLowerCase().indexOf(q)<0) return false;
+    return true;
+  });
+  rows.sort(function(a,b){
+    var ta=normalizeLead(a).poolTime||'';
+    var tb=normalizeLead(b).poolTime||'';
+    if(ta===tb) return 0;
+    return ta<tb?1:-1;
+  });
+  return rows;
+}
+function allLeadsVerdictSelect(n){
+  var rid=esc(String(n.rid));
+  var cur=n.verdict||'';
+  var opts=['直接相关','待确认','不相关'];
+  var html='<select data-all-verdict="1" data-rid="'+rid+'" data-prev="'+esc(cur)+'">';
+  if(opts.indexOf(cur)<0) html+='<option value="">改判</option>';
+  opts.forEach(function(v){
+    html+='<option value="'+esc(v)+'"'+(v===cur?' selected':'')+'>'+esc(v)+'</option>';
+  });
+  return html+'</select>';
+}
+function allLeadsActions(n){
+  var rid=esc(String(n.rid));
+  var html='<div class="all-leads-actions">'+allLeadsVerdictSelect(n)+
+    '<button type="button" class="btn btn-outline btn-sm" data-all-hide="'+rid+'">隐藏</button>';
+  if(n.claimStatus==='已认领'){
+    html+='<button type="button" class="btn btn-outline btn-sm" data-all-release="'+rid+'">释放认领</button>';
+  }
+  return html+'</div>';
+}
+function renderAllLeads(){
+  var list=document.getElementById('all-leads-list');
+  var sub=document.getElementById('all-leads-sub');
+  var count=document.getElementById('all-leads-count');
+  if(!list) return;
+  var total=allLeadsRows.length;
+  if(sub) sub.textContent='全表 '+total+' 条 · 含已认领与已排除';
+  var rows=allLeadsFiltered();
+  if(count) count.textContent='共 '+total+' 条 · 当前显示 '+rows.length+' 条';
+  if(!rows.length){
+    list.innerHTML='<div class="empty-state"><div class="es-title">'+(total?'当前筛选下没有线索':'暂无线索')+'</div></div>';
+    return;
+  }
+  function rowHtml(ld){
+    var n=normalizeLead(ld);
+    var excluded=leadPick(ld,['系统排除']);
+    return '<tr>'+
+      '<td><span class="mc-ellipsis" title="'+esc(n.company)+'">'+esc(n.company)+'</span></td>'+
+      '<td>'+mcDash(n.verdict)+'</td>'+
+      '<td>'+mcRoleTag(n.role)+'</td>'+
+      '<td>'+mcDash(n.claimStatus||'未认领')+'</td>'+
+      '<td>'+mcDash(excluded)+'</td>'+
+      '<td>'+mcDash(n.poolTime)+'</td>'+
+      '<td>'+allLeadsActions(n)+'</td>'+
+    '</tr>';
+  }
+  function cardHtml(ld){
+    var n=normalizeLead(ld);
+    var excluded=leadPick(ld,['系统排除']);
+    return '<div class="mc-mcard">'+
+      '<div class="mc-mcard-top"><span class="mc-ellipsis" title="'+esc(n.company)+'">'+esc(n.company)+'</span>'+mcDash(n.verdict)+'</div>'+
+      '<div style="margin-top:6px;font-size:12px;color:var(--color-text-secondary)">'+mcRoleTag(n.role)+
+        ' · '+mcDash(n.claimStatus||'未认领')+' · 排除 '+mcDash(excluded)+' · '+mcDash(n.poolTime)+'</div>'+
+      '<div style="margin-top:8px">'+allLeadsActions(n)+'</div>'+
+    '</div>';
+  }
+  list.innerHTML='<div class="mc-table-scroll"><table class="mc-table"><thead><tr>'+
+    '<th>公司/机构</th><th>判型结果</th><th>判型角色</th><th>认领状态</th><th>系统排除</th><th>入池时间</th><th>操作</th>'+
+    '</tr></thead><tbody>'+rows.map(rowHtml).join('')+'</tbody></table></div>'+
+    '<div class="mc-cards">'+rows.map(cardHtml).join('')+'</div>';
+  list.onchange=function(ev){
+    var sel=ev.target.closest('select[data-all-verdict]');
+    if(sel) setAllLeadVerdict(sel);
+  };
+  list.onclick=function(ev){
+    var hideBtn=ev.target.closest('[data-all-hide]');
+    if(hideBtn){ hideAllLead(hideBtn); return; }
+    var relBtn=ev.target.closest('[data-all-release]');
+    if(relBtn) releaseAllLead(relBtn);
+  };
+}
+function loadAllLeads(){
+  var list=document.getElementById('all-leads-list');
+  fetch('/api/leads',{headers:authHeaders(),cache:'no-store'})
+    .then(allLeadsRead)
+    .then(function(res){
+      if(res.status!==200||!(res.data&&res.data.ok)){
+        showToast(allLeadsErr(res,'信号总表加载失败'),'error');
+        if(list) list.innerHTML='<div class="empty-state"><div class="es-title">信号总表加载失败</div></div>';
+        return;
+      }
+      allLeadsRows=Array.isArray(res.data.items)?res.data.items:[];
+      renderAllLeads();
+    })
+    .catch(function(){ showToast('网络错误，请稍后重试','error'); });
+}
+function hideAllLead(btn){
+  var rid=btn.getAttribute('data-all-hide');
+  if(!rid) return;
+  btn.disabled=true;
+  fetch('/api/leads/'+encodeURIComponent(rid),{
+    method:'PUT',
+    headers:Object.assign({'Content-Type':'application/json'},authHeaders()),
+    body:JSON.stringify({exclusion:'admin:hidden'})
+  }).then(allLeadsRead).then(function(res){
+    btn.disabled=false;
+    if(res.status!==200||!(res.data&&res.data.ok)){
+      showToast(allLeadsErr(res,'隐藏失败'),'error');
+      return;
+    }
+    loadAllLeads();
+  }).catch(function(){ btn.disabled=false; showToast('网络错误，请稍后重试','error'); });
+}
+function setAllLeadVerdict(sel){
+  var rid=sel.getAttribute('data-rid');
+  var prev=sel.getAttribute('data-prev')||'';
+  var next=sel.value||'';
+  if(!rid||!next||next===prev){
+    if(!next) sel.value=prev;
+    return;
+  }
+  sel.disabled=true;
+  fetch('/api/leads/'+encodeURIComponent(rid),{
+    method:'PUT',
+    headers:Object.assign({'Content-Type':'application/json'},authHeaders()),
+    body:JSON.stringify({verdict:next})
+  }).then(allLeadsRead).then(function(res){
+    sel.disabled=false;
+    if(res.status!==200||!(res.data&&res.data.ok)){
+      sel.value=prev;
+      showToast(allLeadsErr(res,'改判失败'),'error');
+      return;
+    }
+    loadAllLeads();
+  }).catch(function(){ sel.disabled=false; sel.value=prev; showToast('网络错误，请稍后重试','error'); });
+}
+function releaseAllLead(btn){
+  var rid=btn.getAttribute('data-all-release');
+  if(!rid) return;
+  btn.disabled=true;
+  fetch('/api/leads/release/'+encodeURIComponent(rid),{
+    method:'POST',
+    headers:Object.assign({'Content-Type':'application/json'},authHeaders()),
+    body:'{}'
+  }).then(allLeadsRead).then(function(res){
+    btn.disabled=false;
+    if(res.status===403){ showToast('仅认领人本人可释放','error'); return; }
+    if(res.status!==200||!(res.data&&res.data.ok)){
+      showToast(allLeadsErr(res,'释放失败'),'error');
+      return;
+    }
+    loadAllLeads();
+  }).catch(function(){ btn.disabled=false; showToast('网络错误，请稍后重试','error'); });
+}
+function mountAdminAllLeadsCard(){
+  if(document.getElementById('all-leads-card')) return;
+  var slot=document.getElementById('all-leads-slot');
+  if(!slot) return;
+  slot.innerHTML='<div class="card" id="all-leads-card">'+
+    '<div class="card-header"><h3>信号总表</h3><span class="card-sub" id="all-leads-sub">全表 0 条 · 含已认领与已排除</span></div>'+
+    '<div class="card-body">'+
+      '<div class="mc-filters" id="all-leads-filters">'+
+        '<label>判型结果 <select id="all-leads-verdict" onchange="renderAllLeads()"><option value="">全部</option><option value="直接相关">直接相关</option><option value="待确认">待确认</option><option value="不相关">不相关</option></select></label>'+
+        '<label>认领状态 <select id="all-leads-claim" onchange="renderAllLeads()"><option value="">全部</option><option value="未认领">未认领</option><option value="已认领">已认领</option></select></label>'+
+        '<label>系统排除 <select id="all-leads-exclusion" onchange="renderAllLeads()"><option value="">全部</option><option value="open">未排除</option><option value="excluded">已排除</option></select></label>'+
+        '<label>公司名 <input type="search" id="all-leads-q" placeholder="模糊匹配" oninput="renderAllLeads()"></label>'+
+      '</div>'+
+      '<div class="all-leads-count" id="all-leads-count">共 0 条 · 当前显示 0 条</div>'+
+      '<div id="all-leads-list"><div class="loading-state"><div class="spin"></div><div>正在加载信号总表…</div></div></div>'+
+    '</div></div>';
+  loadAllLeads();
+}
 function mountAdminSearchCard(){
   if(document.getElementById('search-new-btn')) return;
   var slot=document.getElementById('pool-search-actions');
@@ -3932,7 +4132,9 @@ function searchNewLeads() {
     var n=leads.length;
     if(typeof data.total==='number') n=data.total;
     if(data.stats && typeof data.stats.new_leads==='number') n=data.stats.new_leads;
-    setSearchProgressLine('已写入 '+n+' 条，去信号库查看', 'done');
+    var doneText='本轮没有新线索';
+    if(n>0) doneText='已写入 '+n+' 条，去信号库查看';
+    setSearchProgressLine(doneText, 'done');
     publicPoolCache=null;
     enrichmentPollGraceUntil=Date.now()+20000;
     loadPublicPool(true);

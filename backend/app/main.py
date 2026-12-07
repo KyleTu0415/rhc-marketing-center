@@ -1187,6 +1187,7 @@ class LeadUpdateRequest(BaseModel):
     region: Optional[str] = None
     observation: Optional[str] = None
     follow_status: Optional[str] = None
+    verdict: Optional[str] = None
 
 
 class LeadFindEmailRequest(BaseModel):
@@ -1298,6 +1299,13 @@ async def api_leads_update(record_id: str, req: LeadUpdateRequest, request: Requ
             fields["状态"] = status
         if req.exclusion is not None:
             fields["系统排除"] = req.exclusion.strip()
+        if req.verdict is not None:
+            verdict = req.verdict.strip()
+            if verdict not in _JUDGE_VERDICTS:
+                return JSONResponse(
+                    {"ok": False, "message": "判型结果仅支持：%s" % "/".join(_JUDGE_VERDICTS)},
+                    status_code=400)
+            fields["判型结果"] = verdict
         if req.region is not None:
             fields["地区"] = req.region.strip()
         if req.observation is not None:
