@@ -60,6 +60,13 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 .page-header h2{font-size:18px;font-weight:700;color:var(--color-text);margin:0 0 4px}
 .page-header p{margin:0;font-size:14px;color:var(--color-text-secondary)}
 .page-header-actions{display:flex;align-items:center;gap:12px;flex-shrink:0}
+.signals-head-main{flex:1;min-width:0}
+.signals-title-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.signals-title-row h2{margin:0}
+.signals-head-main>p{margin-top:4px}
+.search-progress-line{margin-top:4px;font-size:12px;line-height:1.5;color:var(--color-text-secondary)}
+.search-progress-line:empty{display:none}
+.search-progress-line.is-error{color:var(--color-danger)}
 .content-area{flex:1;overflow-y:auto;padding:20px 28px 28px;scroll-behavior:smooth}
 
 .card{background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-md);overflow:hidden;margin-bottom:20px}
@@ -385,35 +392,6 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 .cd-gen-note{font-size:11.5px;margin-top:6px;color:var(--color-text-tertiary)}
 .cd-gen-note.ai{color:var(--color-success);font-weight:600}
 .cd-modal-footer{display:flex;gap:10px;justify-content:flex-end;padding:13px 22px;border-top:1px solid var(--color-border-light);flex-shrink:0;flex-wrap:wrap}
-/* 顶部「搜索结果」区补全后重绘：按 record_id 用公海最新数据回灌快照，
-   公海里已被系统排除的卡片保留（避免突然消失），仅更新可拿到的字段 */
-function rerenderSearchResultsFromPool(){
-  var box=document.getElementById('search-results-list');
-  if(!box||!lastSearchResultLeads.length)return;
-  var byId={};
-  for(var i=0;i<publicPoolLeads.length;i++){
-    var pl=normalizeLead(publicPoolLeads[i]);
-    if(pl.rid)byId[pl.rid]=pl;
-  }
-  var merged=lastSearchResultLeads.map(function(ld){
-    var old=normalizeLead(ld);
-    var fresh=old.rid?byId[old.rid]:null;
-    if(!fresh)return ld;
-    // 以快照为底（保留页面类型/来源等公海不返回的字段），用公海最新评分/评级/补搜状态覆盖
-    var copy=Object.assign({},ld);
-    if(!copy._record_id&&copy.record_id)copy._record_id=copy.record_id;
-    copy.score=fresh.score;
-    copy['综合评分']=fresh.score;
-    copy['评级']=fresh.grade||copy['评级']||copy.confidence;
-    copy['补搜状态']=fresh.enrichStatus||copy['补搜状态'];
-    copy['电话']=fresh.phone||copy['电话'];
-    copy['决策人']=fresh.decisionMaker||copy['决策人'];
-    copy['LinkedIn']=fresh.linkedin||copy['LinkedIn'];
-    return copy;
-  });
-  lastSearchResultLeads=merged;
-  box.innerHTML=merged.map(function(ld){return renderLeadCard(ld,'public');}).join('');
-}
 
 /* 反爬人工补全指引弹窗：引导手动访问官网 contact 页；有已知邮箱则展示并可一键复制 */
 function showAntibotGuide(opts){
@@ -526,10 +504,6 @@ function showAntibotGuide(opts){
 }
 
 /* ===== Search Lead Cards ===== */
-#search-results-list{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-#search-results-list:has(.empty-state),#search-results-list:has(.loading-state){grid-template-columns:1fr}
-#search-results-list .empty-state,#search-results-list .loading-state{grid-column:1/-1}
-@media(max-width:900px){#search-results-list{grid-template-columns:1fr}}
 .search-lead-card{
   background:var(--color-surface);
   border:1px solid var(--color-border);
@@ -593,26 +567,14 @@ function showAntibotGuide(opts){
     <main class="content-area">
     <section class="page active" id="page-signals">
     <div class="page-header">
-      <div><h2>商机信号</h2><p>信号库 = 系统自动搜索并打标的待认领客户</p></div>
-    </div>
-    <!-- 主动获客：模板不进页面。只有 admin 才克隆进 DOM，sales / viewer 没有这块 -->
-    <template id="search-results-tpl">
-    <div class="card" id="search-results-card">
-      <div class="card-header" style="flex-wrap:wrap;gap:8px 16px;justify-content:space-between;align-items:center">
-        <h3>🔍 主动获客 · 搜索结果</h3>
-        <div style="display:flex;align-items:center;gap:12px">
-          <span class="card-sub" id="search-results-count"></span>
-          <button class="btn btn-primary btn-sm" id="search-new-btn" onclick="searchNewLeads()"> 全网搜索</button>
-          <button class="btn btn-sm" id="reset-search-btn" onclick="resetSearchState()" style="display:none;font-size:12px;padding:4px 10px;opacity:0.7"> 重置</button>
+      <div class="signals-head-main">
+        <div class="signals-title-row">
+          <h2>商机信号</h2>
         </div>
-      </div>
-      <div class="card-body">
-        <div id="search-results-list">
-          <div class="empty-state"><div class="es-icon">🔍</div><div class="es-title">暂无搜索结果</div><div class="es-desc">点击右侧「全网搜索」，系统将实时全网检索潜在客户。</div></div>
-        </div>
+        <div id="search-progress-line" class="search-progress-line"></div>
+        <p>信号库 = 系统自动搜索并打标的待认领客户</p>
       </div>
     </div>
-    </template>
     <div class="card">
       <div class="card-header" style="flex-wrap:wrap;gap:8px 16px;justify-content:space-between;align-items:center">
         <h3>信号库</h3>
@@ -2889,7 +2851,6 @@ loadSalesNotifyBadge();
 
 /* ===== 公海池 & 我的客户（v2.0 重构） ===== */
 var publicPoolLeads=[];
-var lastSearchResultLeads=[]; // 顶部「搜索结果」本轮快照，补全后据此按 record_id 回灌重绘
 var myCustomersList=[];
 var publicPoolLoaded=false;
 var myCustomersLoaded=false;
@@ -3421,7 +3382,7 @@ function enrichLead(rid,btn){
         showToast(d.found_any===false?'已检索，暂未找到决策人/LinkedIn/电话':'信息补全完成',
                   d.found_any===false?'warn':'success');
       }
-      // 强制重拉公海，拉完同步重绘顶部「搜索结果」区，修按钮卡在"补全中"
+      // 强制重拉公海，刷新信号库
       publicPoolCache=null;
       fetch(publicPoolUrl(),{headers:authHeaders(),cache:'no-store'})
         .then(function(r){return r.json();})
@@ -3430,7 +3391,6 @@ function enrichLead(rid,btn){
             publicPoolLeads=pd.items;
             publicPoolCache={items:pd.items.slice(),timestamp:Date.now()};
             renderPublicPool();
-            rerenderSearchResultsFromPool();
             startEnrichmentPolling();
           }else{
             loadPublicPool(true);
@@ -3444,7 +3404,6 @@ function enrichLead(rid,btn){
   }).catch(function(err){
     if(timer)clearTimeout(timer);
     resetBtn();
-    rerenderSearchResultsFromPool(); // 超时也复位顶部「搜索结果」卡，避免残留"补全中"
     if(err&&err.name==='AbortError'){
       showToast('补全超时（免费搜索引擎当前可能被限流），请稍后再试或明天接入 Brave 后重试','error');
     }else{
@@ -3481,7 +3440,6 @@ function startEnrichmentPolling(){
         publicPoolLeads=Array.isArray(d.items)?d.items:(Array.isArray(d)?d:[]);
         publicPoolCache={items:publicPoolLeads.slice(),timestamp:Date.now()};
         renderPublicPool();
-        rerenderSearchResultsFromPool(); // 顶部「搜索结果」与公海同步，补全状态不残留
         // 有补搜在跑则继续；没有时，仅在手动搜索宽限窗口内继续观察，窗口结束即停
         if(!anyRunning() && Date.now()>enrichmentPollGraceUntil){
           clearInterval(publicPoolPollTimer);
@@ -3890,6 +3848,37 @@ function updateMcBadge(){
 }
 
 /* ===== Search New Leads ===== */
+var searchPollTimer=0;
+var searchDoneHideTimer=0;
+function stopSearchPoll(){
+  if(searchPollTimer){ clearInterval(searchPollTimer); searchPollTimer=0; }
+}
+function setSearchProgressLine(text, kind){
+  var el=document.getElementById('search-progress-line');
+  if(!el) return;
+  if(searchDoneHideTimer){ clearTimeout(searchDoneHideTimer); searchDoneHideTimer=0; }
+  el.textContent=text||'';
+  el.classList.toggle('is-error', kind==='error');
+  if(kind==='done' && text){
+    searchDoneHideTimer=setTimeout(function(){
+      if(el.textContent===text) el.textContent='';
+      searchDoneHideTimer=0;
+    }, 10000);
+  }
+}
+function searchProgressText(phase, done, total){
+  var p=phase||'正在全网搜索买家线索…';
+  var frac=(total>0)?(' '+(done||0)+'/'+total):'';
+  return '搜索中：'+p+frac;
+}
+function resetSearchButton(){
+  var btn=document.getElementById('search-new-btn');
+  if(!btn) return;
+  btn.disabled=false;
+  btn.textContent='全网搜索';
+  btn.style.opacity='';
+  btn.style.cursor='';
+}
 function resetSearchState() {
   if(!(currentUser&&currentUser.role==='admin')){
     showToast('需要管理员权限','error');
@@ -3903,73 +3892,50 @@ function resetSearchState() {
     .then(function(res) {
       var d=res.data||{};
       if (res.status===403) { showToast(d.message||'需要管理员权限','error'); return; }
-      if (d.ok) { showToast('搜索状态已清除，请重新点击「全网搜索」','success'); }
+      if (d.ok) {
+        stopSearchPoll();
+        resetSearchButton();
+        setSearchProgressLine('');
+        showToast('搜索状态已清除，请重新点击「全网搜索」','success');
+      }
       else { showToast(d.message||'重置失败','error'); }
     }).catch(function() { showToast('网络错误，请稍后重试','error'); });
 }
 function mountAdminSearchCard(){
-  if(document.getElementById('search-results-card')) return;
-  var tpl=document.getElementById('search-results-tpl');
-  var page=document.getElementById('page-signals');
-  if(!tpl||!page) return;
-  var anchor=page.querySelector('.card');
-  page.insertBefore(tpl.content.cloneNode(true), anchor);
-  var resetBtn=document.getElementById('reset-search-btn');
-  if(resetBtn) resetBtn.style.display='';
+  if(document.getElementById('search-new-btn')) return;
+  var row=document.querySelector('#page-signals .signals-title-row');
+  if(!row) return;
+  var actions=document.createElement('div');
+  actions.className='page-header-actions';
+  actions.innerHTML='<button class="btn btn-primary btn-sm" id="search-new-btn" onclick="searchNewLeads()">全网搜索</button>'
+    +'<button class="btn btn-outline btn-sm" id="reset-search-btn" onclick="resetSearchState()">重置</button>';
+  row.appendChild(actions);
 }
 function searchNewLeads() {
   var btn = document.getElementById('search-new-btn');
   // 防止重复点击：按钮已禁用时直接返回
   if(btn && btn.disabled) return;
   var token = localStorage.getItem('rhc_auth_token');
-  var card = document.getElementById('search-results-card');
-  var list = document.getElementById('search-results-list');
-  var countEl = document.getElementById('search-results-count');
   publicPoolCache=null;
-  card.style.display = '';
-  list.innerHTML = '<div class="loading-state"><div class="spin"></div><div>正在搜索全网商机线索…</div></div>';
-  countEl.textContent = '';
+  stopSearchPoll();
+  setSearchProgressLine(searchProgressText('正在全网搜索买家线索…', 0, 0));
   // 禁用按钮，显示灰色"搜索中..."
-  if(btn){ btn.disabled=true; btn.textContent=' 搜索中…'; btn.style.opacity='0.5'; btn.style.cursor='not-allowed'; }
+  if(btn){ btn.disabled=true; btn.textContent='搜索中…'; btn.style.opacity='0.5'; btn.style.cursor='not-allowed'; }
 
-  function resetBtn(){ if(btn){ btn.disabled=false; btn.textContent=' 全网搜索'; btn.style.opacity=''; btn.style.cursor=''; } }
-  function showFail(title, desc){
-    list.innerHTML='<div class="empty-state" style="padding:40px 24px"><div class="es-icon">⚠️</div><div class="es-title">'+escHtml(title)+'</div><div class="es-desc">'+escHtml(desc)+'</div></div>';
-    countEl.textContent='';
+  function showFail(msg){
+    resetSearchButton();
+    setSearchProgressLine('搜索失败：'+(msg||'请稍后重试'), 'error');
   }
   function renderProgress(phase, done, total){
-    var p = phase || '正在全网搜索买家线索…';
-    var sub = (total>0) ? ('已搜索 '+done+'/'+total+' 个关键词') : '搜索在后台进行，多花点时间也不会中断，请耐心等待';
-    list.innerHTML='<div class="loading-state"><div class="spin"></div><div>'+escHtml(p)+'</div><div style="opacity:.65;font-size:12px;margin-top:6px">'+escHtml(sub)+'</div></div>';
+    setSearchProgressLine(searchProgressText(phase, done, total));
   }
   function finishSearch(data){
+    data=data||{};
     var leads=Array.isArray(data.items)?data.items:(Array.isArray(data.leads)?data.leads:[]);
-    if(!leads.length){
-      var reason=escHtml(data.empty_reason||'请调整搜索条件或稍后再试');
-      list.innerHTML='<div class="empty-state" style="padding:40px 24px"><div class="es-icon"></div><div class="es-title">暂未找到新线索</div><div class="es-desc">'+reason+'</div></div>';
-      countEl.textContent='';
-      return;
-    }
-    countEl.textContent='本轮新增 '+leads.length+' 条线索 · 已同时进入公海池（可用下方「今日新入池」筛选查看）';
-    var st=data.stats||{};
-    var dropParts=[];
-    if(st.gov_dropped) dropParts.push('政府/教育页 '+st.gov_dropped);
-    if(st.platform_dropped) dropParts.push('B2B平台 '+st.platform_dropped);
-    if(st.secondhand_dropped) dropParts.push('二手 '+st.secondhand_dropped);
-    if(st.manufacturer_dropped) dropParts.push('工厂卖家 '+st.manufacturer_dropped);
-    if(st.seller_dropped) dropParts.push('货架/分类页 '+st.seller_dropped);
-    if(st.non_company_dropped) dropParts.push('非公司页 '+st.non_company_dropped);
-    if(st.dirty_dropped) dropParts.push('无效名称 '+st.dirty_dropped);
-    var auditHtml='';
-    if(dropParts.length){
-      auditHtml='<div style="grid-column:1/-1;font-size:12px;color:#888;margin:-4px 0 2px">本轮共扫描 '
-        +(st.raw_results||st.total_found||0)+' 条原始结果，已自动过滤：'+dropParts.join('、')
-        +'（共 '+(st.queries||0)+' 个关键词）</div>';
-    }
-    var html=auditHtml;
-    lastSearchResultLeads=leads.slice(); // 存快照，供补全成功后按 record_id 重绘
-    for(var i=0;i<leads.length;i++){ html+=renderLeadCard(leads[i],'public'); }
-    list.innerHTML=html;
+    var n=leads.length;
+    if(typeof data.total==='number') n=data.total;
+    if(data.stats && typeof data.stats.new_leads==='number') n=data.stats.new_leads;
+    setSearchProgressLine('已写入 '+n+' 条，去信号库查看', 'done');
     publicPoolCache=null;
     enrichmentPollGraceUntil=Date.now()+20000;
     loadPublicPool(true);
@@ -3996,48 +3962,46 @@ function searchNewLeads() {
         renderProgress('服务重启中，正在自动重连…', startAttempt, START_MAX_RETRY);
         setTimeout(startSearch, START_GAP);
       }else{
-        resetBtn();
-        showFail('搜索失败','与服务器连接中断，已自动重连 '+START_MAX_RETRY+' 次仍未成功，请稍后再点一次（搜索结果不受影响）。');
+        showFail('与服务器连接中断，已自动重连 '+START_MAX_RETRY+' 次仍未成功，请稍后再点一次。');
       }
     });
   }
   function handleStart(data){
       if(!data || data.ok===false){
         var msg=(data&&(data.message||data.error))||'请稍后重试';
-        resetBtn();
         if((data&&data.status)==='busy' || msg.indexOf('进行中')>=0 || msg.indexOf('进行')>=0){
-          showFail('搜索进行中','上一轮搜索的后台评分/补搜尚未完成，请稍候再点一次查看结果。');
+          showFail('上一轮搜索尚未完成，请稍候再点一次查看结果。');
         }else{
-          showFail('搜索失败', msg);
+          showFail(msg);
         }
         return;
       }
       // 命中缓存：直接返回结果
-      if(data.status==='finished'){ resetBtn(); finishSearch(data); return; }
+      if(data.status==='finished'){ resetSearchButton(); finishSearch(data); return; }
       // 已启动后台任务：进入轮询
-      renderProgress('已全网搜索…', 0, 0);
+      renderProgress('正在全网搜索买家线索…', 0, 0);
       var elapsed=0, interval=2500, maxWait=300000;  // 最多等 5 分钟
-      var timer=setInterval(function(){
+      searchPollTimer=setInterval(function(){
         elapsed+=interval;
         fetch('/api/leads/search/status', {headers:{'Authorization':'Bearer '+token}, cache:'no-store'})
         .then(function(r){return r.json();})
         .then(function(st){
           if(!st){return;}
           if(st.status==='finished'){
-            clearInterval(timer); resetBtn(); finishSearch(st);
+            stopSearchPoll(); resetSearchButton(); finishSearch(st);
           }else if(st.status==='error'){
-            clearInterval(timer); resetBtn();
-            showFail('搜索失败', st.message||'后台搜索出错，请稍后重试');
+            stopSearchPoll();
+            showFail(st.message||'后台搜索出错，请稍后重试');
           }else if(st.status==='running'){
             renderProgress(st.phase, st.done_queries||0, st.total_queries||0);
             if(elapsed>=maxWait){
-              clearInterval(timer); resetBtn();
-              showFail('搜索仍在进行','本轮搜索耗时较长，仍在后台继续；请稍等 1 分钟后再点「全网搜索」查看结果。');
+              stopSearchPoll();
+              showFail('本轮搜索耗时较长，仍在后台继续；请稍等 1 分钟后再点「全网搜索」查看结果。');
             }
           }else if(st.status==='idle'){
             // 后端空闲（多为发版重启清空了任务态）：停止转圈，允许重新点
-            clearInterval(timer); resetBtn();
-            showFail('搜索已重置','服务刚完成更新或本轮任务已清空，请再点一次「全网搜索」。');
+            stopSearchPoll();
+            showFail('服务刚完成更新或本轮任务已清空，请再点一次「全网搜索」。');
           }
         })
         .catch(function(){ /* 单次轮询失败不致命，下一轮继续 */ });
