@@ -2999,8 +2999,7 @@ _SEARCH_COUNTRIES = {
     # 东南亚
     "Thailand": "东南亚", "Vietnam": "东南亚", "Philippines": "东南亚",
     "Indonesia": "东南亚", "Malaysia": "东南亚", "Myanmar": "东南亚",
-    # 中东。国名用英文 Turkey，与已入库的「其他 - Turkey」同一写法；
-    # 新入池走这张表，地区前缀用中东，不再落到默认「其他」。
+    # 中东。国名用英文 Turkey。大区值仍供搜索识别和国家词表使用，不再拼进地区字段。
     "Turkey": "中东",
 }
 
@@ -4138,12 +4137,8 @@ def _infer_lead_country(phone: str, websites, evidence: str):
 
 
 def _format_lead_region(country: str) -> str:
-    """写成库里的「地区 - 英文国名」。表里没有的国家，地区前缀用其他。"""
-    name = _COUNTRY_STORE_ALIAS.get((country or "").strip(), (country or "").strip())
-    if not name:
-        return ""
-    prefix = _SEARCH_COUNTRIES.get(name, "其他")
-    return f"{prefix} - {name}"
+    """写成库里的英文国名，不再拼地区前缀。"""
+    return _COUNTRY_STORE_ALIAS.get((country or "").strip(), (country or "").strip())
 
 
 def _fill_unknown_region(record_id: str, fields: dict, site: str, current_site: str, evidence: str):
@@ -7031,7 +7026,7 @@ def _run_lead_search_job(max_results: int = 30, custom_queries: Optional[list] =
                 "摘要": (lead.get("ai_suggestion", "") or "")[:2000],
                 "来源": lead.get("source", "DuckDuckGo搜索")[:200],
                 "原文链接": lead.get("website", ""),
-                "地区": f"{lead.get('region', '')} - {lead.get('country', '')}",
+                "地区": lead.get("country", "") or "未知",
                 "发布日期": now_iso[:10],
                 "认领状态": "未认领",
                 "认领人": "",
@@ -8704,7 +8699,7 @@ async def _scheduled_leads_search():
                 "摘要": (lead.get("ai_suggestion", "") or "")[:2000],
                 "来源": lead.get("source", "DuckDuckGo搜索")[:200],
                 "原文链接": lead.get("website", ""),
-                "地区": f"{lead.get('region', '')} - {lead.get('country', '')}",
+                "地区": lead.get("country", "") or "未知",
                 "发布日期": now_iso[:10],
                 "认领状态": "未认领",
                 "认领人": "",
