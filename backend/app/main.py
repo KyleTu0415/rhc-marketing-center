@@ -3166,39 +3166,30 @@ def _persist_drop_logs(search_diag: dict, round_id: int):
         return 0
 
 
+def _market_search_terms():
+    """按判型模块的 MARKET_PATH 读 tr_market.yaml，四个分组合并。"""
+    from app.judge.judge_v30 import MARKET_PATH
+    import yaml
+    market = yaml.safe_load(open(MARKET_PATH, encoding="utf-8")) or {}
+    groups = market.get("terms") or {}
+    terms = []
+    for key in ("role_combo", "english", "competitor_model", "animal"):
+        for item in groups.get(key) or []:
+            text = str(item or "").strip()
+            if text:
+                terms.append(text)
+    return terms
+
+
 def _build_search_queries(custom_queries: Optional[list] = None):
-    """构建搜索词列表：通用搜索用高意图关键词（importer/distributor/hospital + 目标市场）
-    每次调用时随机打乱顺序，保证多轮搜索能发现不同线索。
+    """构建搜索词列表。默认读 tr_market.yaml 的 terms，四个分组按组内顺序合并后打乱。
     custom_queries 非空时直接用管理员给的原始词（轮换国家/产品线/意图），只统一追加负词。"""
     import random
     # 统一追加：头部竞品 -site: 排除 + 二手/翻新精确短语排除
     _neg_suffix = f"{_COMPETITOR_SITE_SUFFIX} {_SECONDHAND_SUFFIX}"
     if custom_queries:
         return [f"{q} {_neg_suffix}" for q in custom_queries if str(q).strip()]
-    queries = []
-
-    # ===== 高意图通用搜索 =====
-    # 核心产品 + importer + 目标市场（最直接的客户线索）
-    for product in _SEARCH_PRODUCTS[:4]:
-        for country in list(_SEARCH_COUNTRIES.keys())[:6]:
-            queries.append(f'"{product}" importer {country}')
-    # 经销商搜索
-    for product in _SEARCH_PRODUCTS[:3]:
-        for country in list(_SEARCH_COUNTRIES.keys())[6:12]:
-            queries.append(f'"{product}" distributor {country}')
-    # 动物医院/诊所搜索（买家主体）
-    for country in list(_SEARCH_COUNTRIES.keys())[:10]:
-        queries.append(f'veterinary hospital equipment supplier {country}')
-        queries.append(f'veterinary clinic supply {country}')
-
-    # 采购/经销相关
-    for country in list(_SEARCH_COUNTRIES.keys())[4:14]:
-        queries.append(f'veterinary medical equipment dealer {country}')
-        queries.append(f'animal health products distributor {country}')
-
-    # 统一追加：头部竞品 -site: 排除 + 二手/翻新精确短语排除
-    _neg_suffix = f"{_COMPETITOR_SITE_SUFFIX} {_SECONDHAND_SUFFIX}"
-    queries = [f"{q} {_neg_suffix}" for q in queries]
+    queries = [f"{term} {_neg_suffix}" for term in _market_search_terms()]
 
     # 随机打乱顺序，每次搜索覆盖不同组合
     random.shuffle(queries)
@@ -5456,30 +5447,10 @@ def _build_custom_deep_queries(base_queries: list):
     return out[:12]
 
 
-def _build_deep_search_queries():
-    """首轮结果不足时的兜底搜索：只保留真实买家身份/采购意图词，
-    不再用展会参展商、协会会员、行业目录、批发清单（这些多为聚合/目录页，非买家主体）。"""
-    import random
-    extra = []
-    # 买家身份 / 采购 / 招投标意图词（{country} 占位，按抽样国家展开）
-    buyer_terms = [
-        "veterinary equipment importer",
-        "animal hospital procurement",
-        "veterinary distributor",
-        "veterinary equipment tender",
-        "animal health distributor",
-        "veterinary clinic equipment buyer",
-    ]
-    countries = random.sample(
-        list(_SEARCH_COUNTRIES.keys()), min(4, len(_SEARCH_COUNTRIES)))
-    for term in buyer_terms:
-        for country in countries:
-            extra.append(f"{term} {country}")
-    # 统一追加：头部竞品 -site: 排除 + 二手/翻新精确短语排除
-    _neg_suffix = f"{_COMPETITOR_SITE_SUFFIX} {_SECONDHAND_SUFFIX}"
-    extra = [f"{q} {_neg_suffix}" for q in extra]
-    random.shuffle(extra)
-    return extra
+def _build_deep_search_queries(remaining_queries):
+    """首轮最多消费打乱后的前 25 条。兜底用没跑到的同批词，最多 10 条。
+    这些词在主词池里已经带过负词，这里不再追加。"""
+    return [q for q in (remaining_queries or []) if str(q).strip()][:10]
 
 
 def _bare_search_term(query: str) -> str:
@@ -5739,9 +5710,9 @@ def _run_lead_search(max_results: int = 30, custom_queries: Optional[list] = Non
         print(f"[search] 首轮结果不足({len(all_raw)}条)，启动深度搜索补充...")
         deep_search_triggered = True
         deep_queries = (_build_custom_deep_queries(custom_queries)
-                        if custom_queries else _build_deep_search_queries())
+                        if custom_queries else _build_deep_search_queries(queries[max_queries:]))
         if not deep_queries:
-            deep_queries = _build_deep_search_queries()
+            deep_queries = _build_deep_search_queries(queries[max_queries:])
         max_deep = min(len(deep_queries), 10)
         for j, dq in enumerate(deep_queries[:max_deep]):
             if _st.monotonic() > hard_deadline:
