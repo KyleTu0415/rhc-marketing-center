@@ -252,13 +252,18 @@ async def api_auth_logout():
 
 @app.middleware("http")
 async def no_cache_middleware(request, call_next):
-    # 框架快速迭代期：HTML页面与数据快照禁用浏览器缓存，避免用户看到旧版
+    # HTML 走 ETag 协商缓存；数据快照仍禁止缓存。API 不在这里加缓存头。
     resp = await call_next(request)
     path = request.url.path
-    if path.endswith(".html") or path == "/" or path.endswith("snapshot.json"):
+    if path.endswith("snapshot.json"):
         resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
         resp.headers["Pragma"] = "no-cache"
         resp.headers["Expires"] = "0"
+    elif path.endswith(".html") or path == "/":
+        # 协商缓存。StaticFiles 已按 mtime+size 的 MD5 写强 ETag，并带 Last-Modified。
+        # no-cache 要求每次向服务器确认：文件没变时 If-None-Match 命中，回 304 空体。
+        # 部署更新文件后 mtime/size 变，ETag 变，浏览器重新下载。API 不走这里。
+        resp.headers["Cache-Control"] = "no-cache"
     # Starlette 只给 text/* 加 charset。application/json 不带字符集时，
     # 浏览器会按 GBK 解读 UTF-8 正文，中文变成乱码。所有 JSON 接口在这里统一补上。
     ctype = resp.headers.get("content-type", "")
@@ -795,7 +800,8 @@ LEAD_FOLLOW_STATUS_OPTIONS = ("待开发", "开发信已发", "客户已回", "�
 
 _leads_table_id = None
 _leads_cache = {"data": None, "ts": 0.0}
-_LEADS_CACHE_TTL = 30  # 线索列表内存缓存秒数（信号接口 enrichment 使用）
+_leads_fetch_lock = threading.Lock()
+_LEADS_CACHE_TTL = 30  # 线索列表内存缓存秒数。三个列表接口共用；写成功后必须失效。
 
 
 def _ensure_leads_table():
@@ -1124,34 +1130,41 @@ def _norm_lead_record(rec: dict) -> dict:
 
 def _fetch_leads(force_refresh=False) -> list:
     """读取线索表全部记录（按认领时间倒序），30 秒内存缓存。
-    飞书失败时抛出异常（由调用方决定降级或 502）。"""
+    飞书失败时抛出异常（由调用方决定降级或 502）。
+    同时进来的列表请求只放行一轮飞书翻页，其余等这一轮写进缓存。"""
     now = time.time()
     if not force_refresh and _leads_cache["data"] is not None \
             and now - _leads_cache["ts"] < _LEADS_CACHE_TTL:
         return list(_leads_cache["data"])
-    tid = _ensure_leads_table()
-    items = []
-    page_token = None
-    while True:
-        path = f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records?page_size=100"
-        if page_token:
-            path += f"&page_token={page_token}"
-        resp = _feishu_api("GET", path)
-        data = resp.get("data", {})
-        for it in data.get("items", []):
-            items.append(_norm_lead_record(it))
-        if not data.get("has_more"):
-            break
-        page_token = data.get("page_token")
-    items.sort(key=lambda x: x.get("认领时间", ""), reverse=True)
-    _leads_cache["data"] = items
-    _leads_cache["ts"] = now
-    return list(items)
+    with _leads_fetch_lock:
+        now = time.time()
+        if not force_refresh and _leads_cache["data"] is not None \
+                and now - _leads_cache["ts"] < _LEADS_CACHE_TTL:
+            return list(_leads_cache["data"])
+        tid = _ensure_leads_table()
+        items = []
+        page_token = None
+        while True:
+            path = f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records?page_size=500"
+            if page_token:
+                path += f"&page_token={page_token}"
+            resp = _feishu_api("GET", path)
+            data = resp.get("data", {})
+            for it in data.get("items", []):
+                items.append(_norm_lead_record(it))
+            if not data.get("has_more"):
+                break
+            page_token = data.get("page_token")
+        items.sort(key=lambda x: x.get("认领时间", ""), reverse=True)
+        _leads_cache["data"] = items
+        _leads_cache["ts"] = time.time()
+        return list(items)
 
 
 def _invalidate_leads_cache():
-    _leads_cache["data"] = None
-    _leads_cache["ts"] = 0.0
+    with _leads_fetch_lock:
+        _leads_cache["data"] = None
+        _leads_cache["ts"] = 0.0
 
 
 def _find_active_lead_by_url(leads: list, url: str):
@@ -1263,7 +1276,7 @@ async def api_leads_list(request: Request):
     if not token or not _verify_token(token):
         return JSONResponse({"ok": False, "message": "未登录或登录已过期"}, status_code=401)
     try:
-        leads = _fetch_leads(force_refresh=True)
+        leads = _fetch_leads()
     except Exception as e:
         print(f"[leads] 读取线索列表失败: {e}")
         return JSONResponse({"ok": False, "message": f"读取线索列表失败：飞书线索服务暂时不可用（{e}）"},
@@ -2038,6 +2051,7 @@ async def api_product_create(req: ProductUpsertRequest, request: Request):
             resp = json.loads(r.read())
         rec = resp.get("data", {}).get("record", {})
         fl = rec.get("fields", {})
+        _invalidate_products_cache()
         return {"record_id": rec.get("record_id", ""),
                 "product_model": _tv(fl.get("product_model", req.product_model)),
                 "product_name": _tv(fl.get("product_name_cn", fl.get("product_name", req.product_name))),
@@ -2071,6 +2085,7 @@ async def api_product_update(record_id: str, req: ProductUpsertRequest, request:
             resp = json.loads(r.read())
         rec = resp.get("data", {}).get("record", {})
         fl = rec.get("fields", {})
+        _invalidate_products_cache()
         return {"record_id": record_id,
                 "product_model": _tv(fl.get("product_model", req.product_model)),
                 "product_name": _tv(fl.get("product_name_cn", fl.get("product_name", req.product_name))),
@@ -2096,6 +2111,7 @@ async def api_product_delete(record_id: str, request: Request):
             headers=_feishu_headers(), method="DELETE")
         with _ur.urlopen(rq, timeout=15) as r:
             json.loads(r.read())
+        _invalidate_products_cache()
         return {"status": "ok", "record_id": record_id}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -2355,15 +2371,27 @@ def _build_multipart(boundary, file_data, filename):
         b"--" + boundary.encode() + b"--"]
     return CRLF.join(parts)
 
+_products_cache = {"data": None, "ts": 0.0}
+_PRODUCTS_CACHE_TTL = 300  # 产品表基本静态，5 分钟
+
+
+def _invalidate_products_cache():
+    _products_cache["data"] = None
+    _products_cache["ts"] = 0.0
+
+
 @app.get("/api/products")
 async def api_products_list():
     import urllib.request as _ur
+    now = time.time()
+    if _products_cache["data"] is not None and now - _products_cache["ts"] < _PRODUCTS_CACHE_TTL:
+        return _products_cache["data"]
     try:
         _tk=_feishu_token()
         _all=[]
         _pt=None
         while True:
-            _u=f"https://open.feishu.cn/open-apis/bitable/v1/apps/{FEISHU_ATK}/tables/{FEISHU_TID}/records?page_size=100"
+            _u=f"https://open.feishu.cn/open-apis/bitable/v1/apps/{FEISHU_ATK}/tables/{FEISHU_TID}/records?page_size=500"
             if _pt:
                 _u+=f"&page_token={_pt}"
             _rq=_ur.Request(_u, headers={"Authorization":f"Bearer {_tk}"})
@@ -2394,7 +2422,10 @@ async def api_products_list():
                 "price_tier":_tv(fl.get("price_tier","")),
                 "status":_tv(fl.get("status",""))
             })
-        return {"items":ps,"total":len(ps)}
+        payload = {"items":ps,"total":len(ps)}
+        _products_cache["data"] = payload
+        _products_cache["ts"] = time.time()
+        return payload
     except Exception as e:
         return {"items":[],"error":str(e)}
 
@@ -4914,6 +4945,7 @@ def _update_leads_record(record_id: str, fields: dict) -> bool:
             "PUT",
             f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records/{record_id}",
             {"fields": fields})
+        _invalidate_leads_cache()
         return True
     except Exception as e:
         print(f"[enrich] 更新线索记录失败 ({record_id}): {e}")
@@ -7110,6 +7142,7 @@ def _run_lead_search_job(max_results: int = 30, custom_queries: Optional[list] =
                                 {"fields": fields})
                         except Exception as we:
                             print(f"[messages] 自动创建消息失败: {we}")
+                    _invalidate_messages_cache()
                 except Exception as e:
                     print(f"[messages] 搜索后自动推送消息失败: {e}")
             threading.Thread(target=_create_messages, daemon=True).start()
@@ -7226,6 +7259,7 @@ MESSAGE_STATUS_OPTIONS = ("未读", "已读")
 
 _messages_table_id = None
 _messages_cache = {"data": None, "ts": 0.0}
+_messages_fetch_lock = threading.Lock()
 _MESSAGES_CACHE_TTL = 30
 
 
@@ -7279,34 +7313,41 @@ def _norm_message_record(rec: dict) -> dict:
 
 
 def _fetch_messages(force_refresh=False) -> list:
-    """读取消息表全部记录（按创建时间倒序），30秒缓存。"""
+    """读取消息表全部记录（按创建时间倒序），30秒缓存。
+    未读数和消息列表同时进来时只翻一页飞书。"""
     now = time.time()
     if not force_refresh and _messages_cache["data"] is not None \
             and now - _messages_cache["ts"] < _MESSAGES_CACHE_TTL:
         return list(_messages_cache["data"])
-    tid = _ensure_messages_table()
-    items = []
-    page_token = None
-    while True:
-        path = f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records?page_size=100"
-        if page_token:
-            path += f"&page_token={page_token}"
-        resp = _feishu_api("GET", path)
-        data = resp.get("data", {})
-        for it in data.get("items", []):
-            items.append(_norm_message_record(it))
-        if not data.get("has_more"):
-            break
-        page_token = data.get("page_token")
-    items.sort(key=lambda x: x.get("created_at", ""), reverse=True)
-    _messages_cache["data"] = items
-    _messages_cache["ts"] = now
-    return list(items)
+    with _messages_fetch_lock:
+        now = time.time()
+        if not force_refresh and _messages_cache["data"] is not None \
+                and now - _messages_cache["ts"] < _MESSAGES_CACHE_TTL:
+            return list(_messages_cache["data"])
+        tid = _ensure_messages_table()
+        items = []
+        page_token = None
+        while True:
+            path = f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records?page_size=500"
+            if page_token:
+                path += f"&page_token={page_token}"
+            resp = _feishu_api("GET", path)
+            data = resp.get("data", {})
+            for it in data.get("items", []):
+                items.append(_norm_message_record(it))
+            if not data.get("has_more"):
+                break
+            page_token = data.get("page_token")
+        items.sort(key=lambda x: x.get("created_at", ""), reverse=True)
+        _messages_cache["data"] = items
+        _messages_cache["ts"] = time.time()
+        return list(items)
 
 
 def _invalidate_messages_cache():
-    _messages_cache["data"] = None
-    _messages_cache["ts"] = 0.0
+    with _messages_fetch_lock:
+        _messages_cache["data"] = None
+        _messages_cache["ts"] = 0.0
 
 
 def _warmup_messages_table():
@@ -7338,7 +7379,7 @@ async def api_messages_list(request: Request, status: str = "", type: str = ""):
     if not user_info:
         return JSONResponse({"ok": False, "message": "未登录或登录已过期"}, status_code=401)
     try:
-        messages = _fetch_messages(force_refresh=True)
+        messages = _fetch_messages()
         # 按状态过滤
         if status and status.lower() == "unread":
             messages = [m for m in messages if m.get("status") == "未读"]
@@ -7372,7 +7413,7 @@ async def api_messages_unread_count(request: Request, type: str = ""):
     if not user_info:
         return JSONResponse({"ok": False, "message": "未登录或登录已过期"}, status_code=401)
     try:
-        messages = _fetch_messages(force_refresh=True)
+        messages = _fetch_messages()
         # 按类型过滤（支持逗号分隔多个类型）
         wanted_types = None
         if type:
@@ -8284,7 +8325,7 @@ async def api_leads_public(request: Request, verdict_filter: str = "all"):
     if not token or not _verify_token(token):
         return JSONResponse({"ok": False, "message": "未登录或登录已过期"}, status_code=401)
     try:
-        all_leads = _fetch_leads(force_refresh=True)
+        all_leads = _fetch_leads()
         leads = _filter_public_leads(all_leads, verdict_filter)
         return {"ok": True, "items": leads, "stats": {"total": len(leads)}}
     except Exception as e:
@@ -8309,7 +8350,7 @@ async def api_leads_my(request: Request):
     if not norm_identity:
         return {"ok": True, "items": [], "stats": {"total": 0}}
     try:
-        leads = _fetch_leads(force_refresh=True)
+        leads = _fetch_leads()
         my_leads = [l for l in leads
                     if l.get("认领状态") == "已认领"
                     and _norm_name(l.get("认领人")) == norm_identity]
@@ -8875,6 +8916,7 @@ async def api_cleanup_all_leads(request: Request):
         except Exception as e:
             # 消息清理失败不影响线索删除结果
             pass
+        _invalidate_messages_cache()
         
         return {"ok": True, "action": "delete", "deleted": deleted, "messages_deleted": msg_deleted, "backup": backup_file}
     
