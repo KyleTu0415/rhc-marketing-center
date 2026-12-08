@@ -282,10 +282,6 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 .lead-email-cand .lec-adopt{padding:2px 8px;font-size:11px}
 .lead-email-cand .lec-verify{font-size:11px;color:var(--color-primary)}
 .lead-email-empty{color:var(--color-text-tertiary);font-style:italic}
-/* 邮箱来源展示行（保存后显示在输入框下方） */
-.lead-email-source{font-size:11px;color:var(--color-text-tertiary);margin-top:4px;line-height:1.5}
-.lead-email-source a{color:var(--color-primary);text-decoration:none}
-.lead-email-source a:hover{text-decoration:underline}
 /* 释放卡片底部：红色文字删除按钮（右对齐） */
 .lead-card-bottom{display:flex;justify-content:flex-end;margin-top:8px}
 .btn-text-danger{background:none;border:none;padding:4px 8px;font-size:12px;color:var(--color-danger);cursor:pointer;font-weight:500}
@@ -480,7 +476,7 @@ function showAntibotGuide(opts){
 .mc-mcard-top{display:flex;justify-content:space-between;gap:8px;align-items:center}
 .mc-drawer-mask{display:none;position:fixed;inset:0;background:rgba(17,24,39,.45);z-index:9000}
 .mc-drawer-mask.show{display:block}
-.mc-drawer{position:fixed;top:0;right:0;height:100%;width:480px;max-width:100%;background:#fff;z-index:9001;transform:translateX(100%);transition:transform .25s ease;overflow:auto;box-shadow:-8px 0 24px rgba(0,0,0,.12)}
+.mc-drawer{position:fixed;top:0;right:0;height:100%;width:min(600px, 92vw);max-width:100%;background:#fff;z-index:9001;transform:translateX(100%);transition:transform .25s ease;overflow:auto;box-shadow:-8px 0 24px rgba(0,0,0,.12)}
 .mc-drawer.show{transform:translateX(0)}
 .mc-drawer-hd{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px;border-bottom:1px solid var(--color-border-light);position:sticky;top:0;background:#fff;z-index:1}
 .mc-drawer-hd h3{margin:0;font-size:16px}
@@ -606,7 +602,7 @@ function showAntibotGuide(opts){
 
     <section class="page" id="page-mycustomers">
     <div class="page-header">
-      <div><h2>我的客户</h2><p>从公海认领的线索，进入你的私海工作台</p></div>
+      <div><h2>我的客户</h2><p>客户跟进台：发信、跟进、推进成交</p></div>
       <div class="page-header-actions">
         <button class="btn-icon-refresh" onclick="loadMyCustomers(true)" title="刷新客户列表">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
@@ -1315,11 +1311,11 @@ function onMailCustomerChange(){
   var leadMatch=/^lead:(.+)$/.exec(sel.value||'');
   var ld=leadMatch?leadsAll.filter(function(x){return x.record_id===leadMatch[1]})[0]:null;
   if(ld){
-    var email=(ld['联系邮箱']||'').trim();
+    var email=firstEmailValue(ld['联系邮箱']||'');
     if(email){
       leadHint.style.display='block';
       leadHint.style.color='var(--color-text-secondary)';
-      leadHint.innerHTML='<strong>收件邮箱：</strong>'+esc(email);
+      leadHint.innerHTML='<strong>收件人：</strong>'+esc(email);
     }else{
       leadHint.style.display='block';
       leadHint.style.color='var(--color-warning,#B27A1B)';
@@ -1362,6 +1358,20 @@ function renderMailProducts(list){
       return '<label><input type="checkbox" id="mp-'+i+'" data-model="'+esc(model)+'" data-label="'+esc(nm)+'" onchange="updateMsTrigger(this)"><span class="pp-name">'+esc(nm)+(desc?'<span class="pp-desc">'+esc(desc)+'</span>':'')+'</span></label>';
     }).join('')+'</div></div>';
 }
+function meaningfulPlace(v){
+  var raw=String(v||'').trim();
+  if(!raw)return '';
+  var parts=raw.split(/\s*[-–—]\s*/).map(function(p){return p.trim()}).filter(function(p){
+    return p && p!=='未知' && p!=='其他' && p.toLowerCase()!=='unknown';
+  });
+  return parts.join(' - ');
+}
+function clipFact(v,n){
+  var s=String(v||'').replace(/\s+/g,' ').trim();
+  if(!s)return '';
+  if(s.length<=n)return s;
+  return s.slice(0,n).replace(/\s+\S*$/,'')+'…';
+}
 function getMailCustomer(){
   var sel=document.getElementById('mail-customer');
   var v=sel.value||'';
@@ -1373,14 +1383,20 @@ function getMailCustomer(){
   if(leadMatch){
     var ld=leadsAll.filter(function(x){return x.record_id===leadMatch[1]})[0];
     if(ld){
-      // 客户名取公司/机构（为空则取线索标题）
+      // 客户名取公司/机构（为空则取线索标题）。邮箱多值只取第一个作收件人。
       var name=(ld['公司机构']||'').trim()||(ld['标题']||'').trim();
-      return {name:name,country:'',email:(ld['联系邮箱']||'').trim(),lead:ld};
+      return {name:name,
+        country:meaningfulPlace(ld['地区']),
+        email:firstEmailValue(ld['联系邮箱']||''),
+        verdict:(ld['判型结果']||'').trim(),
+        role:(ld['判型角色']||'').trim(),
+        evidence:clipFact(ld['判型证据'],300),
+        lead:ld};
     }
   }
   if(!v)return {name:'',country:'',email:''};
   var c=(snapshotData&&snapshotData.customers||[]).filter(function(x){return x['客户名称']===v})[0]||{};
-  return {name:v,country:c['国家/地区']||c['国家地区']||'',email:c['联系邮箱']||c['邮箱']||'',
+  return {name:v,country:meaningfulPlace(c['国家/地区']||c['国家地区']||''),email:firstEmailValue(c['联系邮箱']||c['邮箱']||''),
           customer:c,custId:c['record_id']||''};
 }
 function getSelectedMailProducts(){
@@ -1489,10 +1505,15 @@ function generateMail(){
     materialText='[参考素材]\n'+selectedMaterials.map(function(m,i){return (i+1)+'. '+m.title+' —— '+m.summary}).join('\n')+'\n';
   }
   var styleText=getStylePromptText();
+  var factLines=[];
+  if(ctx0.verdict)factLines.push('判型结果：'+ctx0.verdict);
+  if(ctx0.role)factLines.push('判型角色：'+ctx0.role);
+  if(ctx0.evidence)factLines.push('判型证据：'+ctx0.evidence);
   var prompt='你是 RHC Medical（兽用医疗设备制造商）的外贸销售。'+MAIL_TYPES[mailType].prompt+'\n'+
     '邮件类型：'+MAIL_TYPES[mailType].label+'\n'+
     '客户名称：'+ctx.customerName+'\n'+
-    '客户国家/地区：'+(ctx.country||'未知')+'\n'+
+    (ctx.country?('客户国家/地区：'+ctx.country+'\n'):'')+
+    (factLines.length?(factLines.join('\n')+'\n'):'')+
     '相关产品：'+prodText+'\n'+
     '关键要点：'+(keyPoints||'（客户未补充要点，请按通用专业表述处理）')+'\n'+
     (materialText?materialText:'')+
@@ -1994,14 +2015,6 @@ function leadFilterEmptyHtml(){
     '<div class="es-title">'+esc(map[leadStatusFilter]||'暂无线索')+'</div>'+
     '<div class="es-desc">切换上方状态筛选查看其他线索；在公共信号池认领商机后会出现在这里。</div></div>';
 }
-function leadEmailSourceLine(ld){
-  var email=(ld['联系邮箱']||'').trim();
-  var src=(ld['邮箱来源']||'').trim();
-  if(!email||!src)return '';
-  var host=src;
-  try{host=new URL(src).host}catch(e){}
-  return '<div class="lead-email-source">来源：<a href="'+esc(src)+'" target="_blank" rel="noopener noreferrer">'+esc(host)+'（核验 ↗）</a></div>';
-}
 function renderLeads(){
   var el=document.getElementById('lead-list');
   if(!el)return;
@@ -2029,7 +2042,7 @@ function renderLeads(){
     var fields=
       '<div class="lead-fields">'+
         '<div><label>公司 / 机构</label><input type="text" id="lf-company-'+rid+'" value="'+esc(company)+'" placeholder="未自动识别，请填写公司/机构名"'+fieldDis+'></div>'+
-        '<div><label>联系邮箱</label><input type="text" id="lf-email-'+rid+'" value="'+esc(email)+'" placeholder="补录客户联系邮箱，用于写开发信"'+fieldDis+'>'+leadEmailSourceLine(ld)+'</div>'+
+        '<div><label>联系邮箱</label><input type="text" id="lf-email-'+rid+'" value="'+esc(email)+'" placeholder="补录客户联系邮箱，用于写开发信"'+fieldDis+'></div>'+
         '<div class="lf-full"><label>跟进备注</label><textarea id="lf-note-'+rid+'" rows="2" placeholder="跟进进展、联系人、沟通要点等"'+fieldDis+'>'+esc(note)+'</textarea></div>'+
       '</div>';
     var meta=[];
@@ -2244,24 +2257,32 @@ function deleteLead(rid){
 }
 function writeLeadMail(rid){
   var ld=leadsAll.filter(function(x){return x.record_id===rid})[0];
-  if(!ld)return;
+  if(!ld){showToast('未找到该客户，请刷新后重试','error');return}
   var mailNav=document.querySelector('[data-page=mail]');
   if(mailNav)switchPage('mail',mailNav);
   switchMailTab('development');
-  // 等待邮件助手下拉完成渲染（loadLeads 已填充过；此处兜底延迟一次）
-  var tries=0;
-  var timer=setInterval(function(){
-    var sel=document.getElementById('mail-customer');
-    var opt=sel?sel.querySelector('option[value="lead:'+rid+'"]'):null;
-    if(opt){
-      sel.value='lead:'+rid;
-      onMailCustomerChange();
-      clearInterval(timer);
-    }else if(++tries>=10){
-      clearInterval(timer);
-      showToast('请在邮件助手客户下拉中选择该线索','info');
-    }
-  },200);
+  renderMailCustomerOptions();
+  var sel=document.getElementById('mail-customer');
+  var opt=sel?sel.querySelector('option[value="lead:'+rid+'"]'):null;
+  if(sel&&!opt){
+    var name=(ld['公司机构']||'').trim()||(ld['标题']||'（未命名线索）').trim();
+    opt=document.createElement('option');
+    opt.value='lead:'+rid;
+    opt.textContent=name;
+    sel.appendChild(opt);
+  }
+  if(sel){
+    sel.value='lead:'+rid;
+    onMailCustomerChange();
+  }
+  currentMailText='';
+  currentMailSubject='';
+  currentMailBody='';
+  currentMailRecipient='';
+  var preview=document.getElementById('mail-preview');
+  if(preview)preview.innerHTML='';
+  var sendBtn=document.getElementById('mail-send-btn');
+  if(sendBtn)sendBtn.style.display='none';
 }
 
 /* 分级规则从规则配置中心读取（assets/rhc-config.js），不再写死在本页面 */
@@ -2958,6 +2979,25 @@ function normExternalUrl(u){
   return s;
 }
 function looksLikeEmail(s){return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(s||'').trim())}
+function splitContactValues(v){
+  return String(v==null?'':v).split(/\s*;\s*/).map(function(s){return s.trim()}).filter(Boolean);
+}
+function renderEmailLines(v){
+  return splitContactValues(v).map(function(p){
+    return looksLikeEmail(p)?'<a href="mailto:'+esc(p)+'">'+esc(p)+'</a>':esc(p);
+  }).join('<br>');
+}
+function renderPhoneLines(v){
+  return splitContactValues(v).map(function(p){
+    var pd=String(p).replace(/[^\d+]/g,'');
+    return pd.length>=6?'<a href="tel:'+esc(pd)+'">'+esc(p)+'</a>':esc(p);
+  }).join('<br>');
+}
+function firstEmailValue(v){
+  var parts=splitContactValues(v);
+  for(var i=0;i<parts.length;i++){if(looksLikeEmail(parts[i]))return parts[i]}
+  return '';
+}
 /* 跟进状态标签（后端返回中文状态，按关键词着色，原样显示） */
 function followStatusTagHtml(status){
   var s=String(status||'待开发');
@@ -3068,18 +3108,14 @@ function renderLeadCard(ld,scope){
   }
   if(n.product)h+=lpcInfo('📦','需求产品',esc(n.product));
   if(n.email){
-    h+=lpcInfo('✉️','邮箱','<a href="mailto:'+esc(n.email)+'">'+esc(n.email)+'</a>');
+    h+=lpcInfo('✉️','邮箱',renderEmailLines(n.email));
   }else if(n.emailPattern){
-    var epHtml=looksLikeEmail(n.emailPattern)?'<a href="mailto:'+esc(n.emailPattern)+'">'+esc(n.emailPattern)+'</a>':esc(n.emailPattern);
-    h+=lpcInfo('✉️','邮箱格式',epHtml);
+    h+=lpcInfo('✉️','邮箱格式',renderEmailLines(n.emailPattern));
   }
   if(n.website)h+=lpcInfo('🌐','官网','<a href="'+esc(n.website)+'" target="_blank" rel="noopener noreferrer">'+esc(n.website)+'</a>');
   if(n.phone){
-    var pDigits=String(n.phone).replace(/[^\d+]/g,'');
-    var pHtml=(pDigits.length>=6)?'<a href="tel:'+esc(pDigits)+'">'+esc(n.phone)+'</a>':esc(n.phone);
-    h+=lpcInfo('📞','电话',pHtml);
+    h+=lpcInfo('📞','电话',renderPhoneLines(n.phone));
   }
-  if(n.decisionMaker)h+=lpcInfo('👤','决策人',esc(n.decisionMaker));
   if(n.linkedin){
     var liHtml=n.linkedinUrl?'<a href="'+esc(n.linkedinUrl)+'" target="_blank" rel="noopener noreferrer">'+esc(n.linkedin)+'</a>':esc(n.linkedin);
     h+=lpcInfo('💼','LinkedIn',liHtml);
@@ -3705,8 +3741,8 @@ function fillMcDrawer(rid){
   if(!raw||!body)return;
   var n=normalizeLead(raw);
   var site=n.website?'<a href="'+esc(n.website)+'" target="_blank" rel="noopener noreferrer">'+esc(n.website)+'</a>':'—';
-  var mail=n.email?'<a href="mailto:'+esc(n.email)+'">'+esc(n.email)+'</a>':'—';
-  var phone=n.phone?esc(n.phone):'—';
+  var mail=n.email?renderEmailLines(n.email):'—';
+  var phone=n.phone?renderPhoneLines(n.phone):'—';
   var li=n.linkedinUrl?'<a href="'+esc(n.linkedinUrl)+'" target="_blank" rel="noopener noreferrer">'+esc(n.linkedin||n.linkedinUrl)+'</a>':mcDash(n.linkedin);
   var opts=MC_FOLLOW.slice();
   if(opts.indexOf(n.followStatus)<0)opts.unshift(n.followStatus);
@@ -3726,9 +3762,7 @@ function fillMcDrawer(rid){
     '<div class="mc-sec"><h4>联系方式</h4><div class="mc-kv">'+
       mcKv('邮箱',mail)+
       mcKv('电话',phone)+
-      mcKv('决策人',mcDash(n.decisionMaker))+
       mcKv('LinkedIn',li)+
-      mcKv('邮箱来源',/^https?:\/\//i.test(n.emailSource)?'<a href="'+esc(n.emailSource)+'" target="_blank" rel="noopener noreferrer">'+esc(n.emailSource)+'</a>':mcDash(n.emailSource))+
     '</div></div>'+
     '<div class="mc-sec"><h4>跟进记录</h4><div class="mc-kv">'+
       mcKv('跟进状态',select)+
@@ -3821,7 +3855,7 @@ function fillMcDrawer(rid){
       if(p&&p.then)p.then(function(){myCustomersCache=null;loadMyCustomers(true);});
     };
   }
-  document.getElementById('mc-mail-btn').onclick=function(){openCustomerDetail(n.rid,'mine',true);};
+  document.getElementById('mc-mail-btn').onclick=function(){closeMcDrawer();writeLeadMail(n.rid);};
   document.getElementById('mc-release-btn').onclick=function(){releaseLead(n.rid,n.company);};
 }
 function openMcDrawer(rid){
@@ -3980,6 +4014,8 @@ function renderAllLeads(){
       '<td>'+mcDash(n.verdict)+'</td>'+
       '<td>'+mcRoleTag(n.role)+'</td>'+
       '<td>'+mcDash(n.claimStatus||'未认领')+'</td>'+
+      '<td>'+mcDash(n.claimer)+'</td>'+
+      '<td>'+mcDash(n.claimedAt)+'</td>'+
       '<td>'+mcDash(excluded)+'</td>'+
       '<td>'+mcDash(n.poolTime)+'</td>'+
       '<td>'+allLeadsActions(n)+'</td>'+
@@ -3991,12 +4027,12 @@ function renderAllLeads(){
     return '<div class="mc-mcard">'+
       '<div class="mc-mcard-top"><span class="mc-ellipsis" title="'+esc(n.company)+'">'+esc(n.company)+'</span>'+mcDash(n.verdict)+'</div>'+
       '<div style="margin-top:6px;font-size:12px;color:var(--color-text-secondary)">'+mcRoleTag(n.role)+
-        ' · '+mcDash(n.claimStatus||'未认领')+' · 排除 '+mcDash(excluded)+' · '+mcDash(n.poolTime)+'</div>'+
+        ' · '+mcDash(n.claimStatus||'未认领')+' · '+mcDash(n.claimer)+' · '+mcDash(n.claimedAt)+' · 排除 '+mcDash(excluded)+' · '+mcDash(n.poolTime)+'</div>'+
       '<div style="margin-top:8px">'+allLeadsActions(n)+'</div>'+
     '</div>';
   }
   list.innerHTML='<div class="mc-table-scroll"><table class="mc-table"><thead><tr>'+
-    '<th>公司/机构</th><th>判型结果</th><th>判型角色</th><th>认领状态</th><th>系统排除</th><th>入池时间</th><th>操作</th>'+
+    '<th>公司/机构</th><th>判型结果</th><th>判型角色</th><th>认领状态</th><th>认领人</th><th>认领时间</th><th>系统排除</th><th>入池时间</th><th>操作</th>'+
     '</tr></thead><tbody>'+rows.map(rowHtml).join('')+'</tbody></table></div>'+
     '<div class="mc-cards">'+rows.map(cardHtml).join('')+'</div>';
   list.onchange=function(ev){
@@ -4259,10 +4295,9 @@ function openCustomerDetail(rid,scope,writeMode){
   ph+=pf('🏭','行业',esc(n.industry));
   ph+=pf('📦','需求产品',esc(n.product));
   ph+=pf('🌐','官网',n.website?link(n.website,n.website):'');
-  if(n.email)ph+=pf('✉️','邮箱','<a href="mailto:'+esc(n.email)+'">'+esc(n.email)+'</a>');
-  else if(n.emailPattern)ph+=pf('✉️','邮箱格式',looksLikeEmail(n.emailPattern)?'<a href="mailto:'+esc(n.emailPattern)+'">'+esc(n.emailPattern)+'</a>':esc(n.emailPattern));
-  if(n.phone){var pd=String(n.phone).replace(/[^\d+]/g,'');ph+=pf('📞','电话',pd.length>=6?'<a href="tel:'+esc(pd)+'">'+esc(n.phone)+'</a>':esc(n.phone));}
-  ph+=pf('👤','决策人',esc(n.decisionMaker));
+  if(n.email)ph+=pf('✉️','邮箱',renderEmailLines(n.email));
+  else if(n.emailPattern)ph+=pf('✉️','邮箱格式',renderEmailLines(n.emailPattern));
+  if(n.phone)ph+=pf('📞','电话',renderPhoneLines(n.phone));
   ph+=pf('💼','LinkedIn',n.linkedinUrl?link(n.linkedinUrl,n.linkedin):esc(n.linkedin));
   ph+=pf('🚢','进口记录',esc(n.importRecord),true);
   ph+=pf('🔗','来源',n.sourceUrl?link(n.sourceUrl,'查看来源 ↗'):'');
@@ -4277,7 +4312,7 @@ function openCustomerDetail(rid,scope,writeMode){
   document.getElementById('cd-profile').innerHTML=ph||'<div style="grid-column:1/-1;font-size:12.5px;color:var(--color-text-tertiary)">暂无更多档案信息，可点击卡片「补全信息」后自动汇聚。</div>';
 
   /* 表单初始化 */
-  document.getElementById('cd-email').value=n.email||(looksLikeEmail(n.emailPattern)?n.emailPattern:'');
+  document.getElementById('cd-email').value=firstEmailValue(n.email||n.emailPattern||'');
   document.getElementById('cd-cc').value='';
   document.getElementById('cd-tone').value='formal';
   document.getElementById('cd-selling-points').value='';

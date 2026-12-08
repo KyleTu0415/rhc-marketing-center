@@ -125,7 +125,7 @@ def main():
                  'John Smith / Managing Director</footer>')
     info = ns["_parse_contact_html"](real_html, "acme-vet.co.uk")
     chk("解析邮箱", info["email"], "sales@acme-vet.co.uk")
-    chk("解析电话", info["phone"], "+1 (415) 555-0132")
+    chk("解析电话", info["phone"], "+27 12 803 4376; +1 (415) 555-0132")
     chk("解析LinkedIn", info["linkedin"], "https://www.linkedin.com/company/acme-vet")
     chk("解析联系人", info["decision_maker"], "John Smith")
 

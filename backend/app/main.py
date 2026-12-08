@@ -2774,9 +2774,12 @@ async def api_mails_send(req: MailSendRequest, request: Request):
         return JSONResponse({"ok": False, "message": "收件人、主题、正文均不能为空"}, status_code=400)
     try:
         from app import business
+        lead_id = (req.lead_id or "").strip()
         rec = business.send_email(to_addr, subject, body,
-                                  lead_id=(req.lead_id or "").strip(),
+                                  lead_id=lead_id,
                                   customer_id=(req.customer_id or "").strip())
+        if lead_id:
+            _record_assistant_outreach(lead_id, to_addr, subject, body, rec.get("from") or "")
         return {"ok": True, "mail": rec}
     except business.EmailNotConfigured as e:
         return JSONResponse(
@@ -2996,6 +2999,9 @@ _SEARCH_COUNTRIES = {
     # 东南亚
     "Thailand": "东南亚", "Vietnam": "东南亚", "Philippines": "东南亚",
     "Indonesia": "东南亚", "Malaysia": "东南亚", "Myanmar": "东南亚",
+    # 中东。国名用英文 Turkey，与已入库的「其他 - Turkey」同一写法；
+    # 新入池走这张表，地区前缀用中东，不再落到默认「其他」。
+    "Turkey": "中东",
 }
 
 # ============================================================
@@ -3963,7 +3969,8 @@ _TLD_COUNTRY_MAP = {
     ".nl": "Netherlands", ".pl": "Poland", ".pt": "Portugal",
     ".vn": "Vietnam", ".th": "Thailand", ".co.id": "Indonesia",
     ".com.ph": "Philippines", ".com.sg": "Singapore", ".com.my": "Malaysia",
-    ".co.nz": "New Zealand", ".ca": "Canada", ".com.tr": "Turkey",
+    ".co.nz": "New Zealand", ".ca": "Canada", ".com.tr": "Turkey", ".tr": "Turkey",
+    ".mx": "Mexico", ".br": "Brazil", ".ar": "Argentina",
     ".ae": "United Arab Emirates", ".sa": "Saudi Arabia", ".eg": "Egypt",
     ".com.ng": "Nigeria", ".co.in": "India", ".jp": "Japan", ".kr": "South Korea",
     ".cl": "Chile", ".com.co": "Colombia", ".com.pe": "Peru", ".com.ec": "Ecuador",
@@ -3972,23 +3979,190 @@ _TLD_COUNTRY_MAP = {
 
 
 def _country_from_tld(url: str) -> str:
-    """从域名后缀兜底识别国家；识别不到返回空串。只补全、不过滤。"""
+    """从域名后缀兜底识别国家；识别不到返回空串。只补全、不过滤。
+
+    同一主机命中多条后缀时取最长的那条，避免 .tr 把 .com.tr 截走。
+    """
     from urllib.parse import urlparse
     try:
-        host = urlparse(url).netloc.lower().split(":")[0]
+        raw = (url or "").strip()
+        if raw and "://" not in raw and not raw.startswith("//"):
+            raw = "https://" + raw
+        host = urlparse(raw).netloc.lower().split(":")[0].strip(".")
     except Exception:
         return ""
     if not host:
         return ""
-    # 先匹配多级后缀（.co.za 等），再回退单级 ccTLD
+    best = ""
+    best_len = -1
     for suffix, country in _TLD_COUNTRY_MAP.items():
-        if host.endswith(suffix):
-            return country
+        if host.endswith(suffix) and len(suffix) > best_len:
+            best = country
+            best_len = len(suffix)
+    if best:
+        return best
     m = re.search(r"\.([a-z]{2})$", host)
     if m:
         two = "." + m.group(1)
         return _TLD_COUNTRY_MAP.get(two, "")
     return ""
+
+
+# 电话国家码 → 入库用的英文国名。最长前缀优先（+971 不能被当成 +97）。
+# 覆盖判型兜底点名的四国，加上英德法意西俄印波埃及南非阿联酋沙特，以及当前 27 国词池。
+# 英国写 UK，与库里多数「欧洲 - UK」一致；United Kingdom 只在别名里折过去。
+_CALLING_CODE_COUNTRY = {
+    "90": "Turkey",
+    "52": "Mexico",
+    "55": "Brazil",
+    "54": "Argentina",
+    "44": "UK",
+    "49": "Germany",
+    "33": "France",
+    "39": "Italy",
+    "34": "Spain",
+    "7": "Russia",
+    "91": "India",
+    "48": "Poland",
+    "20": "Egypt",
+    "27": "South Africa",
+    "971": "United Arab Emirates",
+    "966": "Saudi Arabia",
+    "57": "Colombia",
+    "56": "Chile",
+    "234": "Nigeria",
+    "254": "Kenya",
+    "233": "Ghana",
+    "255": "Tanzania",
+    "31": "Netherlands",
+    "40": "Romania",
+    "420": "Czech Republic",
+    "36": "Hungary",
+    "380": "Ukraine",
+    "66": "Thailand",
+    "84": "Vietnam",
+    "63": "Philippines",
+    "62": "Indonesia",
+    "60": "Malaysia",
+    "95": "Myanmar",
+}
+_COUNTRY_STORE_ALIAS = {
+    "United Kingdom": "UK",
+}
+# 只做土耳其语。词要够特别，避免英文里常见的 tip / clinic。
+_TR_EVIDENCE_MARKS = (
+    "veteriner",
+    "veterinerlik",
+    "anestezi",
+    "anestezik",
+    "cihazı",
+    "cihazi",
+    "tıp",
+    "tıbbi",
+    "medikal",
+    "türkiye",
+    "turkiye",
+)
+_REGION_UNKNOWN_TOKENS = frozenset({"", "未知", "其他", "unknown", "n/a", "-"})
+
+
+def _region_needs_country(value: str) -> bool:
+    """地区为空，或整段/国家段是未知、其他。已有具体国家（含「其他 - Turkey」）不改。"""
+    text = str(value or "").strip()
+    if text.casefold() in _REGION_UNKNOWN_TOKENS:
+        return True
+    if "-" in text:
+        country = re.split(r"\s*-\s*", text, maxsplit=1)[1].strip()
+        return country.casefold() in _REGION_UNKNOWN_TOKENS
+    return False
+
+
+def _contact_text(value) -> str:
+    """电话等多值字段收成一段文本。列表按分号拼，避免 _tv 用逗号把号码粘在一起。"""
+    if isinstance(value, list):
+        bits = []
+        for item in value:
+            if isinstance(item, dict):
+                bits.append(str(item.get("text") or item.get("name") or ""))
+            else:
+                bits.append(str(item))
+        return "; ".join(bit.strip() for bit in bits if str(bit).strip())
+    return _tv(value)
+
+
+def _country_from_phone(raw: str) -> str:
+    """从电话国家码反推国家。多值按分号拆开，取第一段能对上的。对不上返回空串。"""
+    text = str(raw or "")
+    if not text.strip():
+        return ""
+    codes = sorted(_CALLING_CODE_COUNTRY, key=len, reverse=True)
+    for part in re.split(r"[;；]", text):
+        compact = re.sub(r"[^\d+]", "", part)
+        plus = compact.find("+")
+        if plus < 0:
+            continue
+        digits = re.sub(r"\D", "", compact[plus + 1:])
+        if not digits:
+            continue
+        for code in codes:
+            if digits.startswith(code):
+                return _CALLING_CODE_COUNTRY[code]
+    return ""
+
+
+def _country_from_tr_evidence(text: str) -> str:
+    """判型证据里的土耳其语特征词。只认土耳其，认不出返回空串。"""
+    folded = str(text or "").casefold()
+    if not folded:
+        return ""
+    for mark in _TR_EVIDENCE_MARKS:
+        if mark.casefold() in folded:
+            return "Turkey"
+    return ""
+
+
+def _infer_lead_country(phone: str, websites, evidence: str):
+    """电话国家码、域名后缀、土耳其语证据，按这个顺序。返回 (国家, 命中路)。"""
+    country = _country_from_phone(phone)
+    if country:
+        return country, "phone"
+    if isinstance(websites, str):
+        websites = [websites]
+    for url in websites or []:
+        country = _country_from_tld(url or "")
+        if country:
+            return country, "tld"
+    if _country_from_tr_evidence(evidence):
+        return "Turkey", "lang"
+    return "", ""
+
+
+def _format_lead_region(country: str) -> str:
+    """写成库里的「地区 - 英文国名」。表里没有的国家，地区前缀用其他。"""
+    name = _COUNTRY_STORE_ALIAS.get((country or "").strip(), (country or "").strip())
+    if not name:
+        return ""
+    prefix = _SEARCH_COUNTRIES.get(name, "其他")
+    return f"{prefix} - {name}"
+
+
+def _fill_unknown_region(record_id: str, fields: dict, site: str, current_site: str, evidence: str):
+    """地区还是空或未知时，用三路兜底补国家。读不到原值、或三路都没有信号，就保持原样。"""
+    loaded = _load_lead_fields(record_id)
+    if not loaded:
+        return
+    current = _tv(loaded.get("地区")).strip()
+    if not _region_needs_country(current):
+        return
+    urls = []
+    for raw in (site, current_site, _tv(loaded.get("官网")), _tv(loaded.get("原文链接"))):
+        url = str(raw or "").strip()
+        if url and url not in urls:
+            urls.append(url)
+    country, _path = _infer_lead_country(_contact_text(loaded.get("电话")), urls, evidence or "")
+    region = _format_lead_region(country)
+    if region:
+        fields["地区"] = region
 
 
 
@@ -4872,6 +5046,88 @@ _PHONE_BARE_RE = re.compile(
     r"(?:\+\d{1,3}[\s.\-]?)?(?:\(\d{1,5}\)[\s.\-]?)?\d{2,5}(?:[\s\-]\d{2,5}){2,4}"
 )
 _TEL_HREF_RE = re.compile(r'tel:\s*([+"\d][\d\s().\-]{6,}\d)', re.I)
+# 日期形状不是电话。连字符日期会被裸号码正则命中，点号日期会从 tel: 整段收下。
+_DATE_SHAPED_RE = re.compile(
+    r"\d{4}-\d{1,2}-\d{1,2}|\d{1,2}-\d{1,2}-\d{4}|\d{1,2}\.\d{1,2}\.\d{4}"
+)
+_CONTACT_JOIN = "; "
+_CONTACT_LIMIT = 5
+_FUNC_EMAIL_LOCALS = (
+    "sales", "info", "contact", "enquiries", "inquiry", "inquiries",
+    "office", "admin", "export", "orders", "hello", "mail",
+)
+
+
+def _is_date_shaped_phone(text: str) -> bool:
+    """候选里出现日期形状则丢弃。去掉空格和开头的 +，tel: 收下的点号日期也算。"""
+    compact = re.sub(r"\s+", "", (text or "").strip()).lstrip("+")
+    return bool(compact and _DATE_SHAPED_RE.search(compact))
+
+
+def _split_contact_values(text: str) -> list:
+    return [part.strip() for part in str(text or "").split(";") if part.strip()]
+
+
+def _rank_emails(values) -> list:
+    """职能邮箱按名单顺序在前，其余按字母序在后；按小写去重。"""
+    found = []
+    seen = set()
+    for value in values:
+        for part in _split_contact_values(value):
+            email = part.lower()
+            if email in seen:
+                continue
+            seen.add(email)
+            found.append(email)
+
+    def sort_key(email):
+        local = email.split("@", 1)[0]
+        if local in _FUNC_EMAIL_LOCALS:
+            return (0, _FUNC_EMAIL_LOCALS.index(local), email)
+        return (1, 0, email)
+
+    found.sort(key=sort_key)
+    return found
+
+
+def _pack_emails(value) -> str:
+    ranked = _rank_emails(value if isinstance(value, (list, tuple)) else [value])
+    return _CONTACT_JOIN.join(ranked[:_CONTACT_LIMIT])
+
+
+def _rank_phones(values) -> list:
+    """去掉日期形状，7–15 位数字。+ 开头优先，同等条件下短的在前。按数字串去重。"""
+    kept = []
+    for value in values:
+        for part in _split_contact_values(value):
+            phone = part.strip()
+            if not phone or _is_date_shaped_phone(phone):
+                continue
+            digits = sum(ch.isdigit() for ch in phone)
+            if not (7 <= digits <= 15):
+                continue
+            kept.append(phone)
+    kept.sort(key=lambda phone: (0 if phone.startswith("+") else 1, len(phone), phone))
+    out = []
+    seen_text = set()
+    seen_digits = set()
+    for phone in kept:
+        if phone in seen_text:
+            continue
+        digits = "".join(ch for ch in phone if ch.isdigit())
+        if digits in seen_digits:
+            continue
+        seen_text.add(phone)
+        seen_digits.add(digits)
+        out.append(phone)
+        if len(out) >= _CONTACT_LIMIT:
+            break
+    return out
+
+
+def _pack_phones(value) -> str:
+    ranked = _rank_phones(value if isinstance(value, (list, tuple)) else [value])
+    return _CONTACT_JOIN.join(ranked)
 # 反爬 / JS 挑战页特征：这类页不含真实联系方式，直接跳过不解析
 _ANTIBOT_CHALLENGE_RE = re.compile(
     r"sgcaptcha|cf-challenge|cloudflare|checking your browser|enable javascript and (?:re)?check|captcha",
@@ -4950,24 +5206,15 @@ def _parse_contact_html(html: str, host: str) -> dict:
         if not _is_valid_email(el):
             continue
         local = el.split("@", 1)[0]
-        if local in ("sales", "info", "contact", "enquiries", "inquiry", "inquiries",
-                     "office", "admin", "export", "orders", "hello", "mail"):
+        if local in _FUNC_EMAIL_LOCALS:
             func.append(el)
         else:
             other.append(el)
-    if func:
-        out["email"] = func[0]
-    elif other:
-        out["email"] = other[0]
-    # 2) 电话：优先 tel: 链接，其次正文号码（取最短、最像电话的，避免抓到长串页脚）
-    tel_hrefs = _TEL_HREF_RE.findall(html)
-    tel_hrefs = [t.strip().strip('"').strip() for t in tel_hrefs if sum(c.isdigit() for c in t) >= 7]
-    if tel_hrefs:
-        out["phone"] = tel_hrefs[0]
-    else:
-        cands = [c.strip() for c in _PHONE_BARE_RE.findall(html) if 7 <= sum(c.isdigit() for c in c) <= 15]
-        if cands:
-            out["phone"] = sorted(cands, key=len)[0]
+    out["email"] = _pack_emails(func + other)
+    # 2) 电话：tel: 与正文号码一起收集。日期形状丢掉，+ 开头优先，其余取短。
+    tel_hrefs = [t.strip().strip('"').strip() for t in _TEL_HREF_RE.findall(html)]
+    bare = [c.strip() for c in _PHONE_BARE_RE.findall(html)]
+    out["phone"] = _pack_phones(tel_hrefs + bare)
     # 3) LinkedIn 公司主页
     m = _CONTACT_LINKEDIN_RE.search(html)
     if m:
@@ -5043,6 +5290,8 @@ def _fetch_official_site_contacts(website: str, company: str = "", *, contact_on
             continue
         candidates.append(root + path)
     seen_pages = set()
+    found_emails = []
+    found_phones = []
     import time as _time
     from app.judge.fetch_guard import FetchRefusal
     deadline = _time.time() + 30
@@ -5058,6 +5307,8 @@ def _fetch_official_site_contacts(website: str, company: str = "", *, contact_on
         except FetchRefusal as refusal:
             if refusal.kind == "antibot":
                 result["antibot"] = True
+            result["email"] = _pack_emails(found_emails)
+            result["phone"] = _pack_phones(found_phones)
             return result
         except Exception:
             continue
@@ -5072,18 +5323,16 @@ def _fetch_official_site_contacts(website: str, company: str = "", *, contact_on
         if info.get("parking"):
             result["antibot"] = True
             continue
-        if info["email"] and not result["email"]:
-            result["email"] = info["email"]
-            result["email_page"] = url
-        if info["phone"] and not result["phone"]:
-            result["phone"] = info["phone"]
+        if info["email"]:
+            found_emails.append(info["email"])
+            if not result.get("email_page"):
+                result["email_page"] = url
+        if info["phone"]:
+            found_phones.append(info["phone"])
         if info["linkedin"] and not result["linkedin"]:
             result["linkedin"] = info["linkedin"]
         if info["decision_maker"] and not result["decision_maker"]:
             result["decision_maker"] = info["decision_maker"]
-        # 首页若已拿到邮箱+电话即可提前收工，减少请求
-        if result["email"] and result["phone"]:
-            break
         # 从首页导航里再发现同域联系/关于链接（最多补 6 个，含多语言）
         # contact_only 不再收集关于页链接。
         if len(seen_pages) <= 1:
@@ -5103,6 +5352,8 @@ def _fetch_official_site_contacts(website: str, company: str = "", *, contact_on
                         continue
                     if full not in seen_pages:
                         candidates.append(full)
+    result["email"] = _pack_emails(found_emails)
+    result["phone"] = _pack_phones(found_phones)
     return result
 
 
@@ -6175,6 +6426,7 @@ def _write_judge_fields(record_id: str, verdict: str, role: str, evidence: str,
     company = (company or "").strip()
     if company:
         fields["公司/机构"] = company
+    _fill_unknown_region(record_id, fields, site, current_site, evidence)
     _update_leads_record(record_id, fields)
 
 
@@ -6497,10 +6749,10 @@ def _auto_enrich_one(job: dict) -> bool:
             return False
         update = {}
         if contacts.get("email"):
-            update["联系邮箱"] = contacts["email"]
+            update["联系邮箱"] = _pack_emails(contacts["email"])
             update["邮箱来源"] = contacts.get("email_page") or website
         if contacts.get("phone") and not str(_tv(fields.get("电话")) or "").strip():
-            update["电话"] = contacts["phone"]
+            update["电话"] = _pack_phones(contacts["phone"])
         if contacts.get("linkedin") and not str(_tv(fields.get("LinkedIn")) or "").strip():
             update["LinkedIn"] = contacts["linkedin"]
         if contacts.get("decision_maker") and not str(_tv(fields.get("决策人")) or "").strip():
@@ -7300,6 +7552,83 @@ def _ensure_emails_table():
     return _emails_table_id
 
 
+def _ensure_email_source_field(tid: str):
+    """开发信记录表补文本字段「来源」。已有则跳过，失败不阻断发信留痕。"""
+    try:
+        resp = _feishu_api(
+            "GET", f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/fields?page_size=100")
+        names = {f.get("field_name", "") for f in resp.get("data", {}).get("items", [])}
+        if "来源" in names:
+            return
+        _feishu_api(
+            "POST", f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/fields",
+            {"field_name": "来源", "type": 1})
+    except Exception as e:
+        print(f"[emails] 补「来源」字段失败: {e}")
+
+
+def _record_assistant_outreach(record_id: str, recipient: str, subject: str,
+                               body: str, sender_email: str = ""):
+    """邮件助手对线索发信成功后写一次：开发信记录 + 线索发信次数/时间/跟进状态。
+
+    调用方必须已经确认 SMTP 成功。读不到线索则整段不写。记录和计数各写一次，
+    其中一步失败不再重试，也不回滚已经发出的邮件。
+    """
+    fields = _load_lead_fields(record_id)
+    if fields is None:
+        print(f"[mails] 线索不存在，跳过发信留痕 {record_id}")
+        return
+    company = str(_tv(fields.get("公司/机构")) or "").strip()
+    now_bj = datetime.now(timezone(timedelta(hours=8)))
+    sent_at = now_bj.strftime("%Y-%m-%d %H:%M:%S")
+    sent_min = now_bj.strftime("%Y-%m-%d %H:%M")
+    sender = (sender_email or "").strip()
+    try:
+        tid = _ensure_emails_table()
+        _ensure_email_source_field(tid)
+        email_fields = {
+            "客户公司": company,
+            "收件邮箱": recipient,
+            "主题": subject,
+            "正文": body,
+            "发件人": sender,
+            "发送状态": "成功",
+            "发送时间": sent_at,
+            "线索record_id": record_id,
+            "来源": "邮件助手",
+        }
+        resp = _feishu_api(
+            "POST", f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records",
+            {"fields": email_fields})
+        if resp.get("code") not in (0, None):
+            email_fields.pop("来源", None)
+            resp = _feishu_api(
+                "POST", f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records",
+                {"fields": email_fields})
+            if resp.get("code") not in (0, None):
+                raise RuntimeError(resp.get("msg") or "开发信记录写入失败")
+    except Exception as e:
+        print(f"[mails] 开发信记录落库失败（邮件已发送，{record_id}）: {e}")
+    try:
+        old_count = 0
+        old_val = fields.get("发信次数")
+        if old_val not in (None, ""):
+            old_count = int(float(str(_tv(old_val)).strip() or 0))
+        ltid = _ensure_leads_table()
+        _feishu_api(
+            "PUT",
+            f"/bitable/v1/apps/{FEISHU_ATK}/tables/{ltid}/records/{record_id}",
+            {"fields": {
+                "跟进状态": "开发信已发",
+                "发件邮箱": sender,
+                "最近发信时间": sent_min,
+                "发信次数": old_count + 1,
+            }})
+        _invalidate_leads_cache()
+    except Exception as e:
+        print(f"[mails] 更新线索跟进字段失败（{record_id}，邮件已发送）: {e}")
+
+
 def _norm_email_record(rec: dict) -> dict:
     """飞书开发信记录 -> 归一化英文字段（供前端使用，另附 record_id）。"""
     fl = rec.get("fields", {})
@@ -7314,6 +7643,7 @@ def _norm_email_record(rec: dict) -> dict:
         "sent_at": _tv(fl.get("发送时间")),
         "lead_record_id": _tv(fl.get("线索record_id")),
         "generated_by": _tv(fl.get("生成方式")),
+        "source": _tv(fl.get("来源")),
     }
 
 
@@ -8262,9 +8592,9 @@ async def api_leads_enrich(record_id: str, req: Optional[EnrichLeadRequest] = No
             if enriched.get("industry"):
                 update_fields["行业"] = enriched["industry"]
             if enriched.get("email_pattern"):
-                update_fields["邮箱格式"] = enriched["email_pattern"]
+                update_fields["邮箱格式"] = _pack_emails(enriched["email_pattern"])
             if enriched.get("phone"):
-                update_fields["电话"] = enriched["phone"]
+                update_fields["电话"] = _pack_phones(enriched["phone"])
             if enriched.get("decision_maker"):
                 update_fields["决策人"] = enriched["decision_maker"]
             if enriched.get("linkedin"):
@@ -8299,12 +8629,12 @@ async def api_leads_enrich(record_id: str, req: Optional[EnrichLeadRequest] = No
             if deep.get("linkedin"):
                 update_fields["LinkedIn"] = deep["linkedin"]
             if deep.get("phone"):
-                update_fields["电话"] = deep["phone"]
+                update_fields["电话"] = _pack_phones(deep["phone"])
             if deep.get("import_record"):
                 update_fields["进口记录"] = deep["import_record"]
             # 深度补搜也回写邮箱和官网（与批量路径保持一致）
             if deep.get("email"):
-                update_fields["联系邮箱"] = deep["email"]
+                update_fields["联系邮箱"] = _pack_emails(deep["email"])
                 update_fields["邮箱来源"] = website or ""
             # 官网：优先用 deep 返回值，否则用调用时传入的 website（可能来自原文链接）
             if deep.get("website"):
