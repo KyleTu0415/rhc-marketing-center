@@ -68,16 +68,44 @@ def summarize(rows, total, elapsed, dry_run):
     print(f"耗时: {elapsed:.1f} 秒")
 
 
+def _wanted_companies(raw: str) -> set:
+    return {part.strip().casefold() for part in (raw or "").split(",") if part.strip()}
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--dry-run", action="store_true", help="只统计，不写回飞书")
+    parser.add_argument("--companies", default="", help="逗号分隔的公司名，精确匹配「公司/机构」")
     args = parser.parse_args()
 
     from app import main as app_main
 
     leads = app_main._fetch_leads(force_refresh=True)
+    fetched = len(leads)
+    names_by_id = {}
+    if args.companies:
+        wanted = _wanted_companies(args.companies)
+        matched = []
+        seen = set()
+        for rec in leads:
+            name = app_main._stored_company_name(rec).strip()
+            key = name.casefold()
+            if key not in wanted:
+                continue
+            matched.append(rec)
+            seen.add(key)
+            record_id = str(rec.get("record_id") or rec.get("_record_id") or "").strip()
+            if record_id:
+                names_by_id[record_id] = name
+        leads = matched
+        missing = sorted(wanted - seen)
+        if missing:
+            print(f"未匹配公司名: {', '.join(missing)}", flush=True)
     total = len(leads)
-    print(f"读到 {total} 条，开始重判", flush=True)
+    if args.companies:
+        print(f"读到 {fetched} 条，公司名过滤后 {total} 条，开始重判", flush=True)
+    else:
+        print(f"读到 {total} 条，开始重判", flush=True)
     rows = []
     lock = threading.Lock()
     started = time.perf_counter()
@@ -89,6 +117,17 @@ def main():
             with lock:
                 rows.append((verdict, evidence or ""))
                 done = len(rows)
+            if args.companies:
+                reason = app_main._local_exclude_reason({
+                    "线索标题": "已入库",
+                    "官网": site or "https://kept.local",
+                    "判型角色": role,
+                })
+                print(
+                    "%s | 判型结果=%s | 判型角色=%s | 判型证据=%s | 系统排除=%s"
+                    % (names_by_id.get(record_id, record_id), verdict, role, evidence or "", reason or "空"),
+                    flush=True,
+                )
             if done % 25 == 0 or done == total:
                 print(f"已判 {done}/{total}", flush=True)
 
@@ -100,6 +139,9 @@ def main():
 
     app_main.judge_new_leads(leads)
     fresh = app_main._fetch_leads(force_refresh=True)
+    if args.companies:
+        keep = set(names_by_id)
+        fresh = [item for item in fresh if str(item.get("record_id") or "") in keep]
     written = [(item.get("判型结果") or "", item.get("判型证据") or "") for item in fresh]
     summarize(written, len(fresh), time.perf_counter() - started, dry_run=False)
 

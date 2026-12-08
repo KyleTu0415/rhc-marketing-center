@@ -174,6 +174,7 @@ china_vendor_domains:
   - ysenmed.com
   - gzysenmed.com
   - ysenmedveterinary.com
+  - yuesenmed.com
 
 # 内容站黑名单（媒体、论坛、学术、社交、翻译、电商平台）
 # 教训：不要放公司名进来，sanitavet 就是这么被误杀的
