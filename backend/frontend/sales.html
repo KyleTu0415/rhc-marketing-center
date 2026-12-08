@@ -584,7 +584,10 @@ function showAntibotGuide(opts){
       </div>
       <div class="card-body" style="padding-top:0">
         <div id="search-progress-line" class="search-progress-line"></div>
-        <div id="public-pool-filters" style="display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:10px 0 12px;font-size:12.5px"></div>
+        <div id="public-pool-filters" class="mc-filters" style="display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:10px 0 12px;font-size:12.5px">
+          <span id="public-pool-filter-segs" style="display:contents"></span>
+          <label>公司名 <input type="search" id="public-pool-q" placeholder="模糊匹配" oninput="renderPublicPool()"></label>
+        </div>
         <div id="public-pool-list">
           <div class="loading-state"><div class="spin"></div><div>正在加载信号库…</div></div>
         </div>
@@ -612,7 +615,7 @@ function showAntibotGuide(opts){
     </div>
     <div class="card">
       <div class="card-header">
-        <h3>私海客户列表</h3>
+        <h3>客户列表</h3>
         <span class="card-sub" id="mc-stats">加载中…</span>
       </div>
       <div class="card-body">
@@ -3179,7 +3182,7 @@ function _withinPoolTime(poolTime,mode){
   return true;
 }
 function renderPoolFilters(){
-  var box=document.getElementById('public-pool-filters');
+  var box=document.getElementById('public-pool-filter-segs');
   if(!box)return;
   function seg(label,key,opts){
     var h='<span style="color:var(--color-text-tertiary)">'+label+'</span>';
@@ -3205,9 +3208,11 @@ function renderPoolFilters(){
   });
 }
 function applyPoolFilters(leads){
+  var q=((document.getElementById('public-pool-q')||{}).value||'').trim().toLowerCase();
   return leads.filter(function(ld){
     var n=normalizeLead(ld);
     if(!_withinPoolTime(n.poolTime,poolFilter.time))return false;
+    if(q&&String(n.company||'').toLowerCase().indexOf(q)<0)return false;
     return true;
   });
 }
@@ -3272,7 +3277,9 @@ function renderPublicPool(){
     return;
   }
   if(!filtered.length){
-    el.innerHTML='<div class="empty-state" style="padding:32px 20px"><div class="es-icon">🔎</div><div class="es-title">当前筛选下没有线索</div><div class="es-desc">试试把入池时间改回「全部」。</div></div>';
+    var q=((document.getElementById('public-pool-q')||{}).value||'').trim();
+    var hint=q?'试试清空公司名，或把入池时间改回「全部」。':'试试把入池时间改回「全部」。';
+    el.innerHTML='<div class="empty-state" style="padding:32px 20px"><div class="es-icon">🔎</div><div class="es-title">当前筛选下没有线索</div><div class="es-desc">'+hint+'</div></div>';
     return;
   }
   var week=[],hist=[];
@@ -3595,6 +3602,11 @@ var mcFilter={status:'all',role:'all',time:'all'};
 var mcDrawerRid='';
 var MC_FOLLOW=['待开发','开发信已发','客户已回','洽谈中','已成交','已搁置'];
 function mcDash(v){return (v==null||String(v).trim()==='')?'—':esc(String(v));}
+function mcDateOnly(v){
+  var s=(v==null?'':String(v)).trim();
+  if(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(s)) return esc(s.slice(0,10));
+  return mcDash(v);
+}
 function mcCountText(n){
   var v=n.sentCount;
   if(v==null||String(v).trim()===''||Number(v)===0)return '—';
@@ -3685,7 +3697,7 @@ function renderMyCustomers(){
       '<td>'+followStatusTagHtml(n.followStatus)+'</td>'+
       '<td>'+mcCountText(n)+'</td>'+
       '<td>'+mcDash(n.lastSentAt)+'</td>'+
-      '<td>'+mcDash(n.claimedAt)+'</td>'+
+      '<td>'+mcDateOnly(n.claimedAt)+'</td>'+
       '<td><button type="button" class="btn btn-outline btn-sm" data-mc-open="'+rid+'">查看</button></td>'+
     '</tr>';
   }
@@ -3696,7 +3708,7 @@ function renderMyCustomers(){
       '<div class="mc-mcard-top"><span class="mc-ellipsis" title="'+esc(n.company)+'">'+esc(n.company)+'</span>'+
       '<button type="button" class="btn btn-outline btn-sm" data-mc-open="'+rid+'">查看</button></div>'+
       '<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">'+mcRoleTag(n.role)+followStatusTagHtml(n.followStatus)+'</div>'+
-      '<div style="margin-top:6px;font-size:12px;color:var(--color-text-secondary)">'+mcDash(n.country)+' · 认领 '+mcDash(n.claimedAt)+'</div>'+
+      '<div style="margin-top:6px;font-size:12px;color:var(--color-text-secondary)">'+mcDash(n.country)+' · 认领 '+mcDateOnly(n.claimedAt)+'</div>'+
     '</div>';
   }
   var html='<div class="mc-table-scroll"><table class="mc-table"><thead><tr>'+
@@ -4019,9 +4031,9 @@ function renderAllLeads(){
       '<td>'+mcRoleTag(n.role)+'</td>'+
       '<td>'+mcDash(n.claimStatus||'未认领')+'</td>'+
       '<td>'+mcDash(n.claimer)+'</td>'+
-      '<td>'+mcDash(n.claimedAt)+'</td>'+
+      '<td>'+mcDateOnly(n.claimedAt)+'</td>'+
       '<td>'+mcDash(excluded)+'</td>'+
-      '<td>'+mcDash(n.poolTime)+'</td>'+
+      '<td>'+mcDateOnly(n.poolTime)+'</td>'+
       '<td>'+allLeadsActions(n)+'</td>'+
     '</tr>';
   }
@@ -4031,7 +4043,7 @@ function renderAllLeads(){
     return '<div class="mc-mcard">'+
       '<div class="mc-mcard-top"><span class="mc-ellipsis" title="'+esc(n.company)+'">'+esc(n.company)+'</span>'+mcDash(n.verdict)+'</div>'+
       '<div style="margin-top:6px;font-size:12px;color:var(--color-text-secondary)">'+mcRoleTag(n.role)+
-        ' · '+mcDash(n.claimStatus||'未认领')+' · '+mcDash(n.claimer)+' · '+mcDash(n.claimedAt)+' · 排除 '+mcDash(excluded)+' · '+mcDash(n.poolTime)+'</div>'+
+        ' · '+mcDash(n.claimStatus||'未认领')+' · '+mcDash(n.claimer)+' · '+mcDateOnly(n.claimedAt)+' · 排除 '+mcDash(excluded)+' · '+mcDateOnly(n.poolTime)+'</div>'+
       '<div style="margin-top:8px">'+allLeadsActions(n)+'</div>'+
     '</div>';
   }

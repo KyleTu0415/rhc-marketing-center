@@ -5068,11 +5068,23 @@ _CONTACT_EMAIL_BLOCK = (
 _CONTACT_PHONE_RE = re.compile(
     r"(?:tel:|call(?:\s+us)?[:\s]|phone[:\s]|\+?\d[\d\s().\-]{7,}\d)"
 )
-# 裸电话必须带分隔结构（+国家码 / (区号) / 空格或连字符分段），避免把 JS 时间戳(1789...180)、版本号误判为电话
+# 裸电话必须带分隔结构（+国家码 / (区号) / 空格或连字符分段），避免把 JS 时间戳(1789...180)、版本号误判为电话。
+# 首段允许 1 位，否则 +961 1 49 77 40 这种区号后紧跟 1 位的号码会被漏掉。
+# 段与段之间只吃空格、制表符和连字符，不跨行，避免把下一行号码粘进来。
+# 碎片不靠这里挡：无标签且不足 10 位的，在候选筛选里丢掉。
 _PHONE_BARE_RE = re.compile(
-    r"(?:\+\d{1,3}[\s.\-]?)?(?:\(\d{1,5}\)[\s.\-]?)?\d{2,5}(?:[\s\-]\d{2,5}){2,4}"
+    r"(?:\+\d{1,3}[\s.\-]?)?(?:\(\d{1,5}\)[\s.\-]?)?\d{1,5}(?:[ \t\-]\d{2,5}){2,4}"
 )
 _TEL_HREF_RE = re.compile(r'tel:\s*([+"\d][\d\s().\-]{6,}\d)', re.I)
+# 号码左侧通话标签。tel 覆盖 TEL / Tel / TEL:，gsm / phone 不区分大小写。
+_PHONE_CALL_LABEL_RE = re.compile(
+    r"(?<![A-Za-z])(?:tel(?:ephone)?|gsm|phone|gọi)(?![A-Za-z])|电话",
+    re.I,
+)
+_PHONE_FAX_LABEL_RE = re.compile(
+    r"(?<![A-Za-z])(?:faks|fax)(?![A-Za-z])|传真",
+    re.I,
+)
 # 日期形状不是电话。连字符日期会被裸号码正则命中，点号日期会从 tel: 整段收下。
 _DATE_SHAPED_RE = re.compile(
     r"\d{4}-\d{1,2}-\d{1,2}|\d{1,2}-\d{1,2}-\d{4}|\d{1,2}\.\d{1,2}\.\d{4}"
@@ -5122,27 +5134,107 @@ def _pack_emails(value) -> str:
     return _CONTACT_JOIN.join(ranked[:_CONTACT_LIMIT])
 
 
+def _phone_digits(phone: str) -> str:
+    return "".join(ch for ch in (phone or "") if ch.isdigit())
+
+
+def _phone_left_text(text: str, start: int, limit: int = 30) -> str:
+    """号码左侧约 30 个可见字符。先多看一段再去掉标签，避免 HTML 把 TEL 挤出窗口。
+    只看左侧：右侧往往是下一条的 FAKS，不能拿来否决当前这个 TEL。"""
+    chunk = text[max(0, start - 160):start]
+    chunk = re.sub(r"<[^>]+>", " ", chunk)
+    chunk = re.sub(r"\s+", " ", chunk)
+    return chunk[-limit:]
+
+
+def _phone_left_kind(window: str) -> str:
+    """左侧最近的标签。fax 优先于更远的通话标签，通话标签优先于更远的传真。"""
+    best = None
+    for kind, cre in (("fax", _PHONE_FAX_LABEL_RE), ("call", _PHONE_CALL_LABEL_RE)):
+        for match in cre.finditer(window or ""):
+            if best is None or match.start() >= best[0]:
+                best = (match.start(), kind)
+    return best[1] if best else ""
+
+
+def _inspect_phone_candidates(html: str) -> list:
+    """按页面位置列出电话候选。decision 为 keep 或 skip。
+    tel: 最高；左侧通话标签次之；+ 区号再次；无标签则纯数字至少 10 位才留。"""
+    text = html or ""
+    items = []
+    for match in _TEL_HREF_RE.finditer(text):
+        phone = match.group(1).strip().strip('"').strip()
+        digits = _phone_digits(phone)
+        if not phone or _is_date_shaped_phone(phone):
+            items.append({"phone": phone, "decision": "skip", "reason": "date", "tier": None})
+            continue
+        if not (7 <= len(digits) <= 15):
+            items.append({"phone": phone, "decision": "skip", "reason": "digit_count", "tier": None})
+            continue
+        items.append({"phone": phone, "decision": "keep", "reason": "tel", "tier": 0})
+    for match in _PHONE_BARE_RE.finditer(text):
+        phone = match.group(0).strip()
+        digits = _phone_digits(phone)
+        if not phone or _is_date_shaped_phone(phone):
+            items.append({"phone": phone, "decision": "skip", "reason": "date", "tier": None})
+            continue
+        kind = _phone_left_kind(_phone_left_text(text, match.start()))
+        if kind == "fax":
+            items.append({"phone": phone, "decision": "skip", "reason": "fax", "tier": None})
+            continue
+        if not (7 <= len(digits) <= 15):
+            items.append({"phone": phone, "decision": "skip", "reason": "digit_count", "tier": None})
+            continue
+        if kind == "call":
+            items.append({"phone": phone, "decision": "keep", "reason": "call_label", "tier": 1})
+        elif phone.startswith("+"):
+            items.append({"phone": phone, "decision": "keep", "reason": "plus", "tier": 2})
+        elif len(digits) >= 10:
+            items.append({"phone": phone, "decision": "keep", "reason": "long_bare", "tier": 3})
+        else:
+            items.append({"phone": phone, "decision": "skip", "reason": "unlabeled_short", "tier": None})
+    return items
+
+
+def _collect_phone_candidates(html: str) -> list:
+    return [
+        (item["tier"], item["phone"])
+        for item in _inspect_phone_candidates(html)
+        if item["decision"] == "keep"
+    ]
+
+
 def _rank_phones(values) -> list:
-    """去掉日期形状，7–15 位数字。+ 开头优先，同等条件下短的在前。按数字串去重。"""
-    kept = []
+    """tel: > 通话标签 > +区号 > 其余。同级位数多的在前。按数字串去重，最多 5 条。
+    带来源档位的元组沿用该档；已经收进结果的纯字符串只排序，不再按无标签短号丢掉。"""
+    ranked = []
+    order = 0
     for value in values:
-        for part in _split_contact_values(value):
-            phone = part.strip()
+        if isinstance(value, tuple) and len(value) == 2 and isinstance(value[0], int):
+            parts = [(value[0], str(value[1]).strip())]
+        else:
+            parts = []
+            for part in _split_contact_values(value):
+                phone = part.strip()
+                if phone.startswith("+"):
+                    tier = 2
+                else:
+                    tier = 3
+                parts.append((tier, phone))
+        for tier, phone in parts:
+            order += 1
             if not phone or _is_date_shaped_phone(phone):
                 continue
-            digits = sum(ch.isdigit() for ch in phone)
-            if not (7 <= digits <= 15):
+            digits = _phone_digits(phone)
+            if not (7 <= len(digits) <= 15):
                 continue
-            kept.append(phone)
-    kept.sort(key=lambda phone: (0 if phone.startswith("+") else 1, len(phone), phone))
+            ranked.append((tier, -len(digits), order, phone, digits))
+    ranked.sort(key=lambda item: (item[0], item[1], item[2]))
     out = []
     seen_text = set()
     seen_digits = set()
-    for phone in kept:
-        if phone in seen_text:
-            continue
-        digits = "".join(ch for ch in phone if ch.isdigit())
-        if digits in seen_digits:
+    for _tier, _neg, _order, phone, digits in ranked:
+        if phone in seen_text or digits in seen_digits:
             continue
         seen_text.add(phone)
         seen_digits.add(digits)
@@ -5238,10 +5330,8 @@ def _parse_contact_html(html: str, host: str) -> dict:
         else:
             other.append(el)
     out["email"] = _pack_emails(func + other)
-    # 2) 电话：tel: 与正文号码一起收集。日期形状丢掉，+ 开头优先，其余取短。
-    tel_hrefs = [t.strip().strip('"').strip() for t in _TEL_HREF_RE.findall(html)]
-    bare = [c.strip() for c in _PHONE_BARE_RE.findall(html)]
-    out["phone"] = _pack_phones(tel_hrefs + bare)
+    # 2) 电话：tel: 最高，左侧通话标签次之，传真跳过，无标签短号丢掉。
+    out["phone"] = _pack_phones(_collect_phone_candidates(txt))
     # 3) LinkedIn 公司主页
     m = _CONTACT_LINKEDIN_RE.search(html)
     if m:
