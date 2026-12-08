@@ -173,7 +173,8 @@ a.news-card-title:hover{color:var(--color-primary)}
   <button class="topbar-back" onclick="location.href='panel.html'">← 返回门户</button>
 </div>
 
-<div class="page">
+<!-- 演示版隐藏 2026-12-09，含市场洞察 -->
+<div class="page" style="display:none">
   <div class="board-toolbar">
     <div class="board-meta">
       <span>共 <strong id="board-count"></strong> 条 · 最近更新 <strong id="board-latest"></strong></span>
@@ -225,6 +226,8 @@ a.news-card-title:hover{color:var(--color-primary)}
 <div class="toast" id="toast"></div>
 
 <script src="assets/rhc-config.js?v=20260903b"></script>
+<!-- 演示版隐藏 2026-12-09，含市场洞察：新闻中心不拉 /api/insights -->
+<script>window.__RHC_SKIP_INSIGHT_PULL = true;</script>
 <script src="assets/rhc-insights.js?v=20260903a"></script>
 <script>
 /* ============================================================
@@ -535,6 +538,8 @@ function onScroll() {
 }
 
 document.addEventListener('DOMContentLoaded', function(){
+  // 演示版隐藏 2026-12-09，含市场洞察。本页自己的首拉和 10 分钟轮询一并停掉。
+  if (window.__RHC_SKIP_INSIGHT_PULL) return;
   // 数据唯一来源为后端 /api/insights；加载期间显示 loading，不用本地快照
   document.getElementById('load-status').innerHTML = '<span class="spinner"></span>正在加载新闻...';
   window.addEventListener('scroll', onScroll);

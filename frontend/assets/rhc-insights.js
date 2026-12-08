@@ -24,6 +24,8 @@ var RHC_INSIGHT_DATA = [];
  * ============================================================ */
 (function () {
   if (location.pathname.indexOf('insights.html') !== -1) return;
+  // 演示版隐藏 2026-12-09，含市场洞察。门户设了该标记后不拉 /api/insights，也不做 10 分钟轮询。
+  if (window.__RHC_SKIP_INSIGHT_PULL) return;
 
   var POLL_INTERVAL = 10 * 60 * 1000;
   var _lastSig = null;
