@@ -5071,7 +5071,7 @@ _CONTACT_PHONE_RE = re.compile(
 # 裸电话必须带分隔结构（+国家码 / (区号) / 空格或连字符分段），避免把 JS 时间戳(1789...180)、版本号误判为电话。
 # 首段允许 1 位，否则 +961 1 49 77 40 这种区号后紧跟 1 位的号码会被漏掉。
 # 段与段之间只吃空格、制表符和连字符，不跨行，避免把下一行号码粘进来。
-# 碎片不靠这里挡：无标签且不足 10 位的，在候选筛选里丢掉。
+# 无标签的本土号一律不收，只留 + 开头或 tel:/通话标签邻近的号码。
 _PHONE_BARE_RE = re.compile(
     r"(?:\+\d{1,3}[\s.\-]?)?(?:\(\d{1,5}\)[\s.\-]?)?\d{1,5}(?:[ \t\-]\d{2,5}){2,4}"
 )
@@ -5159,7 +5159,7 @@ def _phone_left_kind(window: str) -> str:
 
 def _inspect_phone_candidates(html: str) -> list:
     """按页面位置列出电话候选。decision 为 keep 或 skip。
-    tel: 最高；左侧通话标签次之；+ 区号再次；无标签则纯数字至少 10 位才留。"""
+    tel: 最高；左侧通话标签次之；+ 区号再次。不是 + 开头、也没有 tel:/通话标签的本土号一律拒。"""
     text = html or ""
     items = []
     for match in _TEL_HREF_RE.finditer(text):
@@ -5189,10 +5189,8 @@ def _inspect_phone_candidates(html: str) -> list:
             items.append({"phone": phone, "decision": "keep", "reason": "call_label", "tier": 1})
         elif phone.startswith("+"):
             items.append({"phone": phone, "decision": "keep", "reason": "plus", "tier": 2})
-        elif len(digits) >= 10:
-            items.append({"phone": phone, "decision": "keep", "reason": "long_bare", "tier": 3})
         else:
-            items.append({"phone": phone, "decision": "skip", "reason": "unlabeled_short", "tier": None})
+            items.append({"phone": phone, "decision": "skip", "reason": "unlabeled_local", "tier": None})
     return items
 
 
@@ -5205,30 +5203,27 @@ def _collect_phone_candidates(html: str) -> list:
 
 
 def _rank_phones(values) -> list:
-    """tel: > 通话标签 > +区号 > 其余。同级位数多的在前。按数字串去重，最多 5 条。
-    带来源档位的元组沿用该档；已经收进结果的纯字符串只排序，不再按无标签短号丢掉。"""
+    """第一键是置信度档位：tel: > 通话标签 > +区号。第二键位数降序。最多 5 条。
+    元组沿用收集时的档位。已经拼好的字符串不再重算档位：上次把非 + 号一律当成同一档，
+    位数就变成了实际主键，短的标签号会排到长碎片后面。"""
     ranked = []
     order = 0
     for value in values:
         if isinstance(value, tuple) and len(value) == 2 and isinstance(value[0], int):
-            parts = [(value[0], str(value[1]).strip())]
+            parts = [(value[0], str(value[1]).strip(), True)]
         else:
-            parts = []
-            for part in _split_contact_values(value):
-                phone = part.strip()
-                if phone.startswith("+"):
-                    tier = 2
-                else:
-                    tier = 3
-                parts.append((tier, phone))
-        for tier, phone in parts:
+            parts = [(None, part.strip(), False) for part in _split_contact_values(value)]
+        for tier, phone, scored in parts:
             order += 1
             if not phone or _is_date_shaped_phone(phone):
                 continue
             digits = _phone_digits(phone)
             if not (7 <= len(digits) <= 15):
                 continue
-            ranked.append((tier, -len(digits), order, phone, digits))
+            if scored:
+                ranked.append((tier, -len(digits), order, phone, digits))
+            else:
+                ranked.append((0, 0, order, phone, digits))
     ranked.sort(key=lambda item: (item[0], item[1], item[2]))
     out = []
     seen_text = set()
@@ -5330,8 +5325,10 @@ def _parse_contact_html(html: str, host: str) -> dict:
         else:
             other.append(el)
     out["email"] = _pack_emails(func + other)
-    # 2) 电话：tel: 最高，左侧通话标签次之，传真跳过，无标签短号丢掉。
-    out["phone"] = _pack_phones(_collect_phone_candidates(txt))
+    # 2) 电话：tel: 最高，左侧通话标签次之，传真跳过，无标签本土号丢掉。
+    candidates = _collect_phone_candidates(txt)
+    out["phone_candidates"] = candidates
+    out["phone"] = _pack_phones(candidates)
     # 3) LinkedIn 公司主页
     m = _CONTACT_LINKEDIN_RE.search(html)
     if m:
@@ -5444,8 +5441,8 @@ def _fetch_official_site_contacts(website: str, company: str = "", *, contact_on
             found_emails.append(info["email"])
             if not result.get("email_page"):
                 result["email_page"] = url
-        if info["phone"]:
-            found_phones.append(info["phone"])
+        if info.get("phone_candidates"):
+            found_phones.extend(info["phone_candidates"])
         if info["linkedin"] and not result["linkedin"]:
             result["linkedin"] = info["linkedin"]
         if info["decision_maker"] and not result["decision_maker"]:
