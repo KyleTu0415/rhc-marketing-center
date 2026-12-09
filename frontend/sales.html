@@ -131,8 +131,12 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 .ms-qty input[type=number]{width:64px;padding:5px 8px}
 .mail-preview{border:1px solid var(--color-border);border-radius:var(--radius-md);background:#fff;min-height:520px;max-height:none;overflow-y:auto;padding:22px 24px}
 .mail-preview-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;min-height:280px;gap:10px;color:var(--color-text-tertiary)}
-.mail-subject{font-size:14px;font-weight:700;color:var(--color-text);margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--color-border-light);white-space:pre-wrap}
-.mail-body{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;font-size:12.5px;line-height:1.8;color:var(--color-text);white-space:pre-wrap;word-break:break-word}
+#page-mail #mail-customer,#page-mail #mail-recipient,#page-mail #mail-cc{display:block;width:100%;max-width:100%;min-width:0}
+#page-mail #mail-customer{appearance:none;-webkit-appearance:none;background-color:var(--color-surface);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 L6 6.5 L11 1.5' fill='none' stroke='%23666' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center;padding-right:32px}
+.mail-editor{display:none;flex-direction:column;gap:8px;min-height:460px}
+.mail-editor label{font-size:12px;font-weight:600;color:var(--color-text-secondary)}
+#mail-subject-input{font-size:14px;font-weight:700}
+#mail-body-input{flex:1;min-height:340px;resize:vertical;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;font-size:12.5px;line-height:1.8}
 .mail-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap;align-items:center}
 #mail-confirm-btn:disabled{opacity:.45;background:var(--color-border);border-color:var(--color-border);color:var(--color-text-tertiary);cursor:not-allowed}
 .mail-footnote{margin-top:14px;font-size:11px;color:var(--color-text-tertiary);background:var(--color-bg);border-radius:var(--radius-sm);padding:10px 14px;line-height:1.7}
@@ -679,10 +683,6 @@ function showAntibotGuide(opts){
               <div class="product-pick" id="mail-product-pick"></div>
             </div>
             <div class="form-group">
-              <label>要点</label>
-              <textarea id="mail-keypoints" rows="4" placeholder="填写客户关注点、报价要点、特殊条款等关键信息"></textarea>
-            </div>
-            <div class="form-group">
               <div class="style-panel" id="mail-style-panel">
                 <div class="style-panel-header">
                   <label style="margin:0;display:flex;align-items:center;gap:4px">🎯 客户沟通风格 <span>（AI 推荐，可调整）</span></label>
@@ -708,10 +708,17 @@ function showAntibotGuide(opts){
           </div>
           <div>
             <div class="mail-preview" id="mail-preview">
-              <div class="mail-preview-empty">
+              <div class="mail-preview-empty" id="mail-preview-empty">
                 <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="var(--color-text-tertiary)" stroke-width="1.5"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
                 <div style="font-size:13px;font-weight:500;color:var(--color-text-secondary)">尚未生成邮件</div>
-                <div style="font-size:12px">选择邮件类型与客户，填写要点后点击「生成英文邮件」</div>
+                <div style="font-size:12px">选择邮件类型与客户后点击「生成英文邮件」</div>
+              </div>
+              <div class="mail-editor" id="mail-editor">
+                <label for="mail-subject-input">主题</label>
+                <input type="text" id="mail-subject-input" autocomplete="off" oninput="syncMailDraftFromEditor()">
+                <label for="mail-body-input">正文</label>
+                <textarea id="mail-body-input" oninput="syncMailDraftFromEditor()"></textarea>
+                <div id="mail-preview-recipient" style="margin-top:4px;padding-top:10px;border-top:1px dashed var(--color-border);font-size:12px;color:var(--color-text-tertiary);line-height:1.7">收件邮箱：（未填写）</div>
               </div>
             </div>
             <div class="mail-actions">
@@ -1120,9 +1127,6 @@ var MAIL_TEMPLATES={
     '\n' +
     'All RHC anesthesia and infusion systems carry CE certification, and our anesthesia workstations are manufactured under ISO 13485 quality management. Detailed specification sheets and product images are attached for your review.\n' +
     '\n' +
-    'For your specific points:\n' +
-    '{key_points}\n' +
-    '\n' +
     'As a next step, we would be glad to prepare a formal quotation with FOB/CIF terms based on your target quantity, and to arrange a short online demonstration at a time convenient for you.\n' +
     '\n' +
     'We look forward to your reply.\n' +
@@ -1138,8 +1142,6 @@ var MAIL_TEMPLATES={
     '\n' +
     'Given {customer_name}\'s focus in the veterinary market, we believe the following line-up is particularly relevant to your customers:\n' +
     '{products}\n' +
-    '\n' +
-    '{key_points}\n' +
     '\n' +
     'May we send you our full catalog and distributor pricing this week?\n' +
     '\n' +
@@ -1157,9 +1159,6 @@ var MAIL_TEMPLATES={
     '· Current stock allows priority shipment for the following models:\n' +
     '{products}\n' +
     '\n' +
-    'In addition, to address the points you raised earlier:\n' +
-    '{key_points}\n' +
-    '\n' +
     'There is no urgency on your side — please let us know if any specifications or terms need further clarification, and we will adjust the offer accordingly.\n' +
     '\n' +
     'Best regards,\n' +
@@ -1176,9 +1175,6 @@ var MAIL_TEMPLATES={
     '· Trade terms: CIF/FOB as specified in the attached PI\n' +
     '· Payment: 30% deposit by T/T, balance before shipment\n' +
     '· Lead time: within 15 working days after receipt of deposit\n' +
-    '\n' +
-    'Key points included in this offer:\n' +
-    '{key_points}\n' +
     '\n' +
     'The attached PI contains full product specifications, quantities, unit prices, total amount, packing information and our bank details. To proceed, please countersign and return the PI, or arrange the 30% deposit, and we will immediately confirm production and shipping schedule.\n' +
     '\n' +
@@ -1496,13 +1492,24 @@ function buildFallbackMail(ctx){
   var prodLines=ctx.products.length
     ? ctx.products.map(fallbackProductLine).join('\n')
     : '· (No product selected — please add the relevant RHC models.)';
-  var kp=ctx.keyPoints?ctx.keyPoints.split('\n').map(function(s){return '· '+s}).join('\n') : '· (Please confirm your specific requirements so we can tailor the offer.)';
   return tpl
     .replace(/\{customer_name\}/g,ctx.customerName)
     .replace(/\{country\}/g,ctx.country||'your region')
     .replace(/\{products\}/g,prodLines)
-    .replace(/\{key_points\}/g,kp)
     .replace(/\{pi_no\}/g,piNo());
+}
+function syncMailDraftFromEditor(){
+  var editor=document.getElementById('mail-editor');
+  if(!editor||editor.style.display!=='flex')return;
+  var subjectEl=document.getElementById('mail-subject-input');
+  var bodyEl=document.getElementById('mail-body-input');
+  currentMailSubject=subjectEl?subjectEl.value:'';
+  currentMailBody=bodyEl?bodyEl.value:'';
+  currentMailText=(currentMailSubject||currentMailBody)?('Subject: '+currentMailSubject+'\n\n'+currentMailBody):'';
+}
+function readEditedMail(){
+  syncMailDraftFromEditor();
+  return {subject:currentMailSubject||'',body:currentMailBody||''};
 }
 function renderMail(text,source){
   currentMailText=text;
@@ -1517,12 +1524,17 @@ function renderMail(text,source){
   var body=lines.slice(bodyStart).join('\n');
   currentMailSubject=subject;
   currentMailBody=body;
-  var html='';
-  if(subject)html+='<div class="mail-subject">Subject: '+esc(subject)+'</div>';
-  html+='<div class="mail-body">'+esc(body)+'</div>';
+  var empty=document.getElementById('mail-preview-empty');
+  var editor=document.getElementById('mail-editor');
+  var subjectEl=document.getElementById('mail-subject-input');
+  var bodyEl=document.getElementById('mail-body-input');
+  if(subjectEl)subjectEl.value=subject;
+  if(bodyEl)bodyEl.value=body;
+  if(empty)empty.style.display='none';
+  if(editor)editor.style.display='flex';
   currentMailRecipient=readMailRecipient();
-  html+='<div id="mail-preview-recipient" style="margin-top:12px;padding-top:10px;border-top:1px dashed var(--color-border);font-size:12px;color:var(--color-text-tertiary);line-height:1.7">收件邮箱：'+esc(currentMailRecipient||'（未填写）')+'</div>';
-  document.getElementById('mail-preview').innerHTML=html;
+  var line=document.getElementById('mail-preview-recipient');
+  if(line)line.textContent='收件邮箱：'+(currentMailRecipient||'（未填写）');
   var copyBtn=document.getElementById('mail-parts-copy-btn');
   if(copyBtn)copyBtn.style.display='inline-flex';
   resetMailConfirm();
@@ -1549,11 +1561,12 @@ function showMailConfirm(){
   if(btn)btn.style.display='inline-flex';
 }
 function openMailClient(){
-  if(!currentMailText){showToast('请先生成邮件','error');return}
+  var draft=readEditedMail();
+  if(!currentMailText&&!draft.subject&&!draft.body){showToast('请先生成邮件','error');return}
   var to=readMailRecipient();
   if(!to||to.indexOf('@')<0){showToast('请填写收件人邮箱','error');return}
-  var subject=currentMailSubject||'';
-  var body=currentMailBody||currentMailText;
+  var subject=draft.subject;
+  var body=draft.body;
   var href='mailto:'+to+'?subject='+encodeURIComponent(subject)+'&body='+encodeURIComponent(body);
   var cc=readMailCc();
   if(cc)href+='&cc='+encodeURIComponent(cc);
@@ -1561,7 +1574,8 @@ function openMailClient(){
   showMailConfirm();
 }
 function copyMailParts(){
-  var text='收件人：'+readMailRecipient()+'\n主题：'+(currentMailSubject||'')+'\n正文：\n'+(currentMailBody||currentMailText||'');
+  var draft=readEditedMail();
+  var text='收件人：'+readMailRecipient()+'\n主题：'+draft.subject+'\n正文：\n'+draft.body;
   function ok(){showToast('已复制，可粘贴到网页版邮箱','success')}
   function fail(){showToast('复制失败，请手动选择文本复制','error')}
   try{
@@ -1578,14 +1592,15 @@ function confirmMailSent(){
   var btn=document.getElementById('mail-confirm-btn');
   if(btn&&btn.disabled)return;
   if(btn)btn.disabled=true;
+  var draft=readEditedMail();
   fetch('/api/mails/confirm',{
     method:'POST',
     headers:Object.assign({'Content-Type':'application/json'},authHeaders()),
     body:JSON.stringify({
       lead_id:leadId,
       to_addr:readMailRecipient(),
-      subject:currentMailSubject||'',
-      body:currentMailBody||currentMailText||''
+      subject:draft.subject,
+      body:draft.body
     })
   }).then(function(r){
     return r.json().then(function(d){return {status:r.status,data:d}});
@@ -1606,10 +1621,9 @@ function generateMail(){
   var ctx0=getMailCustomer();
   if(!ctx0.name){showToast('请先选择或输入客户','error');return}
   var prods=mailProductSource(getSelectedMailProducts());
-  var keyPoints=document.getElementById('mail-keypoints').value.trim();
   // 读取选中的素材
   var selectedMaterials=RHC_INSIGHT_DATA.filter(function(item){return selectedMaterialIds.indexOf(item.id)!==-1});
-  var ctx={customerName:ctx0.name,country:ctx0.country,products:prods,keyPoints:keyPoints,materials:selectedMaterials};
+  var ctx={customerName:ctx0.name,country:ctx0.country,products:prods,materials:selectedMaterials};
   var prodText=formatMailProductBlock(prods);
   var materialText='';
   if(selectedMaterials.length>0){
@@ -1626,7 +1640,6 @@ function generateMail(){
     (ctx.country?('客户国家/地区：'+ctx.country+'\n'):'')+
     (factLines.length?(factLines.join('\n')+'\n'):'')+
     '相关产品（以下为资料原文，可能含中文）：\n'+prodText+'\n'+
-    '关键要点：'+(keyPoints||'（客户未补充要点，请按通用专业表述处理）')+'\n'+
     (materialText?materialText:'')+
     (styleText?'沟通风格偏好（请严格遵循）：'+styleText+'\n':'')+
     '写作规范（必须遵守）：'+MAIL_TYPES[mailType].rule+'\n'+
@@ -2378,8 +2391,14 @@ function writeLeadMail(rid){
   currentMailSubject='';
   currentMailBody='';
   currentMailRecipient='';
-  var preview=document.getElementById('mail-preview');
-  if(preview)preview.innerHTML='';
+  var empty=document.getElementById('mail-preview-empty');
+  var editor=document.getElementById('mail-editor');
+  var subjectEl=document.getElementById('mail-subject-input');
+  var bodyEl=document.getElementById('mail-body-input');
+  if(subjectEl)subjectEl.value='';
+  if(bodyEl)bodyEl.value='';
+  if(editor)editor.style.display='none';
+  if(empty)empty.style.display='flex';
   var copyBtn=document.getElementById('mail-parts-copy-btn');
   if(copyBtn)copyBtn.style.display='none';
   var sendBtn=document.getElementById('mail-send-btn');
