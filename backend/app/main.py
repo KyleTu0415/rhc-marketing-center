@@ -287,6 +287,57 @@ async def health():
 async def api_health():
     return {"status": "ok"}
 
+class ChatRequest(BaseModel):
+    message: str = ""
+
+
+def _openai_chat_complete(api_key: str, base_url: str, model: str, message: str) -> str:
+    """OpenAI 兼容 /chat/completions。超时 60 秒，失败抛异常，由调用方返回非 200。"""
+    import httpx
+    with httpx.Client(timeout=60) as client:
+        resp = client.post(
+            f"{base_url}/chat/completions",
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "model": model,
+                "messages": [{"role": "user", "content": message}],
+                "temperature": 0.4,
+            },
+        )
+    if resp.status_code != 200:
+        raise RuntimeError(f"LLM HTTP {resp.status_code}")
+    content = resp.json()["choices"][0]["message"]["content"]
+    text = str(content or "").strip()
+    if not text:
+        raise RuntimeError("LLM 返回空内容")
+    return text
+
+
+@app.post("/api/chat")
+async def api_chat(req: ChatRequest):
+    """邮件助手把整段提示词放在 message 里。成功时返回 {reply: 模型原文}。
+    前端 generateMail 依次读 reply/message/response/answer/text，失败（非 200）走本地模板。"""
+    message = (req.message or "").strip()
+    if not message:
+        return JSONResponse({"ok": False, "message": "提示词不能为空"}, status_code=400)
+    api_key = os.getenv("OPENAI_API_KEY", "").strip()
+    base_url = os.getenv("OPENAI_BASE_URL", "").strip().rstrip("/")
+    model = os.getenv("TEXT_MODEL", "").strip()
+    if not api_key or not base_url or not model:
+        return JSONResponse({"ok": False, "message": "模型未配置"}, status_code=503)
+    try:
+        reply = await asyncio.wait_for(
+            asyncio.to_thread(_openai_chat_complete, api_key, base_url, model, message),
+            timeout=60,
+        )
+    except Exception as e:
+        print(f"[chat] 模型调用失败: {type(e).__name__}")
+        return JSONResponse({"ok": False, "message": "模型调用失败"}, status_code=502)
+    return {"reply": reply}
+
 @app.get("/api/judge-version")
 async def api_judge_version():
     from app.judge.judge_v30 import JUDGE_VERSION
