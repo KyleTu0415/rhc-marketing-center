@@ -15,8 +15,10 @@ RHC 业务表底座 —— 客户档案 / 邮件记录 / PI订单（复用订单
 所有表名/table_id 优先按名称查找，找不到再用内置 table_id 常量兜底。
 零新依赖：smtplib/imaplib/ssl 均标准库。
 """
+import html as html_lib
 import json
 import os
+import re
 import time
 import smtplib
 import imaplib
@@ -191,6 +193,7 @@ MAIL_FIELDS = [
     {"field_name": "关联客户", "type": 1},
     {"field_name": "主题", "type": 1},
     {"field_name": "正文摘要", "type": 1},
+    {"field_name": "正文全文", "type": 1},  # 多行文本
     {"field_name": "时间", "type": 1},
     {"field_name": "状态", "type": 3,
      "property": {"options": [{"name": n} for n in
@@ -205,6 +208,7 @@ MAIL_FIELD_MAP = {
     "customer_id": "关联客户",
     "subject": "主题",
     "summary": "正文摘要",
+    "body": "正文全文",
     "time": "时间",
     "status": "状态",
     "message_id": "消息ID",
@@ -234,6 +238,9 @@ def mails_table_id(create_if_missing=True):
     tid = _find_table_id(MAILS_TABLE_NAME)
     if not tid and create_if_missing:
         tid = _create_table(MAILS_TABLE_NAME, MAIL_FIELDS)
+    if tid:
+        # 只补「正文全文」，已有字段不改、不删
+        _ensure_fields(tid, [{"field_name": "正文全文", "type": 1}])
     return tid
 
 
@@ -454,6 +461,57 @@ def create_mail(fields: dict):
     return _norm(rec, MAIL_FIELD_MAP) if rec else dict(fields)
 
 
+def delete_mail(record_id: str) -> None:
+    """删除一条邮件记录。记录不存在抛 ValueError。"""
+    from app.main import FEISHU_ATK
+    record_id = (record_id or "").strip()
+    if not record_id:
+        raise ValueError("记录不存在")
+    tid = mails_table_id(create_if_missing=False)
+    if not tid:
+        raise ValueError("记录不存在")
+    path = f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records/{record_id}"
+    try:
+        resp = _feishu_api("DELETE", path)
+    except RuntimeError as e:
+        text = str(e)
+        if "HTTP 404" in text or "1254043" in text:
+            raise ValueError("记录不存在")
+        raise
+    code = resp.get("code")
+    if code not in (0, None):
+        msg = str(resp.get("msg") or "")
+        if code == 1254043 or "not found" in msg.lower() or "不存在" in msg:
+            raise ValueError("记录不存在")
+        raise RuntimeError(f"删除邮件失败: {code} {msg}")
+    _invalidate(_mail_cache)
+
+
+def _is_unrelated_mail(mail: dict) -> bool:
+    """无关邮件：未关联线索、未关联客户，且发件人不是 @rhcmed.com。"""
+    frm = (mail.get("from") or "").strip().lower()
+    if frm.endswith("@rhcmed.com"):
+        return False
+    if (mail.get("lead_id") or "").strip() or (mail.get("customer_id") or "").strip():
+        return False
+    return True
+
+
+def clear_unrelated_mails() -> int:
+    """按表内字段删除无关邮件，返回删除封数。不使用调用方传入的名单。"""
+    mails = fetch_mails(force_refresh=True, create_if_missing=True)
+    deleted = 0
+    for mail in mails:
+        if not _is_unrelated_mail(mail):
+            continue
+        rid = (mail.get("record_id") or "").strip()
+        if not rid:
+            continue
+        delete_mail(rid)
+        deleted += 1
+    return deleted
+
+
 # ============================================================
 # 系统配置（key/value）
 # ============================================================
@@ -651,6 +709,59 @@ def _decode_mime(s):
         return str(s)
 
 
+_MAIL_SCRIPT_RE = re.compile(r"(?is)<(script|style)\b[^>]*>.*?</\1>")
+_MAIL_BREAK_RE = re.compile(r"(?i)<br\s*/?>|</p>|</div>|</tr>|</li>|</h[1-6]>")
+_MAIL_TAG_RE = re.compile(r"(?s)<[^>]+>")
+
+
+def _html_to_text(raw: str) -> str:
+    """HTML 或混有标签的正文转纯文本：去掉 script/style、全部标签，解码实体，压缩空白，保留换行。"""
+    if not raw:
+        return ""
+    text = _MAIL_SCRIPT_RE.sub(" ", raw)
+    text = _MAIL_BREAK_RE.sub("\n", text)
+    text = _MAIL_TAG_RE.sub(" ", text)
+    text = html_lib.unescape(text).replace("\xa0", " ").replace("\x00", "")
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    text = re.sub(r"[ \t\f\v]+", " ", text)
+    text = re.sub(r" *\n *", "\n", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
+
+
+def _part_text(part) -> str:
+    try:
+        payload = part.get_payload(decode=True)
+        if payload is None:
+            return ""
+        charset = part.get_content_charset() or "utf-8"
+        return payload.decode(charset, errors="ignore")
+    except Exception:
+        return ""
+
+
+def _message_plain_text(msg) -> str:
+    """取 text/plain，没有可用纯文本时再用 text/html。结果一律过 _html_to_text。"""
+    plain, html_part = "", ""
+    if msg.is_multipart():
+        for part in msg.walk():
+            ctype = part.get_content_type()
+            if ctype == "text/plain" and not plain:
+                plain = _part_text(part)
+            elif ctype == "text/html" and not html_part:
+                html_part = _part_text(part)
+    else:
+        raw = _part_text(msg)
+        if (msg.get_content_type() or "") == "text/html":
+            html_part = raw
+        else:
+            plain = raw
+    cleaned = _html_to_text(plain)
+    if cleaned:
+        return cleaned
+    return _html_to_text(html_part)
+
+
 def sync_inbox():
     """IMAP 拉取最近 30 天收件箱邮件，落「邮件记录」。
     按发件人邮箱匹配线索「联系邮箱」/客户「邮箱」自动关联；消息ID 去重。
@@ -712,25 +823,7 @@ def sync_inbox():
             frm_addr = parseaddr(msg.get("From", ""))[1].strip().lower()
             to_addr = parseaddr(msg.get("To", ""))[1].strip()
             subject = _decode_mime(msg.get("Subject", ""))
-            # 正文摘要（取 text/plain 前 200 字）
-            body_text = ""
-            if msg.is_multipart():
-                for part in msg.walk():
-                    if part.get_content_type() == "text/plain":
-                        try:
-                            payload = part.get_payload(decode=True)
-                            charset = part.get_content_charset() or "utf-8"
-                            body_text = payload.decode(charset, errors="ignore")
-                            break
-                        except Exception:
-                            continue
-            else:
-                try:
-                    payload = msg.get_payload(decode=True)
-                    charset = msg.get_content_charset() or "utf-8"
-                    body_text = (payload or b"").decode(charset, errors="ignore")
-                except Exception:
-                    body_text = ""
+            body_text = _message_plain_text(msg)
             date_hdr = msg.get("Date", "")
             try:
                 dt = email.utils.parsedate_to_datetime(date_hdr)
@@ -749,6 +842,7 @@ def sync_inbox():
                 "关联客户": customer_id,
                 "主题": subject[:200],
                 "正文摘要": body_text[:200],
+                "正文全文": body_text,
                 "时间": time_str,
                 "状态": "已回复" if is_reply else "已收件",
                 "消息ID": mid,

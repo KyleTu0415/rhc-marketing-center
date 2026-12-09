@@ -2682,6 +2682,10 @@ class MailConfirmRequest(BaseModel):
     body: str = ""
 
 
+class MailDeleteRequest(BaseModel):
+    record_id: str = ""
+
+
 class PiUpsertRequest(BaseModel):
     pi_no: Optional[str] = None
     customer_name: Optional[str] = None
@@ -2958,6 +2962,48 @@ async def api_mails_sync(request: Request):
     except Exception as e:
         print(f"[mails] 收件同步失败: {e}")
         return JSONResponse({"ok": False, "message": f"收件同步失败：{e}"}, status_code=502)
+
+
+@app.post("/api/mails/delete")
+async def api_mails_delete(req: MailDeleteRequest, request: Request):
+    """删除一条邮件记录。需登录。观察者只读。"""
+    user_info, err = _business_auth(request)
+    if err:
+        return err
+    blocked = _reject_viewer(user_info)
+    if blocked:
+        return blocked
+    record_id = (req.record_id or "").strip()
+    if not record_id:
+        return JSONResponse({"ok": False, "message": "缺少记录 id"}, status_code=400)
+    try:
+        from app import business
+        business.delete_mail(record_id)
+        return {"ok": True}
+    except ValueError:
+        return JSONResponse({"ok": False, "message": "记录不存在"}, status_code=404)
+    except Exception as e:
+        print(f"[mails] 删除失败（{record_id}）: {e}")
+        return JSONResponse({"ok": False, "message": f"删除失败：{e}"}, status_code=502)
+
+
+@app.post("/api/mails/clear")
+async def api_mails_clear(request: Request):
+    """删除无关邮件：未关联线索、未关联客户、发件人不是 @rhcmed.com。
+    范围由服务端查表决定。需登录。观察者只读。"""
+    user_info, err = _business_auth(request)
+    if err:
+        return err
+    blocked = _reject_viewer(user_info)
+    if blocked:
+        return blocked
+    try:
+        from app import business
+        deleted = business.clear_unrelated_mails()
+        return {"ok": True, "deleted": deleted}
+    except Exception as e:
+        print(f"[mails] 清除无关邮件失败: {e}")
+        return JSONResponse({"ok": False, "message": f"清除失败：{e}"}, status_code=502)
 
 
 @app.get("/api/pi")

@@ -83,6 +83,19 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 .tag-gray{background:#F0F2F3;color:#637089}
 .tag-primary{background:var(--color-primary-light);color:var(--color-primary-dark)}
 .tag-info{background:#E8F0FE;color:#1A56C4}
+.tag-internal{background:#F3E8DF;color:#8A5A3B}
+.inbox-filters{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:4px}
+.inbox-filter{border:1px solid var(--color-border);background:var(--color-surface);color:var(--color-text-secondary);border-radius:20px;padding:4px 12px;font-size:12px;font-weight:600;cursor:pointer}
+.inbox-filter.active{background:var(--color-primary);border-color:var(--color-primary);color:#fff}
+.inbox-row{padding:14px 0;border-bottom:1px solid var(--color-border-light)}
+.inbox-row:last-child{border-bottom:none}
+.inbox-row-main{display:flex;align-items:flex-start;gap:10px;cursor:pointer}
+.inbox-row-text{flex:1;min-width:0}
+.inbox-arrow{flex:none;margin-top:2px;color:var(--color-text-tertiary);font-size:12px;line-height:1.6}
+.inbox-del{flex:none;border:none;background:transparent;color:var(--color-text-tertiary);cursor:pointer;padding:2px;border-radius:6px}
+.inbox-del:hover{color:var(--color-danger);background:#FDECEC}
+.inbox-full{margin:8px 28px 0 0;padding:10px 12px;background:#F7F8F9;border-radius:8px;font-size:13px;line-height:1.7;white-space:pre-wrap;word-break:break-word}
+.inbox-legacy{display:block;margin-top:8px;font-size:12px;color:#9AA3AF}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:10px 20px;border-radius:var(--radius-sm);font-size:13px;font-weight:600;transition:all var(--transition-fast)}
 .btn-primary{background:var(--color-primary);color:#fff}
 .btn-primary:hover{background:var(--color-primary-dark)}
@@ -733,12 +746,12 @@ function showAntibotGuide(opts){
     </div>
 
     <div class="card" style="margin-top:14px">
-      <div class="card-header"><h3>客户回函 · 收件箱</h3><span style="display:inline-flex;gap:8px;align-items:center"><span class="card-sub" id="mail-inbox-sub">企业邮箱（IMAP）同步近 30 天回函</span><button type="button" class="btn btn-outline btn-sm" id="mail-sync-btn" onclick="syncInbox()">同步收件箱</button></span></div>
+      <div class="card-header"><h3>客户邮件 · 收件箱</h3><span style="display:inline-flex;gap:8px;align-items:center"><span class="card-sub" id="mail-inbox-sub">企业邮箱（IMAP）同步近 30 天邮件</span><button type="button" class="btn btn-outline btn-sm" id="mail-sync-btn" onclick="syncInbox()">同步收件箱</button></span></div>
       <div class="card-body" id="mail-inbox-body">
         <div class="empty-state">
           <div class="es-icon"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="var(--color-primary)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg></div>
-          <div class="es-title">暂无客户回函</div>
-          <div class="es-desc">企业邮箱配置后，点击「同步收件箱」拉取近 30 天回函；回函按发件邮箱自动关联到对应线索/客户档案。</div>
+          <div class="es-title">暂无客户邮件</div>
+          <div class="es-desc">企业邮箱配置后，点击「同步收件箱」拉取近 30 天邮件；邮件按发件邮箱自动关联到对应线索/客户档案。</div>
           <div class="es-value">客户回信后商机漏斗「已回信建档」环节自动点亮。</div>
         </div>
       </div>
@@ -2634,30 +2647,119 @@ function loadCustomers(){
 }
 loadCustomers();
 
-/* ===== 客户回函收件箱：GET /api/mails（收件）+ POST /api/mails/sync（IMAP） ===== */
+/* ===== 客户邮件收件箱：GET /api/mails（收件）+ POST /api/mails/sync（IMAP） ===== */
+var inboxCache=[];
+var inboxFilter='all';
+var inboxOpenId='';
+function inboxKind(m){
+  var from=String(m.from||'').trim().toLowerCase();
+  if(/@rhcmed\.com$/.test(from)) return 'internal';
+  if(String(m.lead_id||'').trim()||String(m.customer_id||'').trim()) return 'customer';
+  return 'unrelated';
+}
+function inboxReceived(){
+  return (inboxCache||[]).filter(function(m){return (m.direction||'')==='收件'});
+}
+function setInboxFilter(key){
+  inboxFilter=key;
+  renderInbox();
+}
+function toggleInboxRow(el){
+  var id=el.getAttribute('data-id')||'';
+  inboxOpenId=inboxOpenId===id?'':id;
+  renderInbox();
+}
+function deleteInboxMail(btn,ev){
+  if(ev&&ev.stopPropagation)ev.stopPropagation();
+  var id=btn.getAttribute('data-id')||'';
+  if(!id)return;
+  if(!confirm('确定删除这封邮件？'))return;
+  fetch('/api/mails/delete',{
+    method:'POST',
+    headers:Object.assign({'Content-Type':'application/json'},authHeaders()),
+    body:JSON.stringify({record_id:id})
+  }).then(function(r){return r.json().then(function(d){return {status:r.status,data:d}})})
+    .then(function(res){
+      if(res.status===200&&res.data&&res.data.ok){
+        if(inboxOpenId===id)inboxOpenId='';
+        showToast('已删除','success');
+        loadInbox();
+      }else{
+        showToast((res.data&&res.data.message)||'删除失败','error');
+      }
+    }).catch(function(){showToast('删除失败：网络异常','error')});
+}
+function clearUnrelatedMails(){
+  var n=inboxReceived().filter(function(m){return inboxKind(m)==='unrelated'}).length;
+  if(!confirm('将删除 '+n+' 封无关邮件。删除后不可恢复。'))return;
+  fetch('/api/mails/clear',{method:'POST',headers:authHeaders()})
+    .then(function(r){return r.json().then(function(d){return {status:r.status,data:d}})})
+    .then(function(res){
+      if(res.status===200&&res.data&&res.data.ok){
+        inboxOpenId='';
+        showToast('已删除 '+(res.data.deleted!=null?res.data.deleted:0)+' 封无关邮件','success');
+        loadInbox();
+      }else{
+        showToast((res.data&&res.data.message)||'清除失败','error');
+      }
+    }).catch(function(){showToast('清除失败：网络异常','error')});
+}
 function renderInbox(mails){
   var body=document.getElementById('mail-inbox-body');
   if(!body)return;
-  var received=(mails||[]).filter(function(m){return (m.direction||'')==='收件'});
+  if(arguments.length)inboxCache=mails||[];
+  var received=inboxReceived();
+  var emptyIcon='<div class="es-icon"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="var(--color-primary)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg></div>';
   if(!received.length){
-    body.innerHTML='<div class="empty-state">'+
-      '<div class="es-icon"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="var(--color-primary)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg></div>'+
-      '<div class="es-title">暂无客户回函</div>'+
-      '<div class="es-desc">企业邮箱配置后，点击「同步收件箱」拉取近 30 天回函；回函按发件邮箱自动关联到对应线索/客户档案。</div>'+
+    body.innerHTML='<div class="empty-state">'+emptyIcon+
+      '<div class="es-title">暂无客户邮件</div>'+
+      '<div class="es-desc">企业邮箱配置后，点击「同步收件箱」拉取近 30 天邮件；邮件按发件邮箱自动关联到对应线索/客户档案。</div>'+
       '<div class="es-value">客户回信后商机漏斗「已回信建档」环节自动点亮。</div></div>';
     return;
   }
-  body.innerHTML=received.map(function(m){
-    var replied=(m.status||'')==='已回复';
-    return '<div class="intel-item">'+
-      '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">'+
-        (replied?'<span class="tag tag-success">客户回信</span>':'<span class="tag tag-info">已收件</span>')+
-        '<strong>'+esc(m.from||'（未知发件人）')+'</strong>'+
-        '<span style="font-size:12px;color:var(--color-text-tertiary)">'+esc(m.time||'')+'</span>'+
-      '</div>'+
-      '<div class="ii-desc"><strong>'+esc(m.subject||'（无主题）')+'</strong></div>'+
-      (m.summary?'<div class="ii-hint" style="margin-top:6px">'+esc(m.summary)+'</div>':'')+
-    '</div>';
+  var filters=[{k:'all',t:'全部'},{k:'customer',t:'客户'},{k:'internal',t:'内部'},{k:'unrelated',t:'无关'}];
+  var bar='<div class="inbox-filters">'+filters.map(function(f){
+    return '<button type="button" class="inbox-filter'+(inboxFilter===f.k?' active':'')+'" onclick="setInboxFilter(\''+f.k+'\')">'+f.t+'</button>';
+  }).join('');
+  if(inboxFilter==='unrelated'){
+    bar+='<button type="button" class="btn btn-outline-danger btn-sm" onclick="clearUnrelatedMails()">清除无关邮件</button>';
+  }
+  bar+='</div>';
+  var shown=received.filter(function(m){return inboxFilter==='all'||inboxKind(m)===inboxFilter});
+  if(!shown.length){
+    body.innerHTML=bar+'<div class="empty-state" style="padding:28px 12px"><div class="es-title">当前筛选下没有邮件</div></div>';
+    return;
+  }
+  body.innerHTML=bar+shown.map(function(m){
+    var kind=inboxKind(m);
+    var id=String(m.record_id||'');
+    var tag=kind==='internal'?'<span class="tag tag-internal">内部邮件</span>'
+      :(kind==='customer'?'<span class="tag tag-success">客户邮件</span>'
+      :'<span class="tag tag-gray">无关邮件</span>');
+    var replied=kind==='customer'&&String(m.subject||'').replace(/^\s+/,'').toLowerCase().indexOf('re:')===0;
+    var open=inboxOpenId&&inboxOpenId===id;
+    var full=String(m.body||'').trim();
+    var detail='';
+    if(open){
+      if(full){
+        detail='<div class="inbox-full">'+esc(full)+'</div>';
+      }else{
+        detail='<div class="inbox-full">'+esc(m.summary||'')+'<span class="inbox-legacy">此信同步于全文功能上线前，仅存摘要</span></div>';
+      }
+    }
+    return '<div class="inbox-row">'+
+      '<div class="inbox-row-main" data-id="'+esc(id)+'" onclick="toggleInboxRow(this)">'+
+        '<div class="inbox-row-text">'+
+          '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">'+
+            tag+(replied?'<span class="tag tag-success">已回复</span>':'')+
+            '<strong>'+esc(m.from||'（未知发件人）')+'</strong>'+
+            '<span style="font-size:12px;color:var(--color-text-tertiary)">'+esc(m.time||'')+'</span>'+
+          '</div>'+
+          '<div class="ii-desc"><strong>'+esc(m.subject||'（无主题）')+'</strong></div>'+
+        '</div>'+
+        '<span class="inbox-arrow">'+(open?'▾':'▸')+'</span>'+
+        '<button type="button" class="inbox-del" data-id="'+esc(id)+'" title="删除" onclick="deleteInboxMail(this,event)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg></button>'+
+      '</div>'+detail+'</div>';
   }).join('');
 }
 function loadInbox(){
