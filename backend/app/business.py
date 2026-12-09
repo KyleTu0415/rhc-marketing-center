@@ -551,15 +551,18 @@ class EmailNotConfigured(Exception):
 
 
 def send_email(to_addr: str, subject: str, body: str, lead_id: str = "",
-               customer_id: str = ""):
+               customer_id: str = "", cc: str = ""):
     """SMTP SSL 发信并落「邮件记录」。
     成功返回记录 dict；邮箱未配置抛 EmailNotConfigured；
-    发送失败落「发送失败」记录后抛出异常。"""
+    发送失败落「发送失败」记录后抛出异常。
+    cc 为已拆好的英文逗号分隔地址；空串时不写信头、信封仍只有主收件人。
+    邮件记录只记主收件人。"""
     cfg = get_email_settings()
     if not cfg:
         raise EmailNotConfigured("邮箱未配置，请管理员在配置中心填写授权码")
     frm = cfg["email_address"]
     now_str = datetime.now(CST).strftime("%Y-%m-%d %H:%M:%S")
+    cc_list = [a.strip() for a in str(cc or "").replace("，", ",").split(",") if a.strip()]
     msg = email.message_from_string(body) if body.startswith(("From:", "MIME")) else None
     if msg is None:
         from email.mime.text import MIMEText
@@ -575,20 +578,23 @@ def send_email(to_addr: str, subject: str, body: str, lead_id: str = "",
             msg["To"] = to_addr
         if not msg.get("Subject"):
             msg["Subject"] = subject
+    if cc_list and not msg.get("Cc"):
+        msg["Cc"] = ", ".join(cc_list)
     message_id = msg.get("Message-ID", "")
     status = "发送成功"
     err = None
+    envelope = [to_addr] + [a for a in cc_list if a.lower() != (to_addr or "").lower()]
     try:
         port = int(cfg.get("smtp_port") or 465)
         if port == 465:
             with smtplib.SMTP_SSL(cfg["smtp_host"], port, timeout=30) as s:
                 s.login(frm, cfg["email_auth_code"])
-                s.sendmail(frm, [to_addr], msg.as_string())
+                s.sendmail(frm, envelope, msg.as_string())
         else:
             with smtplib.SMTP(cfg["smtp_host"], port, timeout=30) as s:
                 s.starttls()
                 s.login(frm, cfg["email_auth_code"])
-                s.sendmail(frm, [to_addr], msg.as_string())
+                s.sendmail(frm, envelope, msg.as_string())
     except Exception as e:
         status = "发送失败"
         err = e

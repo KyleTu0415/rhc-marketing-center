@@ -662,8 +662,16 @@ function showAntibotGuide(opts){
               <label>客户</label>
               <select id="mail-customer" onchange="onMailCustomerChange()"><option value="">— 选择客户（加载中…）—</option></select>
               <input type="text" id="mail-customer-manual" placeholder="手动输入客户名称" style="margin-top:8px;display:none">
-              <div id="mail-lead-hint" style="display:none;margin-top:8px;font-size:12px;line-height:1.7"></div>
               <div id="mail-customer-hint" style="display:none;margin-top:8px;font-size:12px;color:var(--color-text-tertiary);line-height:1.7">暂无已建档客户与进行中的线索。可选择「手动输入客户名称」直接填写客户名称生成邮件；商机认领跟进并转为客户后，客户档案将自动出现在此下拉中。</div>
+            </div>
+            <div class="form-group">
+              <label for="mail-recipient">收件人</label>
+              <input type="text" id="mail-recipient" placeholder="选中客户后自动填入第一个联系邮箱，可手动修改" autocomplete="off" oninput="onMailRecipientInput()">
+              <div id="mail-lead-hint" style="display:none;margin-top:8px;font-size:12px;line-height:1.7"></div>
+            </div>
+            <div class="form-group">
+              <label for="mail-cc">抄送（CC）</label>
+              <input type="text" id="mail-cc" placeholder="多个地址用逗号分隔" autocomplete="off">
             </div>
             <div class="form-group">
               <label>相关产品（可多选）</label>
@@ -1309,29 +1317,53 @@ function switchMailTab(type){
   for(var i=0;i<tabs.length;i++){tabs[i].className='mail-tab'+(tabs[i].getAttribute('data-type')===type?' active':'')}
   document.getElementById('mail-rule').innerHTML='<strong>写作规范：</strong>'+esc(MAIL_TYPES[type].rule);
 }
+function readMailRecipient(){
+  var el=document.getElementById('mail-recipient');
+  return el?String(el.value||'').trim():'';
+}
+function readMailCc(){
+  var el=document.getElementById('mail-cc');
+  return el?String(el.value||'').trim():'';
+}
+function buildMailSendBody(to,subject,body,leadId,custId){
+  var payload={to:to,subject:subject,body:body,lead_id:leadId,customer_id:custId};
+  var cc=readMailCc();
+  if(cc)payload.cc=cc;
+  return payload;
+}
+function syncMailRecipientFromCustomer(){
+  var sel=document.getElementById('mail-customer');
+  var key=sel?(sel.value||''):'';
+  var input=document.getElementById('mail-recipient');
+  if(key!==mailRecipientBoundKey){
+    mailRecipientBoundKey=key;
+    var info=getMailCustomer();
+    if(input)input.value=info.email||'';
+  }
+  var hint=document.getElementById('mail-lead-hint');
+  if(!hint)return;
+  var stored=getMailCustomer().email||'';
+  if(key&&key!=='__manual__'&&!stored){
+    hint.style.display='block';
+    hint.style.color='var(--color-warning,#B27A1B)';
+    hint.textContent='该客户未登记联系邮箱，可在此填写实际收件地址';
+  }else{
+    hint.style.display='none';
+    hint.textContent='';
+  }
+}
+function onMailRecipientInput(){
+  currentMailRecipient=readMailRecipient();
+  var line=document.getElementById('mail-preview-recipient');
+  if(line)line.textContent='收件邮箱：'+(currentMailRecipient||'（未填写）');
+  var sendBtn=document.getElementById('mail-send-btn');
+  if(sendBtn&&currentMailText)sendBtn.style.display=currentMailRecipient?'inline-flex':'none';
+}
 function onMailCustomerChange(){
   var sel=document.getElementById('mail-customer');
   var manual=document.getElementById('mail-customer-manual');
-  var leadHint=document.getElementById('mail-lead-hint');
   manual.style.display=(sel.value==='__manual__')?'block':'none';
-  // 线索选中：展示收件邮箱提示
-  var leadMatch=/^lead:(.+)$/.exec(sel.value||'');
-  var ld=leadMatch?leadsAll.filter(function(x){return x.record_id===leadMatch[1]})[0]:null;
-  if(ld){
-    var email=firstEmailValue(ld['联系邮箱']||'');
-    if(email){
-      leadHint.style.display='block';
-      leadHint.style.color='var(--color-text-secondary)';
-      leadHint.innerHTML='<strong>收件人：</strong>'+esc(email);
-    }else{
-      leadHint.style.display='block';
-      leadHint.style.color='var(--color-warning,#B27A1B)';
-      leadHint.innerHTML='该线索尚未补录联系邮箱，请先在「我的线索」中补录';
-    }
-  }else{
-    leadHint.style.display='none';
-    leadHint.innerHTML='';
-  }
+  syncMailRecipientFromCustomer();
   // 切换客户时重置手动覆盖，按新客户的国家推荐风格
   styleManualOverrides={};
   var country='';
@@ -1492,9 +1524,8 @@ function renderMail(text,source){
   var html='';
   if(subject)html+='<div class="mail-subject">Subject: '+esc(subject)+'</div>';
   html+='<div class="mail-body">'+esc(body)+'</div>';
-  if(currentMailRecipient){
-    html+='<div style="margin-top:12px;padding-top:10px;border-top:1px dashed var(--color-border);font-size:12px;color:var(--color-text-tertiary);line-height:1.7">收件邮箱：'+esc(currentMailRecipient)+'</div>';
-  }
+  currentMailRecipient=readMailRecipient();
+  html+='<div id="mail-preview-recipient" style="margin-top:12px;padding-top:10px;border-top:1px dashed var(--color-border);font-size:12px;color:var(--color-text-tertiary);line-height:1.7">收件邮箱：'+esc(currentMailRecipient||'（未填写）')+'</div>';
   document.getElementById('mail-preview').innerHTML=html;
   var copyBtn=document.getElementById('mail-copy-btn');
   copyBtn.style.display='inline-flex';
@@ -1509,13 +1540,15 @@ var currentMailBody='';
 function sendMailReal(){
   if(!currentMailText){showToast('请先生成邮件','error');return}
   var ctx=getMailCustomer();
-  var to=(currentMailRecipient||ctx.email||'').trim();
-  if(!to){showToast('该客户暂无联系邮箱，请先在线索中补充邮箱','error');return}
+  var to=readMailRecipient();
+  if(!to){showToast('请填写收件人邮箱','error');return}
+  if(/[;,]/.test(to)||!looksLikeEmail(to)){showToast('当前发信只支持一个收件人邮箱','error');return}
   var subject=currentMailSubject||'';
   var body=currentMailBody||currentMailText;
   if(!subject){showToast('邮件缺少主题（首行应为 Subject: ...）','error');return}
-  // 发送前确认弹窗：明确展示收件人与主题，确认后真实发出
-  if(!window.confirm('确认发送真实邮件？\n\n收件人：'+to+'\n主题：'+subject+'\n\n邮件将通过企业邮箱（SMTP）立即发出，并自动归档到邮件记录与该线索/客户档案。')){
+  var cc=readMailCc();
+  // 发送前确认弹窗：明确展示收件人与主题，确认后真实发出。lead_id 只跟客户下拉。
+  if(!window.confirm('确认发送真实邮件？\n\n收件人：'+to+(cc?'\n抄送：'+cc:'')+'\n主题：'+subject+'\n\n邮件将通过企业邮箱（SMTP）立即发出，并自动归档到邮件记录与该线索/客户档案。')){
     return;
   }
   var leadId=(ctx.lead&&ctx.lead.record_id)?ctx.lead.record_id:'';
@@ -1525,7 +1558,7 @@ function sendMailReal(){
   fetch('/api/mails/send',{
     method:'POST',
     headers:Object.assign({'Content-Type':'application/json'},authHeaders()),
-    body:JSON.stringify({to:to,subject:subject,body:body,lead_id:leadId,customer_id:custId})
+    body:JSON.stringify(buildMailSendBody(to,subject,body,leadId,custId))
   }).then(function(r){
     return r.json().then(function(d){return {status:r.status,data:d}});
   }).then(function(res){
@@ -1547,7 +1580,6 @@ function generateMail(){
   if(!ctx0.name){showToast('请先选择或输入客户','error');return}
   var prods=mailProductSource(getSelectedMailProducts());
   var keyPoints=document.getElementById('mail-keypoints').value.trim();
-  currentMailRecipient=ctx0.email||'';
   // 读取选中的素材
   var selectedMaterials=RHC_INSIGHT_DATA.filter(function(item){return selectedMaterialIds.indexOf(item.id)!==-1});
   var ctx={customerName:ctx0.name,country:ctx0.country,products:prods,keyPoints:keyPoints,materials:selectedMaterials};
@@ -1751,7 +1783,8 @@ var sigView='pool';              // pool=公共信号池 / mine=我的线索
 var leadStatusFilter='跟进中';    // 我的线索状态筛选：跟进中/已转客户/已释放/全部
 var leadOverdueOnly=false;        // 我的线索是否只看「超期未跟进」（仪表盘深链 ?view=mine&overdue=1）
 var leadEmailAdopted={};         // 本卡已「采用」的邮箱来源：{rid: source_url}（保存时随 PUT 落库）
-var currentMailRecipient='';     // 生成邮件时选中线索的收件邮箱
+var currentMailRecipient='';     // 预览/发送按钮用的收件邮箱，以输入框为准
+var mailRecipientBoundKey=null;  // 上次写入收件人输入框的客户下拉值；相同则保留手改
 var LEAD_TYPE_COLORS={'诊所扩张':'#00796B','招标采购':'#C8102E','展会机会':'#0277BD','渠道动态':'#EF6C00','采购动态':'#5B21B6'};
 
 function authHeaders(){

@@ -2621,6 +2621,7 @@ class MailSendRequest(BaseModel):
     body: str = ""
     lead_id: str = ""
     customer_id: str = ""
+    cc: str = ""
 
 
 class PiUpsertRequest(BaseModel):
@@ -2793,6 +2794,32 @@ async def api_mails_list(request: Request, lead_id: str = ""):
         return JSONResponse({"ok": False, "message": f"邮件记录读取失败：{e}"}, status_code=502)
 
 
+_MAIL_CC_ADDR_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+
+
+def _parse_mail_cc(raw) -> list:
+    """抄送字段：中英文逗号拆开，去掉空白和非法地址。空串与全非法都得到空列表。"""
+    if raw is None:
+        return []
+    if isinstance(raw, (list, tuple)):
+        text = ",".join(str(x) for x in raw)
+    else:
+        text = str(raw)
+    text = text.replace("，", ",")
+    out = []
+    seen = set()
+    for part in text.split(","):
+        addr = part.strip()
+        if not addr or not _MAIL_CC_ADDR_RE.fullmatch(addr):
+            continue
+        key = addr.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(addr)
+    return out
+
+
 @app.post("/api/mails/send")
 async def api_mails_send(req: MailSendRequest, request: Request):
     """SMTP SSL 真实发信并落「邮件记录」。
@@ -2808,12 +2835,14 @@ async def api_mails_send(req: MailSendRequest, request: Request):
     body = (req.body or "").strip()
     if not to_addr or not subject or not body:
         return JSONResponse({"ok": False, "message": "收件人、主题、正文均不能为空"}, status_code=400)
+    cc_list = _parse_mail_cc(req.cc)
     try:
         from app import business
         lead_id = (req.lead_id or "").strip()
         rec = business.send_email(to_addr, subject, body,
                                   lead_id=lead_id,
-                                  customer_id=(req.customer_id or "").strip())
+                                  customer_id=(req.customer_id or "").strip(),
+                                  cc=", ".join(cc_list))
         if lead_id:
             _record_assistant_outreach(lead_id, to_addr, subject, body, rec.get("from") or "")
         return {"ok": True, "mail": rec}
