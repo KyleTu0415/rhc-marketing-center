@@ -134,8 +134,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 .mail-subject{font-size:14px;font-weight:700;color:var(--color-text);margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--color-border-light);white-space:pre-wrap}
 .mail-body{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;font-size:12.5px;line-height:1.8;color:var(--color-text);white-space:pre-wrap;word-break:break-word}
 .mail-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap;align-items:center}
-.mail-platform-link{background:none;border:none;padding:0;font-size:12px;color:var(--color-text-tertiary);cursor:pointer;text-decoration:underline}
-.mail-platform-link:hover{color:var(--color-text-secondary)}
+#mail-confirm-btn:disabled{opacity:.45;background:var(--color-border);border-color:var(--color-border);color:var(--color-text-tertiary);cursor:not-allowed}
 .mail-footnote{margin-top:14px;font-size:11px;color:var(--color-text-tertiary);background:var(--color-bg);border-radius:var(--radius-sm);padding:10px 14px;line-height:1.7}
 
 /* ===== PI 工作台 ===== */
@@ -716,15 +715,13 @@ function showAntibotGuide(opts){
               </div>
             </div>
             <div class="mail-actions">
-              <button class="btn btn-outline btn-sm" id="mail-copy-btn" onclick="copyMail()" style="display:none"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> 一键复制</button>
+              <button class="btn btn-outline btn-sm" id="mail-parts-copy-btn" onclick="copyMailParts()" style="display:none"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> 一键复制</button>
               <button class="btn btn-primary btn-sm" id="mail-send-btn" onclick="openMailClient()" style="display:none"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg> 唤起邮箱客户端发送</button>
-              <button class="btn btn-outline btn-sm" id="mail-parts-copy-btn" onclick="copyMailParts()" style="display:none">一键复制</button>
               <button class="btn btn-primary btn-sm" id="mail-confirm-btn" onclick="confirmMailSent()" style="display:none">已发送，点此确认</button>
-              <button type="button" class="mail-platform-link" id="mail-platform-btn" onclick="sendMailReal()" style="display:none">平台直发（备用）</button>
             </div>
           </div>
         </div>
-        <div class="mail-footnote">AI 生成内容请核对后使用。选择客户后自动带出收件邮箱。点击「唤起邮箱客户端发送」打开本机邮件软件，发出后点「已发送，点此确认」记一次发信；也可点出现的「一键复制」，把收件人、主题、正文粘贴到网页版邮箱。「平台直发（备用）」仍走平台发信。</div>
+        <div class="mail-footnote">AI 生成内容请核对后使用。选择客户后自动带出收件邮箱。点击「唤起邮箱客户端发送」打开本机邮件软件，发出后点「已发送，点此确认」记一次发信；也可点「一键复制」，把收件人、主题、正文粘贴到网页版邮箱。</div>
       </div>
     </div>
 
@@ -1330,12 +1327,6 @@ function readMailCc(){
   var el=document.getElementById('mail-cc');
   return el?String(el.value||'').trim():'';
 }
-function buildMailSendBody(to,subject,body,leadId,custId){
-  var payload={to:to,subject:subject,body:body,lead_id:leadId,customer_id:custId};
-  var cc=readMailCc();
-  if(cc)payload.cc=cc;
-  return payload;
-}
 function syncMailRecipientFromCustomer(){
   var sel=document.getElementById('mail-customer');
   var key=sel?(sel.value||''):'';
@@ -1368,6 +1359,7 @@ function onMailCustomerChange(){
   var manual=document.getElementById('mail-customer-manual');
   manual.style.display=(sel.value==='__manual__')?'block':'none';
   syncMailRecipientFromCustomer();
+  resetMailConfirm();
   // 切换客户时重置手动覆盖，按新客户的国家推荐风格
   styleManualOverrides={};
   var country='';
@@ -1531,27 +1523,30 @@ function renderMail(text,source){
   currentMailRecipient=readMailRecipient();
   html+='<div id="mail-preview-recipient" style="margin-top:12px;padding-top:10px;border-top:1px dashed var(--color-border);font-size:12px;color:var(--color-text-tertiary);line-height:1.7">收件邮箱：'+esc(currentMailRecipient||'（未填写）')+'</div>';
   document.getElementById('mail-preview').innerHTML=html;
-  var copyBtn=document.getElementById('mail-copy-btn');
-  copyBtn.style.display='inline-flex';
-  setMailClientFollowups(false);
+  var copyBtn=document.getElementById('mail-parts-copy-btn');
+  if(copyBtn)copyBtn.style.display='inline-flex';
+  resetMailConfirm();
   syncMailSendVisibility();
   if(source)showToast(source,'success');
 }
-/* ===== 唤起本机邮箱；确认后留痕。平台直发仍走 POST /api/mails/send ===== */
+/* ===== 唤起本机邮箱；确认后留痕 ===== */
 var currentMailSubject='';
 var currentMailBody='';
 function syncMailSendVisibility(){
   var show=!!(currentMailText&&readMailRecipient());
-  ['mail-send-btn','mail-platform-btn'].forEach(function(id){
-    var el=document.getElementById(id);
-    if(el)el.style.display=show?'inline-flex':'none';
-  });
+  var el=document.getElementById('mail-send-btn');
+  if(el)el.style.display=show?'inline-flex':'none';
 }
-function setMailClientFollowups(show){
-  ['mail-parts-copy-btn','mail-confirm-btn'].forEach(function(id){
-    var el=document.getElementById(id);
-    if(el)el.style.display=show?'inline-flex':'none';
-  });
+function resetMailConfirm(){
+  var btn=document.getElementById('mail-confirm-btn');
+  if(!btn)return;
+  btn.disabled=false;
+  btn.textContent='已发送，点此确认';
+  btn.style.display='none';
+}
+function showMailConfirm(){
+  var btn=document.getElementById('mail-confirm-btn');
+  if(btn)btn.style.display='inline-flex';
 }
 function openMailClient(){
   if(!currentMailText){showToast('请先生成邮件','error');return}
@@ -1563,7 +1558,7 @@ function openMailClient(){
   var cc=readMailCc();
   if(cc)href+='&cc='+encodeURIComponent(cc);
   window.location.href=href;
-  setMailClientFollowups(true);
+  showMailConfirm();
 }
 function copyMailParts(){
   var text='收件人：'+readMailRecipient()+'\n主题：'+(currentMailSubject||'')+'\n正文：\n'+(currentMailBody||currentMailText||'');
@@ -1581,6 +1576,7 @@ function confirmMailSent(){
   var ctx=getMailCustomer();
   var leadId=(ctx.lead&&ctx.lead.record_id)?ctx.lead.record_id:'';
   var btn=document.getElementById('mail-confirm-btn');
+  if(btn&&btn.disabled)return;
   if(btn)btn.disabled=true;
   fetch('/api/mails/confirm',{
     method:'POST',
@@ -1594,53 +1590,16 @@ function confirmMailSent(){
   }).then(function(r){
     return r.json().then(function(d){return {status:r.status,data:d}});
   }).then(function(res){
-    if(btn)btn.disabled=false;
     if(res.status===200&&res.data&&res.data.ok){
+      if(btn){btn.disabled=true;btn.textContent='发送已确认'}
       showToast('已留痕：发信次数+1、状态已更新','success');
     }else{
+      if(btn){btn.disabled=false;btn.textContent='已发送，点此确认'}
       showToast((res.data&&(res.data.message||res.data.detail))||'留痕失败，请稍后重试','error');
     }
   }).catch(function(){
-    if(btn)btn.disabled=false;
+    if(btn){btn.disabled=false;btn.textContent='已发送，点此确认'}
     showToast('留痕失败：网络异常，请稍后重试','error');
-  });
-}
-function sendMailReal(){
-  if(!currentMailText){showToast('请先生成邮件','error');return}
-  var ctx=getMailCustomer();
-  var to=readMailRecipient();
-  if(!to){showToast('请填写收件人邮箱','error');return}
-  if(/[;,]/.test(to)||!looksLikeEmail(to)){showToast('当前发信只支持一个收件人邮箱','error');return}
-  var subject=currentMailSubject||'';
-  var body=currentMailBody||currentMailText;
-  if(!subject){showToast('邮件缺少主题（首行应为 Subject: ...）','error');return}
-  var cc=readMailCc();
-  // 发送前确认弹窗：明确展示收件人与主题，确认后真实发出。lead_id 只跟客户下拉。
-  if(!window.confirm('确认发送真实邮件？\n\n收件人：'+to+(cc?'\n抄送：'+cc:'')+'\n主题：'+subject+'\n\n邮件将通过企业邮箱（SMTP）立即发出，并自动归档到邮件记录与该线索/客户档案。')){
-    return;
-  }
-  var leadId=(ctx.lead&&ctx.lead.record_id)?ctx.lead.record_id:'';
-  var custId=(ctx.customer&&ctx.customer.record_id)?ctx.customer.record_id:(ctx.custId||'');
-  var btn=document.getElementById('mail-platform-btn');
-  if(btn){btn.disabled=true;btn.textContent='发送中…'}
-  fetch('/api/mails/send',{
-    method:'POST',
-    headers:Object.assign({'Content-Type':'application/json'},authHeaders()),
-    body:JSON.stringify(buildMailSendBody(to,subject,body,leadId,custId))
-  }).then(function(r){
-    return r.json().then(function(d){return {status:r.status,data:d}});
-  }).then(function(res){
-    if(btn){btn.disabled=false;btn.textContent='平台直发（备用）'}
-    if(res.status===200&&res.data.ok){
-      showToast('邮件已发送并归档','success');
-    }else if(res.status===503||(res.data&&res.data.code==='EMAIL_NOT_CONFIGURED')){
-      showToast('邮箱未配置：请管理员在「规则配置中心 → 企业邮箱」填写邮箱地址与授权码','error');
-    }else{
-      showToast((res.data&&res.data.message)||'发送失败，请稍后重试','error');
-    }
-  }).catch(function(e){
-    if(btn){btn.disabled=false;btn.textContent='平台直发（备用）'}
-    showToast('发送失败：网络异常，请稍后重试','error');
   });
 }
 function generateMail(){
@@ -1684,20 +1643,6 @@ function generateMail(){
     .catch(function(){
       setTimeout(function(){renderMail(buildFallbackMail(ctx),'英文邮件已生成（本地模板兜底）')},200);
     });
-}
-function copyMail(){
-  if(!currentMailText){showToast('暂无邮件可复制','error');return}
-  function ok(){showToast('邮件已复制到剪贴板','success')}
-  function fail(){showToast('复制失败，请手动选择文本复制','error')}
-  try{
-    if(navigator&&navigator.clipboard&&navigator.clipboard.writeText){
-      navigator.clipboard.writeText(currentMailText).then(ok).catch(function(){
-        fallbackCopy(currentMailText)?ok():fail();
-      });
-    }else{
-      fallbackCopy(currentMailText)?ok():fail();
-    }
-  }catch(e){fallbackCopy(currentMailText)?ok():fail()}
 }
 function fallbackCopy(text){
   try{
@@ -2435,10 +2380,11 @@ function writeLeadMail(rid){
   currentMailRecipient='';
   var preview=document.getElementById('mail-preview');
   if(preview)preview.innerHTML='';
-  ['mail-send-btn','mail-platform-btn','mail-parts-copy-btn','mail-confirm-btn'].forEach(function(id){
-    var el=document.getElementById(id);
-    if(el)el.style.display='none';
-  });
+  var copyBtn=document.getElementById('mail-parts-copy-btn');
+  if(copyBtn)copyBtn.style.display='none';
+  var sendBtn=document.getElementById('mail-send-btn');
+  if(sendBtn)sendBtn.style.display='none';
+  resetMailConfirm();
 }
 
 /* 分级规则从规则配置中心读取（assets/rhc-config.js），不再写死在本页面 */
