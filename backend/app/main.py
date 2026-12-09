@@ -2420,7 +2420,12 @@ async def api_products_list():
                 "main_selling_point":_tv(fl.get("main_selling_point","")),
                 "product_image_url":_tv(fl.get("product_image_url","")),
                 "price_tier":_tv(fl.get("price_tier","")),
-                "status":_tv(fl.get("status",""))
+                "status":_tv(fl.get("status","")),
+                "animal_weight_range":_tv(fl.get("animal_weight_range","")),
+                "screen":_tv(fl.get("screen","")),
+                "tidal_volume":_tv(fl.get("tidal_volume","")),
+                "certifications":_tv(fl.get("certifications","")),
+                "driving_mechanism":_tv(fl.get("driving_mechanism","")),
             })
         payload = {"items":ps,"total":len(ps)}
         _products_cache["data"] = payload

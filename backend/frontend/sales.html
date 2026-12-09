@@ -1029,9 +1029,9 @@ function switchPage(pageId,el){document.querySelectorAll('.page').forEach(functi
 document.querySelectorAll('.sidebar-nav .nav-item').forEach(function(item){item.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();item.click()}})});
 /* ===== 产品清单（内置兜底，均为 RHC 真实在售产品；接口可用时以 /api/products 返回为准） ===== */
 var PRODUCTS=[
-  {model:'V5 Plus',name:'V5 Plus 兽用麻醉工作站',desc:'旗舰工作站，12.1寸可翻转触摸屏，200g-160kg小动物，CE/ISO 13485',specs:'12.1寸可翻转触摸屏；潮气量2-1600ml；适用200g-160kg小动物；CE/ISO 13485认证'},
-  {model:'X35VET',name:'X35VET 兽用麻醉机',desc:'主力机型，10.2寸屏，5-150kg，电动电控涡轮驱动无需驱动气',specs:'10.2寸屏幕；潮气量10-1600ml；适用5-150kg动物；电动电控涡轮驱动，无需驱动气'},
-  {model:'M800',name:'M800 大动物麻醉工作站',desc:'大型动物专用，15.6寸屏，潮气量50ml-19L，覆盖5kg-1800kg，CE/ISO 13485',specs:'15.6寸屏幕；潮气量50ml-19L；覆盖5kg-1800kg大动物；CE/ISO 13485认证'},
+  {model:'V5 Plus',name:'V5 Plus 兽用麻醉工作站',desc:'旗舰工作站，12.1寸可翻转触摸屏，200g-160kg小动物，CE/ISO 13485',weight:'200g - 160kg',screen:'12.1-inch tiltable touchscreen',tidal:'2ml - 1600ml',specs:'12.1寸可翻转触摸屏；潮气量2-1600ml；适用200g-160kg小动物；CE/ISO 13485认证'},
+  {model:'X35VET',name:'X35VET 兽用麻醉机',desc:'主力机型，10.2寸屏，5-150kg，电动电控涡轮驱动无需驱动气',weight:'5kg - 150kg',screen:'10.2-inch',tidal:'10ml - 1600ml',specs:'10.2寸屏幕；潮气量10-1600ml；适用5-150kg动物；电动电控涡轮驱动，无需驱动气'},
+  {model:'M800',name:'M800 大动物麻醉工作站',desc:'大型动物专用，15.6寸屏，潮气量50ml-19L，覆盖5kg-1800kg，CE/ISO 13485',weight:'5kg - 1800kg',screen:'15.6-inch',tidal:'50ml - 19L',specs:'15.6寸屏幕；潮气量50ml-19L；覆盖5kg-1800kg大动物；CE/ISO 13485认证'},
   {model:'SA Series',name:'SA Series 注射泵',desc:'DERS药库功能，CE认证，精准输注',specs:'DERS药库（剂量错误减量）功能；CE认证；高精度输注'}
 ];
 
@@ -1413,15 +1413,60 @@ function getSelectedMailProducts(){
     if(cb&&cb.checked){
       var nm=p.name||(p.product_model+' '+(p.product_name||''));
       var model=p.model||p.product_model||'';
-      out.push({name:nm,model:model,desc:p.desc||p.main_selling_point||''});
+      out.push({name:nm,model:model,desc:p.desc||p.main_selling_point||'',
+        weight:p.weight||p.animal_weight_range||'',screen:p.screen||'',
+        tidal:p.tidal||p.tidal_volume||'',certs:p.certs||p.certifications||'',
+        drive:p.drive||p.driving_mechanism||''});
     }
   });
   return out;
 }
+function latinFact(s){
+  var t=String(s||'');
+  t=t.replace(/\([^)]*[\u3400-\u9fff][^)]*\)/g,'');
+  t=t.replace(/[\u3400-\u9fff]/g,'');
+  return t.replace(/\s+/g,' ').trim();
+}
+function mailProductSource(selected){
+  var list=(selected&&selected.length)?selected:mailProducts;
+  return list.map(function(p){
+    return {
+      name:p.name||((p.product_model||'')+' '+(p.product_name||'')).trim(),
+      model:p.model||p.product_model||'',
+      desc:p.desc||p.main_selling_point||'',
+      weight:p.weight||p.animal_weight_range||'',
+      screen:p.screen||'',
+      tidal:p.tidal||p.tidal_volume||'',
+      certs:p.certs||p.certifications||'',
+      drive:p.drive||p.driving_mechanism||''
+    };
+  });
+}
+function formatMailProductBlock(list){
+  if(!list.length) return '未指定产品';
+  return list.map(function(p,i){
+    var rows=[(i+1)+'. 型号：'+(p.model||'—')+'；名称：'+(p.name||'—')];
+    if(p.weight) rows.push('   适用体重：'+p.weight);
+    if(p.screen) rows.push('   屏幕：'+p.screen);
+    if(p.tidal) rows.push('   潮气量：'+p.tidal);
+    if(p.certs) rows.push('   认证：'+p.certs);
+    if(p.drive) rows.push('   驱动：'+p.drive);
+    if(p.desc) rows.push('   卖点原文：'+p.desc);
+    return rows.join('\n');
+  }).join('\n');
+}
+function fallbackProductLine(p){
+  var bits=[latinFact(p.model)||latinFact(p.name)||'RHC model'];
+  [p.weight,p.screen,p.tidal].forEach(function(x){
+    var s=latinFact(x);
+    if(s) bits.push(s);
+  });
+  return '· '+bits.join(' — ');
+}
 function buildFallbackMail(ctx){
   var tpl=MAIL_TEMPLATES[mailType];
   var prodLines=ctx.products.length
-    ? ctx.products.map(function(p){return '· '+p.name+(p.desc?' — '+p.desc:'')}).join('\n')
+    ? ctx.products.map(fallbackProductLine).join('\n')
     : '· (No product selected — please add the relevant RHC models.)';
   var kp=ctx.keyPoints?ctx.keyPoints.split('\n').map(function(s){return '· '+s}).join('\n') : '· (Please confirm your specific requirements so we can tailor the offer.)';
   return tpl
@@ -1500,13 +1545,13 @@ function sendMailReal(){
 function generateMail(){
   var ctx0=getMailCustomer();
   if(!ctx0.name){showToast('请先选择或输入客户','error');return}
-  var prods=getSelectedMailProducts();
+  var prods=mailProductSource(getSelectedMailProducts());
   var keyPoints=document.getElementById('mail-keypoints').value.trim();
   currentMailRecipient=ctx0.email||'';
   // 读取选中的素材
   var selectedMaterials=RHC_INSIGHT_DATA.filter(function(item){return selectedMaterialIds.indexOf(item.id)!==-1});
   var ctx={customerName:ctx0.name,country:ctx0.country,products:prods,keyPoints:keyPoints,materials:selectedMaterials};
-  var prodText=prods.length?prods.map(function(p){return p.name}).join('、'):'未指定产品';
+  var prodText=formatMailProductBlock(prods);
   var materialText='';
   if(selectedMaterials.length>0){
     materialText='[参考素材]\n'+selectedMaterials.map(function(m,i){return (i+1)+'. '+m.title+' —— '+m.summary}).join('\n')+'\n';
@@ -1521,11 +1566,12 @@ function generateMail(){
     '客户名称：'+ctx.customerName+'\n'+
     (ctx.country?('客户国家/地区：'+ctx.country+'\n'):'')+
     (factLines.length?(factLines.join('\n')+'\n'):'')+
-    '相关产品：'+prodText+'\n'+
+    '相关产品（以下为资料原文，可能含中文）：\n'+prodText+'\n'+
     '关键要点：'+(keyPoints||'（客户未补充要点，请按通用专业表述处理）')+'\n'+
     (materialText?materialText:'')+
     (styleText?'沟通风格偏好（请严格遵循）：'+styleText+'\n':'')+
     '写作规范（必须遵守）：'+MAIL_TYPES[mailType].rule+'\n'+
+    '产品资料转译（必须遵守）：产品资料若为中文，生成英文邮件时必须转译为英文商务表述；型号、数字参数和单位保持不变（如 V5 Plus、M800、200g–160kg、12.1-inch、1800kg、mL、kg）。若资料包含 V5 Plus 或 M800，正文必须分开保留其体重范围与屏幕尺寸：V5 Plus 写 200g–160kg 与 12.1-inch，M800 写 1800kg，不要把两款的体重合并成一个区间，也不得因篇幅省略或改写这些数字。英文主题和正文禁止出现任何中文片段。\n'+
     '请输出一封专业英文商务邮件：第一行为 "Subject: 邮件主题"，空一行后为正文；落款统一使用 "Sales Team, RHC Medical"，不要写具体人名；不要输出任何中文或解释说明。';
 
   fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:prompt})})
@@ -2419,7 +2465,9 @@ fetch('/api/products',{cache:'no-store'})
     var items=(d&&d.items)||(Array.isArray(d)?d:[])||[];
     if(!items.length)throw new Error('empty products');
     renderMailProducts(items.map(function(p){
-      return {model:p.product_model||'',name:((p.product_model||'')+' '+(p.product_name||'')).trim(),desc:p.main_selling_point||p.category||''};
+      return {model:p.product_model||'',name:((p.product_model||'')+' '+(p.product_name||'')).trim(),desc:p.main_selling_point||p.category||'',
+        weight:p.animal_weight_range||'',screen:p.screen||'',tidal:p.tidal_volume||'',
+        certs:p.certifications||'',drive:p.driving_mechanism||''};
     }));
   })
   .catch(function(){renderMailProducts(PRODUCTS)});
