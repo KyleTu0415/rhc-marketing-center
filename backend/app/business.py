@@ -16,6 +16,7 @@ RHC 业务表底座 —— 客户档案 / 邮件记录 / PI订单（复用订单
 零新依赖：smtplib/imaplib/ssl 均标准库。
 """
 import json
+import os
 import time
 import smtplib
 import imaplib
@@ -552,59 +553,74 @@ class EmailNotConfigured(Exception):
 
 def send_email(to_addr: str, subject: str, body: str, lead_id: str = "",
                customer_id: str = "", cc: str = ""):
-    """SMTP SSL 发信并落「邮件记录」。
-    成功返回记录 dict；邮箱未配置抛 EmailNotConfigured；
-    发送失败落「发送失败」记录后抛出异常。
-    cc 为已拆好的英文逗号分隔地址；空串时不写信头、信封仍只有主收件人。
-    邮件记录只记主收件人。"""
-    cfg = get_email_settings()
-    if not cfg:
-        raise EmailNotConfigured("邮箱未配置，请管理员在配置中心填写授权码")
-    frm = cfg["email_address"]
+    """发信并落「邮件记录」。
+    有 RESEND_API_KEY 时优先走 main._resend_send_mail，失败直接抛错，不回退 SMTP。
+    无 key 时走飞书系统配置里的 SMTP；地址或授权码缺失抛 EmailNotConfigured。
+    cc 为已拆好的英文逗号分隔地址；空串时不写 Cc。邮件记录只记主收件人。"""
+    resend_key = (os.environ.get("RESEND_API_KEY", "") or "").strip()
+    cfg = None
+    if not resend_key:
+        cfg = get_email_settings()
+        if not cfg:
+            raise EmailNotConfigured("邮箱未配置，请管理员在配置中心填写授权码")
+    frm = cfg["email_address"] if cfg else ""
     now_str = datetime.now(CST).strftime("%Y-%m-%d %H:%M:%S")
     cc_list = [a.strip() for a in str(cc or "").replace("，", ",").split(",") if a.strip()]
-    msg = email.message_from_string(body) if body.startswith(("From:", "MIME")) else None
-    if msg is None:
-        from email.mime.text import MIMEText
-        from email.utils import formataddr
-        msg = MIMEText(body, "plain", "utf-8")
-        msg["From"] = formataddr(("RHC Sales", frm))
-        msg["To"] = to_addr
-        msg["Subject"] = subject
-    else:
-        if not msg.get("From"):
-            msg["From"] = frm
-        if not msg.get("To"):
-            msg["To"] = to_addr
-        if not msg.get("Subject"):
-            msg["Subject"] = subject
-    if cc_list and not msg.get("Cc"):
-        msg["Cc"] = ", ".join(cc_list)
-    message_id = msg.get("Message-ID", "")
+    cc_arg = ", ".join(cc_list)
+    message_id = ""
+    record_subject = subject or ""
     status = "发送成功"
     err = None
-    envelope = [to_addr] + [a for a in cc_list if a.lower() != (to_addr or "").lower()]
-    try:
-        port = int(cfg.get("smtp_port") or 465)
-        if port == 465:
-            with smtplib.SMTP_SSL(cfg["smtp_host"], port, timeout=30) as s:
-                s.login(frm, cfg["email_auth_code"])
-                s.sendmail(frm, envelope, msg.as_string())
+    if resend_key:
+        try:
+            from app.main import _resend_send_mail
+            frm = _resend_send_mail(to_addr, subject, body, cc_arg, resend_key)
+        except Exception as e:
+            status = "发送失败"
+            err = e
+    else:
+        msg = email.message_from_string(body) if body.startswith(("From:", "MIME")) else None
+        if msg is None:
+            from email.mime.text import MIMEText
+            from email.utils import formataddr
+            msg = MIMEText(body, "plain", "utf-8")
+            msg["From"] = formataddr(("RHC Sales", frm))
+            msg["To"] = to_addr
+            msg["Subject"] = subject
         else:
-            with smtplib.SMTP(cfg["smtp_host"], port, timeout=30) as s:
-                s.starttls()
-                s.login(frm, cfg["email_auth_code"])
-                s.sendmail(frm, envelope, msg.as_string())
-    except Exception as e:
-        status = "发送失败"
-        err = e
+            if not msg.get("From"):
+                msg["From"] = frm
+            if not msg.get("To"):
+                msg["To"] = to_addr
+            if not msg.get("Subject"):
+                msg["Subject"] = subject
+        if cc_list and not msg.get("Cc"):
+            msg["Cc"] = ", ".join(cc_list)
+        message_id = msg.get("Message-ID", "")
+        if not record_subject:
+            record_subject = msg.get("Subject") or ""
+        envelope = [to_addr] + [a for a in cc_list if a.lower() != (to_addr or "").lower()]
+        try:
+            port = int(cfg.get("smtp_port") or 465)
+            if port == 465:
+                with smtplib.SMTP_SSL(cfg["smtp_host"], port, timeout=30) as s:
+                    s.login(frm, cfg["email_auth_code"])
+                    s.sendmail(frm, envelope, msg.as_string())
+            else:
+                with smtplib.SMTP(cfg["smtp_host"], port, timeout=30) as s:
+                    s.starttls()
+                    s.login(frm, cfg["email_auth_code"])
+                    s.sendmail(frm, envelope, msg.as_string())
+        except Exception as e:
+            status = "发送失败"
+            err = e
     fields = {
         "方向": "发件",
         "发件人邮箱": frm,
         "收件人邮箱": to_addr,
         "关联线索": lead_id or "",
         "关联客户": customer_id or "",
-        "主题": subject or (msg.get("Subject") or ""),
+        "主题": record_subject,
         "正文摘要": (body or "")[:200],
         "时间": now_str,
         "状态": status,
@@ -616,6 +632,8 @@ def send_email(to_addr: str, subject: str, body: str, lead_id: str = "",
         print(f"[business] 发信记录落库失败: {e2}")
         rec = fields
     if err:
+        if resend_key:
+            raise RuntimeError(f"Resend 发信失败：{err}")
         raise RuntimeError(f"邮件发送失败：{err}")
     return rec
 

@@ -2624,6 +2624,13 @@ class MailSendRequest(BaseModel):
     cc: str = ""
 
 
+class MailConfirmRequest(BaseModel):
+    lead_id: str = ""
+    to_addr: str = ""
+    subject: str = ""
+    body: str = ""
+
+
 class PiUpsertRequest(BaseModel):
     pi_no: Optional[str] = None
     customer_name: Optional[str] = None
@@ -2853,6 +2860,30 @@ async def api_mails_send(req: MailSendRequest, request: Request):
     except Exception as e:
         print(f"[mails] 发信失败 -> {to_addr}: {e}")
         return JSONResponse({"ok": False, "message": f"邮件发送失败：{e}"}, status_code=502)
+
+
+@app.post("/api/mails/confirm")
+async def api_mails_confirm(req: MailConfirmRequest, request: Request):
+    """邮箱客户端发出后的手动留痕。不调用发信，只写开发信记录和线索跟进字段。"""
+    user_info, err = _business_auth(request)
+    if err:
+        return err
+    blocked = _reject_viewer(user_info)
+    if blocked:
+        return blocked
+    lead_id = (req.lead_id or "").strip()
+    fields = _load_lead_fields(lead_id) if lead_id else None
+    if fields is None:
+        return JSONResponse({"ok": False, "message": "线索不存在"}, status_code=404)
+    _record_assistant_outreach(
+        lead_id,
+        (req.to_addr or "").strip(),
+        (req.subject or "").strip(),
+        req.body or "",
+        "邮箱客户端",
+        source="邮箱客户端",
+    )
+    return {"ok": True}
 
 
 @app.post("/api/mails/sync")
@@ -7725,11 +7756,12 @@ def _ensure_email_source_field(tid: str):
 
 
 def _record_assistant_outreach(record_id: str, recipient: str, subject: str,
-                               body: str, sender_email: str = ""):
-    """邮件助手对线索发信成功后写一次：开发信记录 + 线索发信次数/时间/跟进状态。
+                               body: str, sender_email: str = "",
+                               source: str = "邮件助手"):
+    """对线索写一次开发信记录，并把跟进状态置为「开发信已发」、发信次数 +1。
 
-    调用方必须已经确认 SMTP 成功。读不到线索则整段不写。记录和计数各写一次，
-    其中一步失败不再重试，也不回滚已经发出的邮件。
+    来源默认「邮件助手」。邮箱客户端确认留痕传入「邮箱客户端」，发件人写调用方传入的值。
+    读不到线索则整段不写。记录和计数各写一次，其中一步失败不再重试。
     """
     fields = _load_lead_fields(record_id)
     if fields is None:
@@ -7752,7 +7784,7 @@ def _record_assistant_outreach(record_id: str, recipient: str, subject: str,
             "发送状态": "成功",
             "发送时间": sent_at,
             "线索record_id": record_id,
-            "来源": "邮件助手",
+            "来源": source or "邮件助手",
         }
         resp = _feishu_api(
             "POST", f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records",
@@ -7923,10 +7955,12 @@ def _resend_send_mail(to_addrs, subject, body, cc, api_key) -> str:
     cc_list = _split_mail_addrs(cc)
     if not to_list:
         raise RuntimeError("收件人邮箱不能为空")
-    smtp_user = _settings_val("smtp_user", "")
-    from_name = _settings_val("smtp_from_name", "RHC Veterinary Medical")
-    # 发件人：Resend 域名验证通过后可用该域名下任意地址；默认沿用系统配置的发件账号
-    from_addr = (os.environ.get("RESEND_FROM_EMAIL", "").strip()
+    smtp_user = (os.environ.get("SMTP_USER", "") or "").strip()
+    from_name = (os.environ.get("SMTP_FROM_NAME", "") or "").strip() or _settings_val(
+        "smtp_from_name", "RHC Veterinary Medical")
+    # 发件地址只认环境变量：RESEND_FROM_EMAIL > SMTP_USER > onboarding@resend.dev。
+    # 不使用 settings 里的代码默认邮箱，否则未配置时到不了最后一个兜底。
+    from_addr = ((os.environ.get("RESEND_FROM_EMAIL", "") or "").strip()
                  or smtp_user or "onboarding@resend.dev")
     sender = f"{from_name} <{from_addr}>"
     payload = {
