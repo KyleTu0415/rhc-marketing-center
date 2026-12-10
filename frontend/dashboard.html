@@ -483,7 +483,16 @@ function renderRegions(d){
 }
 
 /* ===== 启动 ===== */
-loadStats().then(function(){loadAiBrief(false);});
+(function(){
+  var info={};
+  try{ info=JSON.parse(localStorage.getItem('rhc_user_info')||'{}'); }catch(e){}
+  if(info.role==='sales'){
+    var box=document.querySelector('.content-area')||document.body;
+    box.innerHTML='<div class="page-header"><h2>经营仪表盘</h2><p>仅管理员可查看经营仪表盘</p></div>';
+    return;
+  }
+  loadStats().then(function(){loadAiBrief(false);});
+})();
 </script>
 <script src="assets/rhc-widget.js?v=20260831jw"></script>
 </body>

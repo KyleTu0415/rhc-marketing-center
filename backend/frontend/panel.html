@@ -591,7 +591,7 @@ button{font-family:var(--font-sans);cursor:pointer;border:none;background:none;f
 
   <div class="assistant-grid">
     <!-- 经营仪表盘 -->
-    <div class="assistant-card" onclick="enterModule('dashboard.html')" role="button" tabindex="0" onkeydown="if(event.key==='Enter')enterModule('dashboard.html')">
+    <div class="assistant-card" id="portal-dashboard" onclick="enterModule('dashboard.html')" role="button" tabindex="0" onkeydown="if(event.key==='Enter')enterModule('dashboard.html')">
       <svg class="card-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M5 12h14M12 5l7 7-7 7"/>
       </svg>
@@ -1349,8 +1349,10 @@ document.addEventListener('DOMContentLoaded', function() {
       var nameEls = document.querySelectorAll('.user-name');
       for (var i = 0; i < nameEls.length; i++) nameEls[i].textContent = info.name;
       var roleEls = document.querySelectorAll('.user-role');
-      var roleMap = {admin:'管理员', sales:'销售部', viewer:'访客'};
-      for (var j = 0; j < roleEls.length; j++) roleEls[j].textContent = roleMap[info.role] || info.role || '';
+      var roleMap = {sysadmin:'系统管理员', admin:'管理员', sales:'业务员', viewer:'管理员'};
+      for (var j = 0; j < roleEls.length; j++) roleEls[j].textContent = roleMap[info.role] || '业务员';
+      var dashCard = document.getElementById('portal-dashboard');
+      if (dashCard && info.role==='sales') dashCard.style.display = 'none';
       var avatarEls = document.querySelectorAll('.user-avatar');
       for (var k = 0; k < avatarEls.length; k++) avatarEls[k].textContent = info.name.charAt(0);
       // 欢迎语

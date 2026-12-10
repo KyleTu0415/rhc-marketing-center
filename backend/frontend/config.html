@@ -261,32 +261,32 @@ td.col-url{width:200px;max-width:200px;overflow:hidden}
   <div class="sidebar-logo"><img src="/assets/rhc-logo-full.png" alt="RHC Medical"></div>
   <div class="sidebar-nav">
     <div class="nav-section">规则配置中心</div>
-    <div class="nav-group">
+    <div class="nav-group" data-nav-group="rules">
       <div class="nav-group-label">业务规则</div>
       <div class="nav-item" data-page="followup" onclick="switchPage('followup',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg><span>跟进提醒规则</span></div>
       <div class="nav-item active" data-page="mail" onclick="switchPage('mail',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg><span>邮件内容生成规则</span></div>
       <div class="nav-item" data-page="judge" data-judge="rules" onclick="judgeNavPick('rules')" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg><span>判型规则</span></div>
     </div>
-    <div class="nav-group">
+    <div class="nav-group" data-nav-group="search">
       <div class="nav-group-label">搜索配置</div>
       <div class="nav-item" data-page="judge" data-judge="search_terms" onclick="judgeNavPick('search_terms')" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><span>搜索词表</span></div>
     </div>
-    <div class="nav-group">
+    <div class="nav-group" data-nav-group="judge">
       <div class="nav-group-label">判型配置</div>
       <div class="nav-item" data-page="judge" data-judge="keywords" onclick="judgeNavPick('keywords')" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg><span>判型词表</span></div>
       <div class="nav-item" data-page="judge" data-judge="domains" onclick="judgeNavPick('domains')" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg><span>域名名单</span></div>
       <div class="nav-item" data-page="judge" data-judge="roles" onclick="judgeNavPick('roles')" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg><span>判型角色</span></div>
     </div>
-    <div class="nav-group">
+    <div class="nav-group" data-nav-group="account">
       <div class="nav-group-label">连接与账号</div>
       <div class="nav-item" data-page="email" onclick="switchPage('email',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg><span>企业邮箱</span></div>
       <div class="nav-item" data-page="accounts" onclick="switchPage('accounts',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span>账号管理</span></div>
     </div>
-    <div class="nav-group">
+    <div class="nav-group" data-nav-group="switches">
       <div class="nav-group-label">运行开关</div>
       <div class="nav-item" data-page="switches" onclick="switchPage('switches',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="6"/><circle cx="16" cy="12" r="3"/></svg><span>运行开关</span></div>
     </div>
-    <div class="nav-group">
+    <div class="nav-group" data-nav-group="review">
       <div class="nav-group-label">商机信号质量反馈</div>
       <div class="nav-item" data-page="review" onclick="switchPage('review',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg><span>商机信号质量反馈</span></div>
     </div>
@@ -499,7 +499,7 @@ td.col-url{width:200px;max-width:200px;overflow:hidden}
 
       <div class="perm-notice" id="accounts-readonly-notice" style="display:none">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-        <div><strong>只读模式：</strong>仅管理员（admin）可新增、修改或删除账号。当前账号可查看列表，如需变更请联系管理员。</div>
+        <div>仅系统管理员可修改账号</div>
       </div>
 
       <div class="card">
@@ -531,7 +531,7 @@ td.col-url{width:200px;max-width:200px;overflow:hidden}
         </div>
       </div>
       <div class="judge-toolbar">
-        <button class="btn btn-primary" onclick="judgeOpenCreate()">新增</button>
+        <button class="btn btn-primary" id="judge-create-btn" onclick="judgeOpenCreate()">新增</button>
         <input type="text" id="judge-search" placeholder="搜索..." oninput="judgeRenderTable()">
         <button class="btn btn-judge-run" type="button" id="judge-preview-btn" onclick="judgePreview()">试跑</button>
         <select id="judge-filter-cat" class="judge-filter" aria-label="分类" onchange="judgeRenderTable()"><option value="">全部</option></select>
@@ -596,9 +596,9 @@ td.col-url{width:200px;max-width:200px;overflow:hidden}
       <div class="form-group">
         <label class="form-label" for="acc-role">角色</label>
         <select id="acc-role">
-          <option value="admin">管理员（admin）— 全部权限，含账号管理</option>
-          <option value="sales" selected>销售（sales）— 日常业务使用</option>
-          <option value="viewer">观察者（viewer）— 只读查看</option>
+          <option value="sysadmin">系统管理员</option>
+          <option value="admin">管理员</option>
+          <option value="sales" selected>业务员</option>
         </select>
         <div class="form-hint">角色修改后，该用户下次请求即按新角色生效。</div>
       </div>
@@ -963,9 +963,44 @@ function reviewFeedback(rid, action, reason){
     }).catch(function(){showToast('审核失败：网络异常','error');});
 }
 function roleTag(role){
+  if(role==='sysadmin') return '<span class="tag tag-primary">系统管理员</span>';
   if(role==='admin') return '<span class="tag tag-primary">管理员</span>';
-  if(role==='sales') return '<span class="tag tag-info">销售</span>';
-  return '<span class="tag tag-gray">观察者</span>';
+  if(role==='sales') return '<span class="tag tag-info">业务员</span>';
+  return '<span class="tag tag-gray">业务员</span>';
+}
+function canManageConfig(){
+  return !!(CURRENT_USER && (CURRENT_USER.role==='sysadmin' || CURRENT_USER.role==='admin'));
+}
+function canWriteAccounts(){
+  return !!(CURRENT_USER && CURRENT_USER.role==='sysadmin');
+}
+function applyConfigAccess(){
+  var role = CURRENT_USER && CURRENT_USER.role;
+  var sales = role==='sales';
+  var groups = document.querySelectorAll('[data-nav-group]');
+  for(var i=0;i<groups.length;i++){
+    var keep = !sales || groups[i].getAttribute('data-nav-group')==='rules';
+    groups[i].style.display = keep ? '' : 'none';
+  }
+  var createBtn = document.getElementById('judge-create-btn');
+  var previewBtn = document.getElementById('judge-preview-btn');
+  if(createBtn) createBtn.style.display = canManageConfig() ? '' : 'none';
+  if(previewBtn) previewBtn.style.display = canManageConfig() ? '' : 'none';
+  var addBtn = document.getElementById('btn-add-account');
+  if(addBtn){
+    addBtn.style.display = (role==='sysadmin' || role==='admin') ? 'inline-flex' : 'none';
+    addBtn.disabled = !canWriteAccounts();
+  }
+  var notice = document.getElementById('accounts-readonly-notice');
+  if(notice) notice.style.display = role==='admin' ? 'flex' : 'none';
+  if(sales){
+    var active = document.querySelector('.page.active');
+    var allowed = active && (active.id==='page-mail' || active.id==='page-followup' || active.id==='page-judge');
+    if(!allowed){
+      var mail = document.querySelector('.nav-item[data-page="mail"]');
+      if(mail) switchPage('mail', mail);
+    }
+  }
 }
 
 function initAccounts(){
@@ -974,10 +1009,8 @@ function initAccounts(){
     .then(function(d){
       if(!d||!d.ok){ window.location.href='login.html'; return; }
       CURRENT_USER = d.user;
-      var isAdmin = CURRENT_USER.role==='admin';
-      document.getElementById('btn-add-account').style.display = isAdmin ? 'inline-flex' : 'none';
-      document.getElementById('accounts-readonly-notice').style.display = isAdmin ? 'none' : 'flex';
-      loadAccounts();
+      applyConfigAccess();
+      if(CURRENT_USER.role==='sysadmin' || CURRENT_USER.role==='admin') loadAccounts();
     })
     .catch(function(){ window.location.href='login.html'; });
 }
@@ -1001,7 +1034,7 @@ function loadAccounts(){
 }
 
 function renderAccounts(){
-  var isAdmin = CURRENT_USER && CURRENT_USER.role==='admin';
+  var writeAcc = canWriteAccounts();
   var tbody = document.getElementById('accounts-tbody');
   document.getElementById('accounts-count').textContent = '共 '+ACCOUNT_LIST.length+' 个账号';
   if(!ACCOUNT_LIST.length){
@@ -1016,22 +1049,18 @@ function renderAccounts(){
       : '<span class="tag tag-gray">已停用</span>';
     var nameCell = escHtml(a.name||a.username) +
       (isSelf ? ' <span class="tag tag-warning" style="margin-left:6px">当前账号</span>' : '');
-    var actions;
-    if(!isAdmin){
-      actions = '<span style="color:var(--color-text-tertiary);font-size:12px">—</span>';
-    }else{
-      var toggleLabel = a.enabled ? '停用' : '启用';
-      var toggleDisabled = (isSelf && a.enabled) ? ' disabled' : '';
-      var toggleTitle = (isSelf && a.enabled) ? ' title="不能停用当前登录账号"' : '';
-      var delDisabled = isSelf ? ' disabled' : '';
-      var delTitle = isSelf ? ' title="不能删除当前登录账号"' : '';
-      actions =
-        '<div class="acc-actions">'
-        + '<button class="act-btn" onclick="openAccountModal(\''+a.record_id+'\')">编辑</button>'
-        + '<button class="act-btn" onclick="toggleAccount(\''+a.record_id+'\')"'+toggleDisabled+toggleTitle+'>'+toggleLabel+'</button>'
-        + '<button class="act-btn danger" onclick="deleteAccount(\''+a.record_id+'\')"'+delDisabled+delTitle+'>删除</button>'
-        + '</div>';
-    }
+    var toggleLabel = a.enabled ? '停用' : '启用';
+    var lock = writeAcc ? '' : ' disabled title="仅系统管理员可修改账号"';
+    var toggleDisabled = (!writeAcc || (isSelf && a.enabled)) ? ' disabled' : '';
+    var toggleTitle = !writeAcc ? ' title="仅系统管理员可修改账号"' : ((isSelf && a.enabled) ? ' title="不能停用当前登录账号"' : '');
+    var delDisabled = (!writeAcc || isSelf) ? ' disabled' : '';
+    var delTitle = !writeAcc ? ' title="仅系统管理员可修改账号"' : (isSelf ? ' title="不能删除当前登录账号"' : '');
+    var actions =
+      '<div class="acc-actions">'
+      + '<button class="act-btn" onclick="openAccountModal(\''+a.record_id+'\')"'+lock+'>编辑</button>'
+      + '<button class="act-btn" onclick="toggleAccount(\''+a.record_id+'\')"'+toggleDisabled+toggleTitle+'>'+toggleLabel+'</button>'
+      + '<button class="act-btn danger" onclick="deleteAccount(\''+a.record_id+'\')"'+delDisabled+delTitle+'>删除</button>'
+      + '</div>';
     html += '<tr'+(isSelf?' class="row-self"':'')+'>'
       + '<td>'+nameCell+'</td>'
       + '<td>'+escHtml(a.username)+'</td>'
@@ -1579,9 +1608,10 @@ function judgeRenderTable(){
     var thCls = judgeColClass(tableFields[c].name);
     html += '<th'+(thCls?' class="'+thCls+'"':'')+'>'+escHtml(tableFields[c].name)+'</th>';
   }
-  html += '<th class="judge-col-ops">操作</th></tr></thead><tbody>';
+  var judgeWrite = canManageConfig();
+  html += (judgeWrite?'<th class="judge-col-ops">操作</th>':'')+'</tr></thead><tbody>';
   if(!shown.length){
-    html += '<tr><td class="judge-empty" colspan="'+(tableFields.length+1)+'">没有匹配的记录</td></tr>';
+    html += '<tr><td class="judge-empty" colspan="'+(tableFields.length+(judgeWrite?1:0))+'">没有匹配的记录</td></tr>';
   }
   for(var r=0;r<shown.length;r++){
     var row = shown[r];
@@ -1594,11 +1624,13 @@ function judgeRenderTable(){
       if(f.name==='域名') cellHtml = '<span class="cell-ellipsis" title="'+escHtml(val)+'">'+cellHtml+'</span>';
       html += '<td'+(tdCls?' class="'+tdCls+'"':'')+'>'+cellHtml+'</td>';
     }
-    var rid = escHtml(row.record_id);
-    var busy = judgeBusyRecord === row.record_id;
-    html += '<td class="judge-ops judge-col-ops"><button type="button" onclick="judgeOpenEdit(\''+rid+'\')">编辑</button>'
-      + '<button type="button" onclick="judgeToggle(this,\''+rid+'\')"'+(busy?' disabled':'')+'>'+(busy?'处理中':(row['启用']?'停用':'启用'))+'</button>'
-      + '<button type="button" class="judge-del" onclick="judgeDelete(this,\''+rid+'\')"'+(busy?' disabled':'')+'>'+(busy?'处理中':'删除')+'</button></td>';
+    if(judgeWrite){
+      var rid = escHtml(row.record_id);
+      var busy = judgeBusyRecord === row.record_id;
+      html += '<td class="judge-ops judge-col-ops"><button type="button" onclick="judgeOpenEdit(\''+rid+'\')">编辑</button>'
+        + '<button type="button" onclick="judgeToggle(this,\''+rid+'\')"'+(busy?' disabled':'')+'>'+(busy?'处理中':(row['启用']?'停用':'启用'))+'</button>'
+        + '<button type="button" class="judge-del" onclick="judgeDelete(this,\''+rid+'\')"'+(busy?' disabled':'')+'>'+(busy?'处理中':'删除')+'</button></td>';
+    }
     html += '</tr>';
   }
   html += '</tbody></table>';
@@ -1649,8 +1681,8 @@ function judgeOpenForm(recordId){
   btn.textContent = '保存';
   document.getElementById('judge-modal').classList.add('open');
 }
-function judgeOpenCreate(){ judgeOpenForm(null); }
-function judgeOpenEdit(recordId){ judgeOpenForm(recordId); }
+function judgeOpenCreate(){ if(!canManageConfig()) return; judgeOpenForm(null); }
+function judgeOpenEdit(recordId){ if(!canManageConfig()) return; judgeOpenForm(recordId); }
 function judgeClose(){
   document.getElementById('judge-modal').classList.remove('open');
   judgeEditing = null;

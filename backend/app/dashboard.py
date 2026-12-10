@@ -143,8 +143,8 @@ def collect_dashboard_stats(user_info=None):
     """聚合经营仪表盘所需全部真实统计数字。
 
     user_info：_verify_token 返回的登录信息（含 role/name/username），
-    用于「团队跟进」卡片的角色权限：admin 返回全员排行，其余角色
-    （sales/viewer）只返回本人那一行。
+    用于「团队跟进」卡片的角色权限：系统管理员与管理员返回全员排行，
+    销售只返回本人那一行。接口层已拒绝销售进入仪表盘。
 
     返回结构：
     {
@@ -227,11 +227,13 @@ def collect_dashboard_stats(user_info=None):
                 if ct and (now - ct) > timedelta(days=OVERDUE_DAYS) and not note:
                     p["overdue"] += 1
 
-    # 角色权限：admin 看全员排行；销售/其他角色只看本人那一行。
+    # 角色权限：系统管理员与管理员看全员排行；销售只看本人那一行。
     # user_info 为 None（内部调用，如 AI 速览聚合）时不做过滤。
-    is_admin = (not user_info) or user_info.get("role") == "admin"
+    # 登录态里的 role 已是 canonical_role（viewer 归 admin）。
+    role = str((user_info or {}).get("role") or "")
+    is_admin = (not user_info) or role in ("sysadmin", "admin")
     team = list(person_map.values())
-    if user_info and user_info.get("role") != "admin":
+    if user_info and role not in ("sysadmin", "admin"):
         me = (user_info.get("name") or user_info.get("username") or "").strip()
         team = [p for p in team if p["name"] == me]
     # 排序：超期数多的在前（优先处理风险），其次跟进中、认领总数；

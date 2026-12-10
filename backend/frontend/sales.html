@@ -1839,7 +1839,7 @@ function loadCurrentUser(){
     .then(function(r){return r.ok?r.json():{ok:false}})
     .then(function(d){
       if(d&&d.ok){currentUser=d.user}
-      if(currentUser&&currentUser.role==='admin'){ mountAdminSearchCard(); mountAdminAllLeadsCard(); }
+      if(currentUser&&(currentUser.role==='sysadmin'||currentUser.role==='admin')){ mountAdminSearchCard(); mountAdminAllLeadsCard(); }
       return currentUser
     })
     .catch(function(){return null});
@@ -4238,7 +4238,7 @@ function resetSearchButton(){
   btn.style.cursor='';
 }
 function resetSearchState() {
-  if(!(currentUser&&currentUser.role==='admin')){
+  if(!(currentUser&&(currentUser.role==='sysadmin'||currentUser.role==='admin'))){
     showToast('需要管理员权限','error');
     return;
   }

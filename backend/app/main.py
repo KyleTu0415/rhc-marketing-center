@@ -115,7 +115,7 @@ if _fallback_admin_password is None or not _fallback_admin_password.strip():
 USERS = {
     "ella": {
         "password": _fallback_admin_password.strip(),
-        "role": "admin",
+        "role": "sysadmin",
         "name": "Ella",
     },
 }
@@ -174,20 +174,36 @@ def _require_login(request: Request):
         return JSONResponse({"ok": False, "message": "未登录"}, status_code=401)
     return None
 
+# 账号三档。viewer 是存量观察者行，表内不改，登录后按 admin 档验收。
+# 其余认不出的角色值按 sales。
+MANAGER_ROLES = ("sysadmin", "admin")
+ACCOUNT_ROLES = ("sysadmin", "admin", "sales")
+
+def canonical_role(raw) -> str:
+    role = str(raw or "").strip().lower()
+    if role in ACCOUNT_ROLES:
+        return role
+    if role == "viewer":
+        return "admin"
+    return "sales"
+
+def _require_role(user_info, allowed, message):
+    """角色判断只走这里。未登录 401，角色不在允许集合内 403。"""
+    if not user_info:
+        return JSONResponse({"ok": False, "message": "未登录或登录已过期"}, status_code=401)
+    if canonical_role(user_info.get("role")) not in allowed:
+        return JSONResponse({"ok": False, "message": message}, status_code=403)
+    return None
+
 def _reject_viewer(user_info):
-    """观察者只读。已登录且 role=viewer 时，业务写接口在副作用前返回 403。
-    admin 与 sales 放行；读/列表接口不要调用本函数。"""
-    if user_info and user_info.get("role") == "viewer":
+    """旧观察者只读。角色归一后不再出现 viewer，业务写接口保留调用、不再拦截三档。"""
+    if user_info and canonical_role(user_info.get("role")) == "viewer":
         return JSONResponse({"ok": False, "message": "观察者只读"}, status_code=403)
     return None
 
 def _require_admin_user(user_info):
-    """管理写接口：未登录 401，已登录但不是 admin 则 403。"""
-    if not user_info:
-        return JSONResponse({"ok": False, "message": "未登录或登录已过期"}, status_code=401)
-    if user_info.get("role") != "admin":
-        return JSONResponse({"ok": False, "message": "需要管理员权限"}, status_code=403)
-    return None
+    """管理接口：系统管理员与管理员。未登录 401，其余 403。"""
+    return _require_role(user_info, MANAGER_ROLES, "需要管理员权限")
 
 def _auth_display_name(user_info) -> str:
     """认领、释放、私海身份只取登录用户姓名，不采用客户端传入的名字。"""
@@ -502,7 +518,7 @@ def _ensure_account_table():
         {"field_name": "姓名", "type": 1},    # 文本
         {"field_name": "角色", "type": 3,     # 单选
          "property": {"options": [
-             {"name": "admin"}, {"name": "sales"}, {"name": "viewer"}]}},
+             {"name": "sysadmin"}, {"name": "admin"}, {"name": "sales"}, {"name": "viewer"}]}},
         {"field_name": "启用", "type": 3,     # 单选：是/否
          "property": {"options": [{"name": "是"}, {"name": "否"}]}},
     ]
@@ -517,16 +533,16 @@ def _ensure_account_table():
     return _account_table_id
 
 def _seed_accounts_if_empty(tid):
-    """表为空时写入种子账号（与兜底 USERS 一致：ella / Ella / admin / 启用）。"""
+    """表为空时写入种子账号（与兜底 USERS 一致：ella / Ella / sysadmin / 启用）。"""
     resp = _feishu_api(
         "GET", f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records?page_size=1")
     if resp.get("data", {}).get("total", 0) > 0 or resp.get("data", {}).get("items"):
         return
     fields = {"用户名": "ella", "密码": USERS["ella"]["password"], "姓名": "Ella",
-              "角色": "admin", "启用": "是"}
+              "角色": "sysadmin", "启用": "是"}
     _feishu_api("POST", f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records",
                 {"fields": fields})
-    print("[auth] 账号表为空，已写入种子账号 ella/admin")
+    print("[auth] 账号表为空，已写入种子账号 ella/sysadmin")
 
 def _fetch_users_from_feishu():
     """从飞书「系统账号」表读取全部账号，返回 {username: {password,role,name,enabled}}。"""
@@ -547,11 +563,10 @@ def _fetch_users_from_feishu():
                 continue
             # 单选字段读取值可能是 {"text": "admin"} 结构，统一用 _tv 归一
             raw_role = _tv(fl.get("角色")).strip()
-            if raw_role not in ("admin", "sales", "viewer"):
-                print(f"[auth] 警告: 账号 {username} 的角色「{raw_role}」无效，已设为 viewer")
-                role = "viewer"
-            else:
-                role = raw_role
+            role = canonical_role(raw_role)
+            known = raw_role.lower() in ACCOUNT_ROLES or raw_role.lower() == "viewer"
+            if raw_role and not known:
+                print(f"[auth] 警告: 账号 {username} 的角色「{raw_role}」无法识别，已按 sales 对待")
             enabled = _tv(fl.get("启用")).strip()
             users[username] = {
                 "password": _tv(fl.get("密码")),
@@ -617,21 +632,21 @@ def _find_user_by_record_id(record_id):
             return uname, u
     return None, None
 
-def _count_active_admins(users):
-    """统计启用中的 admin 数量（用于「最后一个管理员」防呆）。"""
+def _count_active_sysadmins(users):
+    """统计启用中的系统管理员数量（最后一个系统管理员不能被改掉）。"""
     return sum(1 for u in users.values()
-               if u.get("role") == "admin" and u.get("enabled", True))
+               if u.get("role") == "sysadmin" and u.get("enabled", True))
 
 # ============================================================
 # 账号管理 API（配置中心「账号管理」页）
-# 所有接口需登录；写操作（增/改/删）仅限 admin 角色。
+# 列表：系统管理员与管理员。增/改/删：仅系统管理员。
 # 数据源：飞书多维表「系统账号」表；写操作成功后立即失效账号缓存。
 # ============================================================
 class AdminAccountCreate(BaseModel):
     username: str = ""
     password: str = ""
     name: str = ""
-    role: str = "viewer"
+    role: str = "sales"
 
 class AdminAccountUpdate(BaseModel):
     name: Optional[str] = None
@@ -642,8 +657,10 @@ class AdminAccountUpdate(BaseModel):
 @app.get("/api/admin/accounts")
 async def api_admin_accounts_list(request: Request):
     token = _get_token_from_request(request)
-    if not token or not _verify_token(token):
-        return JSONResponse({"ok": False, "message": "未登录或登录已过期"}, status_code=401)
+    user_info = _verify_token(token) if token else None
+    denied = _require_role(user_info, MANAGER_ROLES, "仅管理员可查看账号")
+    if denied:
+        return denied
     try:
         users = _get_users(force_refresh=True)
     except Exception as e:
@@ -654,7 +671,7 @@ async def api_admin_accounts_list(request: Request):
         items.append({
             "username": uname,
             "name": u.get("name", uname),
-            "role": u.get("role", "viewer"),
+            "role": u.get("role", "sales"),
             "enabled": u.get("enabled", True),
             "record_id": u.get("_record_id", ""),
         })
@@ -666,8 +683,9 @@ async def api_admin_account_create(req: AdminAccountCreate, request: Request):
     user_info = _verify_token(token) if token else None
     if not user_info:
         return JSONResponse({"ok": False, "message": "未登录或登录已过期"}, status_code=401)
-    if user_info.get("role") != "admin":
-        return JSONResponse({"ok": False, "message": "仅管理员可新增账号"}, status_code=403)
+    denied = _require_role(user_info, ("sysadmin",), "仅系统管理员可新增账号")
+    if denied:
+        return denied
 
     username = (req.username or "").strip()
     password = req.password or ""
@@ -677,8 +695,8 @@ async def api_admin_account_create(req: AdminAccountCreate, request: Request):
         return JSONResponse({"ok": False, "message": "用户名不能为空"}, status_code=400)
     if len(password) < 6:
         return JSONResponse({"ok": False, "message": "密码至少 6 位"}, status_code=400)
-    if role not in ("admin", "sales", "viewer"):
-        return JSONResponse({"ok": False, "message": "角色仅支持 admin / sales / viewer"}, status_code=400)
+    if role not in ACCOUNT_ROLES:
+        return JSONResponse({"ok": False, "message": "角色仅支持 sysadmin / admin / sales"}, status_code=400)
 
     try:
         users = _get_users(force_refresh=True)
@@ -707,8 +725,9 @@ async def api_admin_account_update(record_id: str, req: AdminAccountUpdate, requ
     user_info = _verify_token(token) if token else None
     if not user_info:
         return JSONResponse({"ok": False, "message": "未登录或登录已过期"}, status_code=401)
-    if user_info.get("role") != "admin":
-        return JSONResponse({"ok": False, "message": "仅管理员可修改账号"}, status_code=403)
+    denied = _require_role(user_info, ("sysadmin",), "仅系统管理员可修改账号")
+    if denied:
+        return denied
 
     try:
         target_uname, target_user = _find_user_by_record_id(record_id)
@@ -721,8 +740,8 @@ async def api_admin_account_update(record_id: str, req: AdminAccountUpdate, requ
             fields["姓名"] = name
         if req.role is not None:
             role = req.role.strip()
-            if role not in ("admin", "sales", "viewer"):
-                return JSONResponse({"ok": False, "message": "角色仅支持 admin / sales / viewer"}, status_code=400)
+            if role not in ACCOUNT_ROLES:
+                return JSONResponse({"ok": False, "message": "角色仅支持 sysadmin / admin / sales"}, status_code=400)
             fields["角色"] = role
         if req.password is not None and req.password != "":
             # 空字符串/不传 = 不修改密码
@@ -742,17 +761,17 @@ async def api_admin_account_update(record_id: str, req: AdminAccountUpdate, requ
         new_role = fields.get("角色", target_user.get("role"))
         new_enabled = fields.get("启用")
         new_enabled = True if new_enabled == "是" else (False if new_enabled == "否" else target_user.get("enabled", True))
-        if new_role != "admin" or not new_enabled:
+        if new_role != "sysadmin" or not new_enabled:
             # 取最新全量账号模拟变更后统计
             users_now = _get_users(force_refresh=True)
             remain = 0
             for uname, u in users_now.items():
                 r = new_role if uname == target_uname else u.get("role")
                 en = new_enabled if uname == target_uname else u.get("enabled", True)
-                if r == "admin" and en:
+                if r == "sysadmin" and en:
                     remain += 1
             if remain < 1:
-                return JSONResponse({"ok": False, "message": "系统至少需保留一个启用中的管理员账号"}, status_code=400)
+                return JSONResponse({"ok": False, "message": "系统至少需保留一个启用中的系统管理员账号"}, status_code=400)
 
         if not fields:
             return {"ok": True, "message": "无需要修改的内容"}
@@ -772,8 +791,9 @@ async def api_admin_account_delete(record_id: str, request: Request):
     user_info = _verify_token(token) if token else None
     if not user_info:
         return JSONResponse({"ok": False, "message": "未登录或登录已过期"}, status_code=401)
-    if user_info.get("role") != "admin":
-        return JSONResponse({"ok": False, "message": "仅管理员可删除账号"}, status_code=403)
+    denied = _require_role(user_info, ("sysadmin",), "仅系统管理员可删除账号")
+    if denied:
+        return denied
 
     try:
         target_uname, target_user = _find_user_by_record_id(record_id)
@@ -781,10 +801,10 @@ async def api_admin_account_delete(record_id: str, request: Request):
             return JSONResponse({"ok": False, "message": "账号不存在或已被删除"}, status_code=404)
         if target_uname == user_info.get("username"):
             return JSONResponse({"ok": False, "message": "不能删除当前登录账号"}, status_code=400)
-        # 不能删除最后一个启用中的 admin
-        if target_user.get("role") == "admin" and target_user.get("enabled", True) \
-                and _count_active_admins(_get_users(force_refresh=True)) <= 1:
-            return JSONResponse({"ok": False, "message": "系统至少需保留一个启用中的管理员账号"}, status_code=400)
+        # 不能删除最后一个启用中的系统管理员
+        if target_user.get("role") == "sysadmin" and target_user.get("enabled", True) \
+                and _count_active_sysadmins(_get_users(force_refresh=True)) <= 1:
+            return JSONResponse({"ok": False, "message": "系统至少需保留一个启用中的系统管理员账号"}, status_code=400)
         _feishu_api(
             "DELETE",
             f"/bitable/v1/apps/{FEISHU_ATK}/tables/{_account_table_id}/records/{record_id}")
@@ -1623,7 +1643,7 @@ async def api_leads_delete(record_id: str, request: Request):
                 break
         if not target:
             return JSONResponse({"detail": "线索记录不存在或已被删除"}, status_code=404)
-        is_admin = user_info.get("role") == "admin"
+        is_admin = canonical_role(user_info.get("role")) in MANAGER_ROLES
         claimer = (target.get("认领人") or "").strip()
         my_name = (user_info.get("name") or user_info.get("username") or "").strip()
         if not is_admin and claimer != my_name:
@@ -2802,8 +2822,9 @@ async def api_dashboard_stats(request: Request):
     飞书线索表不可用时信号侧统计照常返回，线索侧字段为 null。"""
     token = _get_token_from_request(request)
     user_info = _verify_token(token) if token else None
-    if not user_info:
-        return JSONResponse({"ok": False, "message": "未登录或登录已过期"}, status_code=401)
+    denied = _require_role(user_info, MANAGER_ROLES, "仅管理员可查看经营仪表盘")
+    if denied:
+        return denied
     try:
         from app.dashboard import collect_dashboard_stats, save_daily_snapshot
         stats = collect_dashboard_stats(user_info=user_info)
@@ -2821,8 +2842,10 @@ async def api_dashboard_ai_brief(request: Request, refresh: str = "0"):
     结果文件缓存 1 小时；?refresh=1 强制重新生成（刷新按钮）。
     需登录。生成失败返回 502，由前端显示降级文案，不阻塞页面。"""
     token = _get_token_from_request(request)
-    if not token or not _verify_token(token):
-        return JSONResponse({"ok": False, "message": "未登录或登录已过期"}, status_code=401)
+    user_info = _verify_token(token) if token else None
+    denied = _require_role(user_info, MANAGER_ROLES, "仅管理员可查看经营仪表盘")
+    if denied:
+        return denied
     try:
         from app.dashboard import get_ai_brief
         return get_ai_brief(force_refresh=(refresh == "1"))
@@ -3305,7 +3328,7 @@ async def api_runtime_switches(request: Request):
         items = {}
         for key in business.SWITCH_CONFIG_KEYS:
             items[key] = business.switch_state(key)
-        return {"ok": True, "switches": items, "is_admin": user_info.get("role") == "admin"}
+        return {"ok": True, "switches": items, "is_admin": canonical_role(user_info.get("role")) in MANAGER_ROLES}
     except Exception as e:
         print(f"[config] 运行开关读取失败: {e}")
         return JSONResponse({"ok": False, "message": f"运行开关读取失败：{e}"}, status_code=502)
@@ -3321,7 +3344,7 @@ async def api_mail_rules_get(request: Request):
         from app import business
         loaded = business.get_mail_rules()
         return {"ok": True, "rules": loaded["rules"], "stored": loaded["stored"],
-                "is_admin": user_info.get("role") == "admin"}
+                "is_admin": canonical_role(user_info.get("role")) in MANAGER_ROLES}
     except Exception as e:
         print(f"[config] 邮件内容生成规则读取失败: {e}")
         return JSONResponse({"ok": False, "message": f"邮件内容生成规则读取失败：{e}"}, status_code=502)
@@ -3337,7 +3360,7 @@ async def api_mail_rules_put(req: MailRulesRequest, request: Request):
     user_info, err = _business_auth(request)
     if err:
         return err
-    if user_info.get("role") != "admin":
+    if canonical_role(user_info.get("role")) not in MANAGER_ROLES:
         return JSONResponse({"ok": False, "message": "仅管理员可修改系统配置"}, status_code=403)
     try:
         from app import business
@@ -3371,9 +3394,12 @@ async def api_config_get(request: Request):
     user_info, err = _business_auth(request)
     if err:
         return err
+    denied = _require_role(user_info, MANAGER_ROLES, "仅管理员可查看系统配置")
+    if denied:
+        return denied
     try:
         from app import business
-        is_admin = user_info.get("role") == "admin"
+        is_admin = canonical_role(user_info.get("role")) in MANAGER_ROLES
         cfg = business.get_config(include_sensitive=is_admin)
         cfg["is_admin"] = is_admin
         return {"ok": True, "config": cfg}
@@ -3388,7 +3414,7 @@ async def api_config_update(req: ConfigUpdateRequest, request: Request):
     user_info, err = _business_auth(request)
     if err:
         return err
-    if user_info.get("role") != "admin":
+    if canonical_role(user_info.get("role")) not in MANAGER_ROLES:
         return JSONResponse({"ok": False, "message": "仅管理员可修改系统配置"}, status_code=403)
     try:
         from app import business
@@ -6867,7 +6893,7 @@ async def api_leads_search(request: Request, req: Optional[LeadSearchRequest] = 
     blocked = _reject_viewer(user_info)
     if blocked:
         return blocked
-    if user_info.get("role") != "admin":
+    if canonical_role(user_info.get("role")) not in MANAGER_ROLES:
         return JSONResponse({"ok": False, "message": "搜索仅管理员可用"}, status_code=403)
 
     max_results = 30
@@ -6878,7 +6904,7 @@ async def api_leads_search(request: Request, req: Optional[LeadSearchRequest] = 
         force_refresh = req.force_refresh or False
         if req.queries:
             # 自定义 query 仅管理员可用（用于分布校准），普通销售忽略此项
-            if user_info.get("role") != "admin":
+            if canonical_role(user_info.get("role")) not in MANAGER_ROLES:
                 return JSONResponse(
                     {"ok": False, "message": "自定义搜索词仅管理员可用"}, status_code=403)
             cq = [str(q).strip() for q in req.queries if str(q).strip()]
@@ -6886,7 +6912,7 @@ async def api_leads_search(request: Request, req: Optional[LeadSearchRequest] = 
                 custom_queries = cq[:25]  # 上限 25，与默认轮次一致
         # 充值后强制跑：仅管理员，先复位 Brave 熔断
         if getattr(req, "force_run", False):
-            if user_info.get("role") != "admin":
+            if canonical_role(user_info.get("role")) not in MANAGER_ROLES:
                 return JSONResponse({"ok": False, "message": "强制跑一轮仅管理员可用"}, status_code=403)
             if _brave_breaker.get("open"):
                 reset_brave_breaker()
@@ -8979,10 +9005,8 @@ class LeadReviewRequest(BaseModel):
 
 
 def _reviewer_or_403(user_info):
-    """账号角色只有 admin / sales / viewer。反馈审核按管理员开放。"""
-    if (user_info or {}).get("role") != "admin":
-        return JSONResponse({"ok": False, "message": "仅管理员可审核反馈"}, status_code=403)
-    return None
+    """反馈审核：系统管理员与管理员。销售 403。"""
+    return _require_role(user_info, MANAGER_ROLES, "仅管理员可审核反馈")
 
 
 @app.post("/api/leads/{record_id}/feedback")
@@ -9261,7 +9285,7 @@ async def api_admin_backfill_grades(request: Request):
     body {"apply": false} 默认干跑返回差异；{"apply": true} 才写库。"""
     token = _get_token_from_request(request)
     user_info = _verify_token(token) if token else None
-    if not user_info or user_info.get("role") != "admin":
+    if not user_info or canonical_role(user_info.get("role")) not in MANAGER_ROLES:
         return JSONResponse({"ok": False, "message": "需要管理员权限"}, status_code=403)
     body = {}
     try:
@@ -9286,7 +9310,7 @@ async def api_admin_reset_lead_score(record_id: str, request: Request):
     body 可带 {"score": 59, "note": "..."}。返回变更前后对比，先 dry 看、确认后才由人工调用。"""
     token = _get_token_from_request(request)
     user_info = _verify_token(token) if token else None
-    if not user_info or user_info.get("role") != "admin":
+    if not user_info or canonical_role(user_info.get("role")) not in MANAGER_ROLES:
         return JSONResponse({"ok": False, "message": "需要管理员权限"}, status_code=403)
     body = {}
     try:
@@ -9346,7 +9370,7 @@ async def api_brave_breaker_status(request: Request):
     """查看 Brave 熔断状态（仅 admin）。"""
     token = _get_token_from_request(request)
     user_info = _verify_token(token) if token else None
-    if not user_info or user_info.get("role") != "admin":
+    if not user_info or canonical_role(user_info.get("role")) not in MANAGER_ROLES:
         return JSONResponse({"ok": False, "message": "需要管理员权限"}, status_code=403)
     try:
         from app import business
@@ -9363,7 +9387,7 @@ async def api_brave_breaker_reset(request: Request):
     """人工复位 Brave 熔断（充值后点「强制跑一轮」前调用，仅 admin）。"""
     token = _get_token_from_request(request)
     user_info = _verify_token(token) if token else None
-    if not user_info or user_info.get("role") != "admin":
+    if not user_info or canonical_role(user_info.get("role")) not in MANAGER_ROLES:
         return JSONResponse({"ok": False, "message": "需要管理员权限"}, status_code=403)
     before = dict(_brave_breaker)
     reset_brave_breaker()
@@ -9624,7 +9648,7 @@ async def api_cleanup_all_leads(request: Request):
     user_info = _verify_token(token) if token else None
     if not user_info:
         return JSONResponse({"ok": False, "message": "未登录"}, status_code=401)
-    if user_info.get("role") != "admin":
+    if canonical_role(user_info.get("role")) not in MANAGER_ROLES:
         return JSONResponse({"ok": False, "message": "仅管理员可操作"}, status_code=403)
     try:
         body = await request.json()
@@ -9786,7 +9810,7 @@ async def api_admin_batch_rescore(request: Request):
     """已停用。Coze 打分不再调用，本接口直接返回。"""
     token = _get_token_from_request(request)
     user_info = _verify_token(token) if token else None
-    if not user_info or user_info.get("role") != "admin":
+    if not user_info or canonical_role(user_info.get("role")) not in MANAGER_ROLES:
         return JSONResponse({"ok": False, "message": "需要管理员权限"}, status_code=403)
     return {"ok": False, "message": "Coze 打分已停用，不再批量重算综合评分"}
     body = {}
@@ -9911,6 +9935,9 @@ async def api_judge_config_create(table_key: str, req: JudgeConfigWriteRequest, 
     user_info, err = _business_auth(request)
     if err:
         return err
+    denied = _require_role(user_info, MANAGER_ROLES, "仅管理员可修改判型配置")
+    if denied:
+        return denied
     try:
         from app import business
         record_id = business.create_judge_record(table_key, req.fields or {})
@@ -9929,6 +9956,9 @@ async def api_judge_config_update(table_key: str, record_id: str,
     user_info, err = _business_auth(request)
     if err:
         return err
+    denied = _require_role(user_info, MANAGER_ROLES, "仅管理员可修改判型配置")
+    if denied:
+        return denied
     try:
         from app import business
         business.update_judge_record(table_key, record_id, req.fields or {})
@@ -9946,6 +9976,9 @@ async def api_judge_config_delete(table_key: str, record_id: str, request: Reque
     user_info, err = _business_auth(request)
     if err:
         return err
+    denied = _require_role(user_info, MANAGER_ROLES, "仅管理员可修改判型配置")
+    if denied:
+        return denied
     try:
         from app import business
         business.delete_judge_record(table_key, record_id)
