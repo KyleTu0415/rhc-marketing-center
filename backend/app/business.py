@@ -60,6 +60,13 @@ EMAIL_CONFIG_DEFAULTS = {
     "email_auth_code": "",
 }
 SENSITIVE_CONFIG_KEYS = {"email_auth_code"}
+# 跟进规则默认值。配置表缺键、空值、0、负数或非数字时回退到这里。
+FOLLOWUP_CONFIG_DEFAULTS = {
+    "followup_reply_hours": "24",
+    "followup_nudge_days": "25",
+    "followup_idle_days": "90",
+    "followup_redormant_days": "15",
+}
 
 
 def _find_table_id(name, fallback_tid=None):
@@ -584,6 +591,53 @@ def set_config_kv(key: str, value: str):
                     {"fields": {"配置键": key, "配置值": value}})
     _cfg_cache["data"] = None
     _cfg_cache["ts"] = 0.0
+
+
+def _positive_config_number(raw, default: int) -> int:
+    """正数才采用。0、负数、空值、非数字都回退默认。"""
+    text = str(raw or "").strip()
+    if not text:
+        return default
+    try:
+        number = float(text)
+    except (TypeError, ValueError):
+        return default
+    if number <= 0:
+        return default
+    return int(number)
+
+
+def coerce_followup_value(key: str, raw) -> tuple:
+    """返回 (要写入的字符串, 是否回退了默认值)。"""
+    default = int(FOLLOWUP_CONFIG_DEFAULTS[key])
+    number = _positive_config_number(raw, default)
+    return str(number), number == default and str(raw or "").strip() != str(default)
+
+
+def get_followup_settings() -> dict:
+    """四个跟进阈值。每次现读配置表，保存后下一次判定即用新值。"""
+    try:
+        rows = _config_rows()
+    except Exception as e:
+        print(f"[business] 跟进规则读取失败，使用默认值: {e}")
+        rows = {}
+    out = {}
+    for key, default_text in FOLLOWUP_CONFIG_DEFAULTS.items():
+        stored = ""
+        if key in rows:
+            stored = rows[key].get("value") or ""
+        out[key] = _positive_config_number(stored, int(default_text))
+    return out
+
+
+def ensure_followup_config_keys():
+    """缺键时写入初始值。已有值不覆盖。"""
+    rows = _config_rows(force_refresh=True, create_if_missing=True)
+    for key, value in FOLLOWUP_CONFIG_DEFAULTS.items():
+        current = rows.get(key) or {}
+        if str(current.get("value") or "").strip():
+            continue
+        set_config_kv(key, value)
 
 
 def get_email_settings():

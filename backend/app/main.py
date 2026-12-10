@@ -1057,16 +1057,41 @@ def _status_on_reply(current) -> str:
     return status
 
 
-def _decay_follow_status(status, last_any, last_reply, last_sent, now) -> str:
+def _followup_thresholds() -> dict:
+    """读系统配置。读失败时用常量默认值。"""
+    defaults = {
+        "followup_reply_hours": FOLLOW_HOURS_UNANSWERED_REPLY,
+        "followup_nudge_days": FOLLOW_DAYS_NUDGE,
+        "followup_idle_days": FOLLOW_DAYS_NO_MAIL,
+        "followup_redormant_days": FOLLOW_DAYS_REDEV_NO_REPLY,
+    }
+    try:
+        from app import business
+        loaded = business.get_followup_settings()
+    except Exception as e:
+        print(f"[follow] 读取跟进规则失败，使用默认值: {e}")
+        return defaults
+    for key, default in defaults.items():
+        value = loaded.get(key)
+        if not isinstance(value, (int, float)) or value <= 0:
+            loaded[key] = default
+    return loaded
+
+
+def _decay_follow_status(status, last_any, last_reply, last_sent, now,
+                         idle_days=None, redormant_days=None) -> str:
+    idle_days = idle_days if isinstance(idle_days, (int, float)) and idle_days > 0 else FOLLOW_DAYS_NO_MAIL
+    redormant_days = (redormant_days if isinstance(redormant_days, (int, float)) and redormant_days > 0
+                      else FOLLOW_DAYS_REDEV_NO_REPLY)
     status = _canon_follow(status)
     if status == "已搁置":
         return status
     if status == "再开发中":
         replied_after = bool(last_reply and last_sent and last_reply >= last_sent)
         if (not replied_after and last_sent
-                and (now - last_sent) >= timedelta(days=FOLLOW_DAYS_REDEV_NO_REPLY)):
+                and (now - last_sent) >= timedelta(days=redormant_days)):
             return "已搁置"
-    if last_any and (now - last_any) >= timedelta(days=FOLLOW_DAYS_NO_MAIL):
+    if last_any and (now - last_any) >= timedelta(days=idle_days):
         return "已搁置"
     return status
 
@@ -1111,6 +1136,9 @@ def _apply_follow_decay(leads):
         return leads
     inbound = _lead_inbound_times()
     now = datetime.now(timezone(timedelta(hours=8)))
+    thresholds = _followup_thresholds()
+    idle_days = thresholds["followup_idle_days"]
+    redormant_days = thresholds["followup_redormant_days"]
     for ld in leads:
         rid = str(ld.get("record_id") or "").strip()
         original = str(ld.get("跟进状态") or "").strip()
@@ -1122,7 +1150,8 @@ def _apply_follow_decay(leads):
             last_any = last_reply
         if last_reply and (not last_sent or last_reply >= last_sent):
             status = _status_on_reply(status)
-        status = _decay_follow_status(status, last_any, last_reply, last_sent, now)
+        status = _decay_follow_status(
+            status, last_any, last_reply, last_sent, now, idle_days, redormant_days)
         shown = status
         should_write = bool(rid and status != original and not (original == "" and status == "待开发"))
         if should_write:
@@ -1466,6 +1495,9 @@ async def api_leads_claim(req: LeadClaimRequest, request: Request):
         rec = resp.get("data", {}).get("record", {})
         lead = _norm_lead_record(rec) if rec else dict(fields, record_id="")
         _invalidate_leads_cache()
+        created_id = str(lead.get("record_id") or "").strip()
+        if created_id:
+            _start_claim_enrich(created_id)
         return {"ok": True, "lead": lead}
     except Exception as e:
         print(f"[leads] 认领失败（{title[:30]}）: {e}")
@@ -3262,6 +3294,22 @@ async def api_pi_update(record_id: str, req: PiUpsertRequest, request: Request):
         return JSONResponse({"ok": False, "message": f"PI 更新失败：{e}"}, status_code=502)
 
 
+@app.get("/api/settings/followup")
+async def api_followup_settings(request: Request):
+    """跟进规则四个阈值。缺键时补上初始值。非法存储值在读取时回退默认。需登录。"""
+    user_info, err = _business_auth(request)
+    if err:
+        return err
+    try:
+        from app import business
+        business.ensure_followup_config_keys()
+        settings = business.get_followup_settings()
+        return {"ok": True, "settings": settings}
+    except Exception as e:
+        print(f"[follow] 读取跟进规则失败: {e}")
+        return JSONResponse({"ok": False, "message": f"跟进规则读取失败：{e}"}, status_code=502)
+
+
 @app.get("/api/config")
 async def api_config_get(request: Request):
     """系统配置读取。敏感项（邮箱授权码）仅 admin 返回，
@@ -3294,6 +3342,7 @@ async def api_config_update(req: ConfigUpdateRequest, request: Request):
         # 读取现有明文配置：授权码为掩码/空时保留原值，避免被 ******** 覆盖
         existing = business.get_config(include_sensitive=True)
         saved = []
+        fallback = []
         for k, v in items.items():
             k = (k or "").strip()
             if not k:
@@ -3302,9 +3351,16 @@ async def api_config_update(req: ConfigUpdateRequest, request: Request):
             if k in business.SENSITIVE_CONFIG_KEYS and (not v or v == "********"):
                 if existing.get(k):
                     continue  # 保留已存授权码
+            if k in business.FOLLOWUP_CONFIG_DEFAULTS:
+                stored, fell_back = business.coerce_followup_value(k, v)
+                business.set_config_kv(k, stored)
+                saved.append(k)
+                if fell_back:
+                    fallback.append(k)
+                continue
             business.set_config_kv(k, v.strip())
             saved.append(k)
-        return {"ok": True, "saved": saved}
+        return {"ok": True, "saved": saved, "fallback": fallback}
     except Exception as e:
         print(f"[config] 写入失败: {e}")
         return JSONResponse({"ok": False, "message": f"配置保存失败：{e}"}, status_code=502)
@@ -7126,11 +7182,66 @@ _auto_enrich_started = False
 _auto_enrich_stats = {"n": 0, "ok": 0, "fail": 0, "pending": 0}
 
 
-def _enqueue_auto_enrich(record_id: str, website: str):
-    """把一条自动补全放进独立队列。不调用手动补全接口，因此不受前端 30 秒连点限制。
+def _start_claim_enrich(record_id: str):
+    """认领成功后补这一条。后台线程，不挡住认领返回。"""
+    record_id = (record_id or "").strip()
+    if not record_id:
+        return
+    threading.Thread(
+        target=_run_claim_enrich, args=(record_id,),
+        name="claim-enrich", daemon=True,
+    ).start()
 
-    开关关闭时直接返回。入队不等待抓取。
+
+def _run_claim_enrich(record_id: str):
+    """补联系邮箱、地区、决策人。完成后写成「已深度补全」，卡片显示「信息完整」。
+
+    CLAIM_ENRICH_MOCK=1 时不访问网站，只写一份本地结果，供 staging 验收。
     """
+    record_id = (record_id or "").strip()
+    if not record_id:
+        return
+    try:
+        _update_leads_record(record_id, {"补搜状态": "轻补搜中"})
+        if os.environ.get("CLAIM_ENRICH_MOCK", "").strip().lower() in ("1", "true", "yes", "on"):
+            time.sleep(0.4)
+            _update_leads_record(record_id, {
+                "联系邮箱": "mock-buyer@example.com",
+                "地区": "Turkey",
+                "决策人": "Mock Buyer",
+                "补搜状态": "已深度补全",
+            })
+            _invalidate_leads_cache()
+            return
+        fields = _load_lead_fields(record_id) or {}
+        website = str(_tv(fields.get("官网")) or _tv(fields.get("原文链接")) or "").strip()
+        if website:
+            _auto_enrich_one({"record_id": record_id, "website": website})
+        fresh = _load_lead_fields(record_id) or {}
+        region_update = {}
+        _fill_unknown_region(
+            record_id, region_update, website, website,
+            str(_tv(fresh.get("判型证据")) or ""))
+        email = str(_tv(fresh.get("联系邮箱")) or "").strip()
+        person = str(_tv(fresh.get("决策人")) or "").strip()
+        region = region_update.get("地区") or str(_tv(fresh.get("地区")) or "").strip()
+        filled = bool(email or person or (region and not _region_needs_country(region)))
+        payload = dict(region_update)
+        payload["补搜状态"] = "已深度补全" if filled else (
+            str(_tv(fresh.get("补搜状态")) or "").strip() or "已检索·未找到联系方式")
+        _update_leads_record(record_id, payload)
+        _invalidate_leads_cache()
+    except Exception as e:
+        print(f"[enrich] 认领补全失败 {record_id}: {e}")
+        _update_leads_record(record_id, {"补搜状态": "补搜失败"})
+
+
+def _enqueue_auto_enrich(record_id: str, website: str):
+    """入池后的全量自动补全已停用。ENABLE_AUTO_ENRICH 仍保留，这里不再入队。
+
+    单条补全改到认领成功后的 _start_claim_enrich。
+    """
+    return
     if not _auto_enrich_enabled():
         return
     if getattr(_write_judge_fields, "__name__", "") != "_write_judge_fields":
@@ -8966,6 +9077,7 @@ def _claim_lead_if_free(record_id: str, claimer: str) -> dict:
             return {"ok": False, "conflict": True, "message": "该信号已被认领",
                     "claimed_by": got}
         _invalidate_leads_cache()
+        _start_claim_enrich(record_id)
         return {"ok": True, "message": "已成功认领线索", "claimer": claimer, "claim_time": now_iso}
 
 

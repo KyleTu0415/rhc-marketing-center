@@ -243,6 +243,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
     <div class="nav-item" data-page="signal" onclick="switchPage('signal',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"/></svg><span>商机信号规则</span></div>
     <div class="nav-item" data-page="mail" onclick="switchPage('mail',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg><span>邮件写作规范</span></div>
     <div class="nav-item" data-page="email" onclick="switchPage('email',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg><span>企业邮箱</span></div>
+    <div class="nav-item" data-page="followup" onclick="switchPage('followup',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg><span>跟进规则</span></div>
     <div class="nav-item" data-page="news" onclick="switchPage('news',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/><path d="M18 14h-8"/><path d="M15 18h-5"/><path d="M10 6h8v4h-8V6z"/></svg><span>新闻偏好</span></div>
     <div class="nav-item" data-page="accounts" onclick="switchPage('accounts',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span>账号管理</span></div>
     <div class="nav-item" id="nav-judge" data-page="judge" onclick="judgeToggleNav()" role="button" tabindex="0" aria-expanded="false">
@@ -471,6 +472,51 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
       </div>
     </section>
 
+    <section class="page" id="page-followup">
+      <div class="page-header">
+        <div><h2>跟进规则</h2><p>四个时间阈值保存后立即写入系统配置。销售页下一次加载、列表下一次判定按新值执行，不用重启服务。</p></div>
+      </div>
+      <div class="perm-notice" id="followup-admin-notice" style="display:none">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        <div><strong>仅管理员可保存：</strong>跟进规则只对管理员开放修改；当前账号为非管理员，下方内容只读。</div>
+      </div>
+      <div class="card">
+        <div class="card-header"><h3>时间阈值</h3><span class="card-sub">填 0、负数或留空时回退默认值</span></div>
+        <div class="card-body">
+          <div class="rule-group">
+            <div class="rule-rows">
+              <div class="rule-row" style="flex-direction:column;align-items:stretch;gap:6px">
+                <label class="form-label" for="fu-reply-hours">回信未回提醒（小时）</label>
+                <input type="number" id="fu-reply-hours" min="1" step="1" value="24">
+                <span class="card-sub" id="fu-reply-now">客户已回信后，超过该小时数仍未再发信，跟进状态标红。当前生效 24 小时。</span>
+              </div>
+              <div class="rule-row" style="flex-direction:column;align-items:stretch;gap:6px">
+                <label class="form-label" for="fu-nudge-days">续发提醒（天）</label>
+                <input type="number" id="fu-nudge-days" min="1" step="1" value="25">
+                <span class="card-sub" id="fu-nudge-now">已发开发信或再开发中，距最近发信达到该天数且没有回信时标红，并在销售页弹出追踪提醒。当前生效 25 天。</span>
+              </div>
+              <div class="rule-row" style="flex-direction:column;align-items:stretch;gap:6px">
+                <label class="form-label" for="fu-idle-days">搁置静默期（天）</label>
+                <input type="number" id="fu-idle-days" min="1" step="1" value="90">
+                <span class="card-sub" id="fu-idle-now">待开发、已发开发信、客户已回信、持续跟进中、再开发中，双向超过该天数没有邮件，变为已搁置。当前生效 90 天。</span>
+              </div>
+              <div class="rule-row" style="flex-direction:column;align-items:stretch;gap:6px">
+                <label class="form-label" for="fu-redormant-days">再开发失败期（天）</label>
+                <input type="number" id="fu-redormant-days" min="1" step="1" value="15">
+                <span class="card-sub" id="fu-redormant-now">再开发中超过该天数仍没有回信，变为已搁置。当前生效 15 天。</span>
+              </div>
+            </div>
+          </div>
+          <div class="save-bar">
+            <span class="sb-hint" id="followup-status-hint">保存后，下一次打开销售页即按新阈值标红和提醒。</span>
+            <div class="sb-actions">
+              <button class="btn btn-primary" id="btn-save-followup" onclick="saveFollowupConfig()">保存跟进规则</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <section class="page" id="page-news">
       <div class="page-header">
         <div><h2>新闻偏好</h2><p>定制市场洞察的新闻展示偏好，保存后新闻列表按个人偏好筛选与排序</p></div>
@@ -685,6 +731,7 @@ function switchPage(name,el){
   }else if(el){
     el.classList.add('active');
   }
+  if(name==='followup'&&typeof loadFollowupConfig==='function') loadFollowupConfig();
   document.querySelector('.content-area').scrollTop=0;
 }
 function num(id){return parseInt(document.getElementById(id).value,10)||0}
@@ -1105,8 +1152,93 @@ function saveEmailConfig(){
     });
 }
 
+var FOLLOWUP_FIELDS=[
+  {id:'fu-reply-hours', key:'followup_reply_hours', def:24, now:'fu-reply-now', unit:'小时',
+   rule:'客户已回信后，超过该小时数仍未再发信，跟进状态标红。'},
+  {id:'fu-nudge-days', key:'followup_nudge_days', def:25, now:'fu-nudge-now', unit:'天',
+   rule:'已发开发信或再开发中，距最近发信达到该天数且没有回信时标红，并在销售页弹出追踪提醒。'},
+  {id:'fu-idle-days', key:'followup_idle_days', def:90, now:'fu-idle-now', unit:'天',
+   rule:'待开发、已发开发信、客户已回信、持续跟进中、再开发中，双向超过该天数没有邮件，变为已搁置。'},
+  {id:'fu-redormant-days', key:'followup_redormant_days', def:15, now:'fu-redormant-now', unit:'天',
+   rule:'再开发中超过该天数仍没有回信，变为已搁置。'}
+];
+var FOLLOWUP_CFG_ADMIN=false;
+function paintFollowup(settings){
+  FOLLOWUP_FIELDS.forEach(function(f){
+    var n=Number(settings&&settings[f.key]);
+    if(!isFinite(n)||n<=0)n=f.def;
+    var input=document.getElementById(f.id);
+    if(input)input.value=String(n);
+    var hint=document.getElementById(f.now);
+    if(hint)hint.textContent=f.rule+'当前生效 '+n+' '+f.unit+'。';
+  });
+}
+function loadFollowupConfig(){
+  fetch('/api/settings/followup',{headers:accAuthHeaders(),cache:'no-store'})
+    .then(function(r){return r.json().then(function(d){return {status:r.status,data:d};});})
+    .then(function(res){
+      if(!(res.status===200&&res.data&&res.data.ok))return;
+      paintFollowup(res.data.settings||{});
+    }).catch(function(){});
+  fetch('/api/config',{headers:accAuthHeaders(),cache:'no-store'})
+    .then(function(r){return r.ok?r.json():null;})
+    .then(function(d){
+      FOLLOWUP_CFG_ADMIN=!!(d&&d.config&&d.config.is_admin);
+      var notice=document.getElementById('followup-admin-notice');
+      if(notice)notice.style.display=FOLLOWUP_CFG_ADMIN?'none':'flex';
+      FOLLOWUP_FIELDS.forEach(function(f){
+        var el=document.getElementById(f.id);
+        if(el)el.disabled=!FOLLOWUP_CFG_ADMIN;
+      });
+      var btn=document.getElementById('btn-save-followup');
+      if(btn)btn.style.display=FOLLOWUP_CFG_ADMIN?'inline-flex':'none';
+    }).catch(function(){});
+}
+function saveFollowupConfig(){
+  if(!FOLLOWUP_CFG_ADMIN){showToast('仅管理员可保存跟进规则','error');return;}
+  var items={};
+  var fallbacks=[];
+  FOLLOWUP_FIELDS.forEach(function(f){
+    var el=document.getElementById(f.id);
+    var raw=el?String(el.value||'').trim():'';
+    var n=Number(raw);
+    if(!raw||!isFinite(n)||n<=0){
+      fallbacks.push(el&&el.previousElementSibling?el.previousElementSibling.textContent:f.key);
+      items[f.key]=String(f.def);
+      if(el)el.value=String(f.def);
+    }else{
+      items[f.key]=String(Math.round(n));
+    }
+  });
+  if(fallbacks.length){
+    showToast(fallbacks.join('、')+'不是正数，已回退默认值','error');
+  }
+  var btn=document.getElementById('btn-save-followup');
+  if(btn){btn.disabled=true;btn.textContent='保存中…';}
+  fetch('/api/config',{
+    method:'PUT',
+    headers:Object.assign({'Content-Type':'application/json'},accAuthHeaders()),
+    body:JSON.stringify({items:items})
+  }).then(function(r){return r.json().then(function(j){return {status:r.status,data:j};});})
+    .then(function(res){
+      if(btn){btn.disabled=false;btn.textContent='保存跟进规则';}
+      if(res.status===200&&res.data&&res.data.ok){
+        if(!fallbacks.length)showToast('跟进规则已保存','success');
+        loadFollowupConfig();
+      }else if(res.status===403){
+        showToast('仅管理员可修改系统配置','error');
+      }else{
+        showToast((res.data&&res.data.message)||'保存失败，请稍后重试','error');
+      }
+    }).catch(function(){
+      if(btn){btn.disabled=false;btn.textContent='保存跟进规则';}
+      showToast('保存失败：网络异常','error');
+    });
+}
+
 initAccounts();
 loadEmailConfig();
+loadFollowupConfig();
 
 // ============ 判型配置 ============
 var JUDGE_TABLES = {

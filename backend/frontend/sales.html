@@ -2565,8 +2565,10 @@ renderProductPick();
 renderMailProducts(PRODUCTS);
 renderMailMaterials();
 renderStylePanel();
-loadCurrentUser().then(function(){ loadPublicPool(false); });
-loadMyCustomers();
+loadFollowupSettings().then(function(){
+  loadCurrentUser().then(function(){ loadPublicPool(false); });
+  loadMyCustomers();
+});
 fetch('/api/products',{cache:'no-store'})
   .then(function(r){if(!r.ok)throw new Error('products '+r.status);return r.json()})
   .then(function(d){
@@ -3250,11 +3252,25 @@ function firstEmailValue(v){
   for(var i=0;i<parts.length;i++){if(looksLikeEmail(parts[i]))return parts[i]}
   return '';
 }
-/* 跟进阈值与后端常量一致，后续改配置时两边一起换。 */
+/* 跟进阈值默认值。页面加载时由 /api/settings/followup 覆盖，保存后刷新即生效。 */
 var FOLLOW_HOURS_UNANSWERED_REPLY=24;
 var FOLLOW_DAYS_NUDGE=25;
 var FOLLOW_DAYS_NO_MAIL=90;
 var FOLLOW_DAYS_REDEV_NO_REPLY=15;
+function applyFollowupSettings(s){
+  function pos(v, d){var n=Number(v);return (isFinite(n)&&n>0)?n:d;}
+  if(!s)return;
+  FOLLOW_HOURS_UNANSWERED_REPLY=pos(s.followup_reply_hours,24);
+  FOLLOW_DAYS_NUDGE=pos(s.followup_nudge_days,25);
+  FOLLOW_DAYS_NO_MAIL=pos(s.followup_idle_days,90);
+  FOLLOW_DAYS_REDEV_NO_REPLY=pos(s.followup_redormant_days,15);
+}
+function loadFollowupSettings(){
+  return fetch('/api/settings/followup',{headers:authHeaders(),cache:'no-store'})
+    .then(function(r){return r.ok?r.json():null;})
+    .then(function(d){if(d&&d.ok)applyFollowupSettings(d.settings);})
+    .catch(function(){});
+}
 var FOLLOW_REASONS=['竞对','制造商','非行业','目录站误收'];
 function followCanon(status){
   var s=String(status||'待开发');
@@ -3455,7 +3471,7 @@ function renderLeadCard(ld,scope){
   }else{
     h+='<button type="button" class="btn btn-primary btn-sm" onclick="claimLead(\''+ridAttr+'\',this)">认领</button>';
   }
-  if(scope==='public')h+=buildEnrichButtonHtml(n.rid,n.enrichStatus);
+  if(scope==='public')h+=buildEnrichButtonHtml(n.rid,n.enrichStatus,n.isClaimed);
   h+='</div>';
   h+='</div>';
   return h;
@@ -3650,7 +3666,7 @@ function renderCompactPoolCard(ld,claimerName){
   }else if(isMine){
     h+='<button type="button" class="btn btn-outline btn-sm" onclick="openCustomerDetail(\''+ridAttr+'\',\'public\',false)">详情</button>';
   }
-  h+=buildEnrichButtonHtml(n.rid,n.enrichStatus);
+  h+=buildEnrichButtonHtml(n.rid,n.enrichStatus,!!n.isClaimed);
   if(n.sourceUrl)h+='<a href="'+esc(n.sourceUrl)+'" target="_blank" rel="noopener noreferrer">查看来源 ↗</a>';
   h+='</div>';
   h+=feedbackButtonsHtml(n);
@@ -3678,7 +3694,10 @@ function buildEnrichStatusHtml(status){
   return '';
 }
 /* 补全信息按钮 */
-function buildEnrichButtonHtml(rid,status){
+function buildEnrichButtonHtml(rid,status,claimed){
+  if(!claimed){
+    return '<span class="enrich-status enrich-status-pending">认领后自动补全</span>';
+  }
   if(status==='已深度补全'){
     return '<button type="button" class="btn-enrich btn-enrich-done" disabled>✓ 信息完整</button>';
   }
@@ -3805,6 +3824,22 @@ function startEnrichmentPolling(){
   publicPoolPollTimer=setInterval(tick,5000);
 }
 
+function watchClaimEnrich(){
+  var n=0;
+  var timer=setInterval(function(){
+    n++;
+    var running=(myCustomersList||[]).some(function(ld){
+      var st=ld['补搜状态']||'';
+      return st==='轻补搜中'||st==='深度补搜中';
+    });
+    if(n>=8||(n>1&&!running)){
+      clearInterval(timer);
+      loadMyCustomers(true);
+      return;
+    }
+    loadMyCustomers(true);
+  },1500);
+}
 function claimLead(rid,btn){
   var claimerName=getClaimerName();
   if(!claimerName){showToast('请先登录后再认领','error');return}
@@ -3828,6 +3863,7 @@ function claimLead(rid,btn){
       renderPublicPool();
       myCustomersCache=null;
       loadMyCustomers(true);
+      watchClaimEnrich();
       updateMcBadge();
     }else if(res.status===409){
       showToast((res.data&&res.data.message)||'该信号已被认领','error');
@@ -4262,7 +4298,7 @@ function fillMcDrawer(rid){
       mcKv('跟进备注','<textarea id="mc-note" rows="3">'+esc(n.note||'')+'</textarea><div id="mc-note-status" class="mc-note-status"></div>')+
     '</div></div>'+
     '<div class="mc-sec"><h4>操作</h4><div class="mc-drawer-actions">'+
-      buildEnrichButtonHtml(n.rid,n.enrichStatus)+
+      buildEnrichButtonHtml(n.rid,n.enrichStatus,true)+
       '<button type="button" class="btn btn-primary btn-sm" id="mc-mail-btn">发开发信</button>'+
       src+
       '<button type="button" class="btn btn-outline-danger btn-sm" id="mc-release-btn">释放客户</button>'+
