@@ -468,6 +468,15 @@ function showAntibotGuide(opts){
 .mc-status-following{background:#E8F0FE;color:#1A56C4}
 .mc-status-quoted{background:#F3E8FD;color:#7C3AED}
 .mc-status-won{background:#E6F9F1;color:#0D7B57}
+.mc-status-tag.is-alert{color:#C8102E !important;font-weight:700}
+.fb-badge{display:inline-block;min-width:16px;margin-left:4px;padding:0 5px;border-radius:10px;background:#C8102E;color:#fff;font-size:11px;line-height:16px;text-align:center}
+.fb-row{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;align-items:center}
+.fb-mark{font-size:11px;color:#0D7B57;background:#E6F9F1;border-radius:20px;padding:2px 8px}
+.follow-modal{position:fixed;inset:0;z-index:12000;background:rgba(17,24,39,.48);display:flex;align-items:center;justify-content:center;padding:20px}
+.follow-modal-card{background:#fff;border-radius:12px;padding:22px;width:min(520px,100%);box-shadow:0 12px 40px rgba(0,0,0,.18)}
+.follow-modal-card p{margin:0 0 14px;line-height:1.65;font-size:14px;color:#1F2937}
+.follow-modal-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.nudge-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--color-border-light);font-size:13px}
 .mc-fields{display:grid;grid-template-columns:1fr 1fr;gap:8px 16px;margin:10px 0;font-size:12px}
 .mc-actions{display:flex;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid var(--color-border-light);flex-wrap:wrap;align-items:center}
 .mc-badge-count{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--color-primary-xlight);color:var(--color-primary-dark);font-size:11px;font-weight:700;margin-left:4px}
@@ -590,6 +599,13 @@ function showAntibotGuide(opts){
     <section class="page active" id="page-signals">
     <div class="page-header">
       <div><h2>商机信号</h2><p>信号库 = 系统自动搜索并打标的待认领客户</p></div>
+      <div class="page-header-actions">
+        <button type="button" class="btn btn-outline btn-sm" id="fb-review-btn" style="display:none" onclick="openFeedbackQueue()">反馈审核 <span id="fb-review-badge" class="fb-badge" style="display:none">0</span></button>
+      </div>
+    </div>
+    <div id="fb-queue-panel" class="card" style="display:none">
+      <div class="card-header"><h3>反馈审核</h3><span class="card-sub" id="fb-queue-sub">待审核</span></div>
+      <div class="card-body" id="fb-queue-body"></div>
     </div>
     <div id="all-leads-slot"></div>
     <div class="card">
@@ -737,11 +753,11 @@ function showAntibotGuide(opts){
             <div class="mail-actions">
               <button class="btn btn-outline btn-sm" id="mail-parts-copy-btn" onclick="copyMailParts()" style="display:none"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> 一键复制</button>
               <button class="btn btn-primary btn-sm" id="mail-send-btn" onclick="openMailClient()" style="display:none"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg> 唤起邮箱客户端发送</button>
-              <button class="btn btn-primary btn-sm" id="mail-confirm-btn" onclick="confirmMailSent()" style="display:none">已发送，点此确认</button>
+              <button class="btn btn-primary btn-sm" id="mail-confirm-btn" disabled style="display:none">发送已确认</button>
             </div>
           </div>
         </div>
-        <div class="mail-footnote">AI 生成内容请核对后使用。选择客户后自动带出收件邮箱。点击「唤起邮箱客户端发送」打开本机邮件软件，发出后点「已发送，点此确认」记一次发信；也可点「一键复制」，把收件人、主题、正文粘贴到网页版邮箱。</div>
+        <div class="mail-footnote">AI 生成内容请核对后使用。选择客户后自动带出收件邮箱。点击「唤起邮箱客户端发送」打开本机邮件软件，并确认是否已经发出；也可点「一键复制」，把收件人、主题、正文粘贴到网页版邮箱。</div>
       </div>
     </div>
 
@@ -1564,14 +1580,24 @@ function syncMailSendVisibility(){
 }
 function resetMailConfirm(){
   var btn=document.getElementById('mail-confirm-btn');
-  if(!btn)return;
-  btn.disabled=false;
-  btn.textContent='已发送，点此确认';
-  btn.style.display='none';
+  if(btn){btn.disabled=true;btn.textContent='发送已确认';btn.style.display='none';}
+  closeMailSentModal();
 }
-function showMailConfirm(){
+function markMailConfirmed(){
+  var send=document.getElementById('mail-send-btn');
   var btn=document.getElementById('mail-confirm-btn');
-  if(btn)btn.style.display='inline-flex';
+  if(send)send.style.display='none';
+  if(btn){btn.disabled=true;btn.textContent='发送已确认';btn.style.display='inline-flex';}
+}
+function openMailSentModal(){
+  var box=document.getElementById('mail-sent-modal');
+  if(box)box.style.display='flex';
+  var yes=document.getElementById('mail-sent-yes');
+  if(yes)yes.disabled=false;
+}
+function closeMailSentModal(){
+  var box=document.getElementById('mail-sent-modal');
+  if(box)box.style.display='none';
 }
 function openMailClient(){
   var draft=readEditedMail();
@@ -1584,7 +1610,7 @@ function openMailClient(){
   var cc=readMailCc();
   if(cc)href+='&cc='+encodeURIComponent(cc);
   window.location.href=href;
-  showMailConfirm();
+  openMailSentModal();
 }
 function copyMailParts(){
   var draft=readEditedMail();
@@ -1602,9 +1628,9 @@ function copyMailParts(){
 function confirmMailSent(){
   var ctx=getMailCustomer();
   var leadId=(ctx.lead&&ctx.lead.record_id)?ctx.lead.record_id:'';
-  var btn=document.getElementById('mail-confirm-btn');
-  if(btn&&btn.disabled)return;
-  if(btn)btn.disabled=true;
+  var yes=document.getElementById('mail-sent-yes');
+  if(yes&&yes.disabled)return;
+  if(yes)yes.disabled=true;
   var draft=readEditedMail();
   fetch('/api/mails/confirm',{
     method:'POST',
@@ -1619,14 +1645,15 @@ function confirmMailSent(){
     return r.json().then(function(d){return {status:r.status,data:d}});
   }).then(function(res){
     if(res.status===200&&res.data&&res.data.ok){
-      if(btn){btn.disabled=true;btn.textContent='发送已确认'}
+      closeMailSentModal();
+      markMailConfirmed();
       showToast('已留痕：发信次数+1、状态已更新','success');
     }else{
-      if(btn){btn.disabled=false;btn.textContent='已发送，点此确认'}
+      if(yes)yes.disabled=false;
       showToast((res.data&&(res.data.message||res.data.detail))||'留痕失败，请稍后重试','error');
     }
   }).catch(function(){
-    if(btn){btn.disabled=false;btn.textContent='已发送，点此确认'}
+    if(yes)yes.disabled=false;
     showToast('留痕失败：网络异常，请稍后重试','error');
   });
 }
@@ -1835,7 +1862,7 @@ function loadCurrentUser(){
     .then(function(r){return r.ok?r.json():{ok:false}})
     .then(function(d){
       if(d&&d.ok){currentUser=d.user}
-      if(currentUser&&currentUser.role==='admin'){ mountAdminSearchCard(); mountAdminAllLeadsCard(); }
+      if(currentUser&&currentUser.role==='admin'){ mountAdminSearchCard(); mountAdminAllLeadsCard(); refreshFeedbackBadge(); }
       return currentUser
     })
     .catch(function(){return null});
@@ -3223,14 +3250,65 @@ function firstEmailValue(v){
   for(var i=0;i<parts.length;i++){if(looksLikeEmail(parts[i]))return parts[i]}
   return '';
 }
-/* 跟进状态标签（后端返回中文状态，按关键词着色，原样显示） */
-function followStatusTagHtml(status){
+/* 跟进阈值与后端常量一致，后续改配置时两边一起换。 */
+var FOLLOW_HOURS_UNANSWERED_REPLY=24;
+var FOLLOW_DAYS_NUDGE=25;
+var FOLLOW_DAYS_NO_MAIL=90;
+var FOLLOW_DAYS_REDEV_NO_REPLY=15;
+var FOLLOW_REASONS=['竞对','制造商','非行业','目录站误收'];
+function followCanon(status){
   var s=String(status||'待开发');
+  if(s==='开发信已发')return '已发开发信';
+  return s;
+}
+function parseFollowTime(v){
+  var s=String(v||'').trim().replace(' ','T');
+  if(!s)return null;
+  if(/^\d{4}-\d{2}-\d{2}$/.test(s))s+='T00:00:00';
+  else if(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(s))s+=':00';
+  var d=new Date(s);
+  if(isNaN(d.getTime()))return null;
+  return d;
+}
+function followIsRed(n){
+  if(!n)return false;
+  var status=followCanon(n.followStatus);
+  var now=Date.now();
+  var sent=parseFollowTime(n.lastSentAt);
+  var reply=parseFollowTime(n.lastReplyAt);
+  if(status==='客户已回信'){
+    if(!reply)return false;
+    if(sent&&sent.getTime()>=reply.getTime())return false;
+    return (now-reply.getTime())>=FOLLOW_HOURS_UNANSWERED_REPLY*3600000;
+  }
+  if(status==='已发开发信'||status==='再开发中'){
+    if(!sent)return false;
+    if(reply&&reply.getTime()>=sent.getTime())return false;
+    return (now-sent.getTime())>=FOLLOW_DAYS_NUDGE*86400000;
+  }
+  return false;
+}
+function followNudgeDayKey(){
+  var d=new Date();
+  var m=d.getMonth()+1, day=d.getDate();
+  return d.getFullYear()+'-'+(m<10?'0'+m:m)+'-'+(day<10?'0'+day:day);
+}
+/* 跟进状态标签。两阶段带发信次数；待行动条件把文字标红。 */
+function followStatusTagHtml(status, lead){
+  var s=followCanon(status||'待开发');
+  var label=s;
+  if(lead&&(s==='已发开发信'||s==='再开发中')){
+    var c=parseInt(lead.sentCount,10);
+    if(isNaN(c)||c<0)c=0;
+    label=s+' · 已发'+c+'封';
+  }
   var cls='mc-status-pending';
   if(/成交|已回/.test(s))cls='mc-status-won';
   else if(/报价|PI/i.test(s))cls='mc-status-quoted';
-  else if(/已发|跟进中|已联系/.test(s))cls='mc-status-following';
-  return '<span class="mc-status-tag '+cls+'">'+esc(s)+'</span>';
+  else if(/搁置/.test(s))cls='mc-status-pending';
+  else if(/已发|跟进中|再开发|已联系/.test(s))cls='mc-status-following';
+  if(lead&&followIsRed(lead))cls+=' is-alert';
+  return '<span class="mc-status-tag '+cls+'">'+esc(label)+'</span>';
 }
 /* 线索对象归一化（公海/私海/搜索结果共用） */
 function normalizeLead(ld){
@@ -3266,7 +3344,12 @@ function normalizeLead(ld){
   n.claimStatus=leadPick(ld,['认领状态','claim_status']);
   n.claimer=leadPick(ld,['认领人','claimer','claimed_by']);
   n.claimedAt=leadPick(ld,['认领时间','claimed_at']);
-  n.followStatus=leadPick(ld,['跟进状态','follow_status'])||'待开发';
+  n.followStatus=followCanon(leadPick(ld,['跟进状态','follow_status'])||'待开发');
+  n.lastReplyAt=leadPick(ld,['最近回信时间','last_reply_at']);
+  n.feedback=leadPick(ld,['反馈结果','feedback']);
+  n.feedbackReason=leadPick(ld,['反馈原因','feedback_reason']);
+  n.feedbackAt=leadPick(ld,['反馈时间','feedback_at']);
+  n.reviewStatus=leadPick(ld,['审核状态','review_status']);
   n.leadStatus=leadPick(ld,['状态','status']);
   n.sentCount=leadPick(ld,['发信次数','sent_count','email_count']);
   n.lastSentAt=leadPick(ld,['最近发信时间','last_sent_at']);
@@ -3304,7 +3387,7 @@ function renderLeadCard(ld,scope){
   h+=buildEnrichStatusHtml(n.enrichStatus);
   h+='<span class="lpc-spacer"></span>';
   if(scope==='mine'){
-    h+=followStatusTagHtml(n.followStatus);
+    h+=followStatusTagHtml(n.followStatus, n);
   }else if(n.isClaimed){
     if(isMine){
       h+='<span class="lpc-claim-tag lpc-claim-mine">已认领 · 我</span>';
@@ -3570,6 +3653,7 @@ function renderCompactPoolCard(ld,claimerName){
   h+=buildEnrichButtonHtml(n.rid,n.enrichStatus);
   if(n.sourceUrl)h+='<a href="'+esc(n.sourceUrl)+'" target="_blank" rel="noopener noreferrer">查看来源 ↗</a>';
   h+='</div>';
+  h+=feedbackButtonsHtml(n);
   h+='</div>';
   return h;
 }
@@ -3761,6 +3845,179 @@ function claimLead(rid,btn){
   });
 }
 
+function feedbackButtonsHtml(n){
+  var rid=esc(String(n.rid||''));
+  if(!rid)return '';
+  if(n.feedback){
+    var extra=n.feedbackReason?(' · '+esc(n.feedbackReason)):'';
+    return '<div class="fb-row"><span class="fb-mark">已反馈 · '+esc(n.feedback)+extra+'</span></div>';
+  }
+  return '<div class="fb-row" id="fb-'+rid+'">'+
+    '<button type="button" class="btn btn-outline btn-sm" onclick="submitLeadFeedback(\''+rid+'\',\'有效\')">👍 有效</button>'+
+    '<button type="button" class="btn btn-outline btn-sm" onclick="showInvalidReasons(\''+rid+'\')">👎 无效</button>'+
+    '<button type="button" class="btn btn-outline btn-sm" onclick="submitLeadFeedback(\''+rid+'\',\'存疑\')">❓ 存疑</button>'+
+  '</div>';
+}
+function showInvalidReasons(rid){
+  var box=document.getElementById('fb-'+rid);
+  if(!box)return;
+  var html=FOLLOW_REASONS.map(function(reason){
+    return '<button type="button" class="btn btn-outline btn-sm" onclick="submitLeadFeedback(\''+rid+'\',\'无效\',\''+reason+'\')">'+reason+'</button>';
+  }).join('');
+  html+='<button type="button" class="btn btn-outline btn-sm" onclick="submitLeadFeedback(\''+rid+'\',\'无效\',\'\')">跳过</button>';
+  box.innerHTML=html;
+}
+function patchLeadFeedback(rid, result, reason, time){
+  function touch(list){
+    (list||[]).forEach(function(ld){
+      if(String(ld.record_id||ld['record_id']||'')!==String(rid))return;
+      ld['反馈结果']=result;
+      ld['反馈原因']=reason||'';
+      ld['反馈时间']=time||'';
+    });
+  }
+  touch(publicPoolLeads);
+  if(publicPoolCache&&publicPoolCache.items)touch(publicPoolCache.items);
+  touch(myCustomersList);
+  touch(leadsAll);
+}
+function submitLeadFeedback(rid, result, reason){
+  fetch('/api/leads/'+encodeURIComponent(rid)+'/feedback',{
+    method:'POST',
+    headers:Object.assign({'Content-Type':'application/json'},authHeaders()),
+    body:JSON.stringify({result:result, reason:reason||''})
+  }).then(function(r){return r.json().then(function(d){return {status:r.status,data:d};});})
+    .then(function(res){
+      if(res.status===200&&res.data&&res.data.ok){
+        patchLeadFeedback(rid, res.data.result, res.data.reason, res.data.time);
+        if(typeof renderPublicPool==='function')renderPublicPool();
+        showToast('已记录反馈','success');
+        refreshFeedbackBadge();
+      }else{
+        showToast((res.data&&res.data.message)||'反馈保存失败','error');
+      }
+    }).catch(function(){showToast('反馈保存失败：网络异常','error');});
+}
+function refreshFeedbackBadge(){
+  var btn=document.getElementById('fb-review-btn');
+  if(!currentUser||currentUser.role!=='admin'){
+    if(btn)btn.style.display='none';
+    return;
+  }
+  if(btn)btn.style.display='inline-flex';
+  fetch('/api/leads/feedback-queue',{headers:authHeaders(),cache:'no-store'})
+    .then(function(r){return r.ok?r.json():null;})
+    .then(function(d){
+      var n=(d&&d.total)||0;
+      var badge=document.getElementById('fb-review-badge');
+      if(!badge)return;
+      badge.textContent=String(n);
+      badge.style.display=n?'inline-block':'none';
+    }).catch(function(){});
+}
+function openFeedbackQueue(){
+  var panel=document.getElementById('fb-queue-panel');
+  if(panel)panel.style.display='block';
+  var body=document.getElementById('fb-queue-body');
+  if(body)body.innerHTML='<div class="loading-state"><div class="spin"></div><div>正在加载待审核反馈…</div></div>';
+  fetch('/api/leads/feedback-queue',{headers:authHeaders(),cache:'no-store'})
+    .then(function(r){return r.json().then(function(d){return {status:r.status,data:d};});})
+    .then(function(res){
+      if(!(res.status===200&&res.data&&res.data.ok)){
+        if(body)body.innerHTML='<div class="empty-state"><div class="es-title">'+esc((res.data&&res.data.message)||'加载失败')+'</div></div>';
+        return;
+      }
+      renderFeedbackQueue(res.data.items||[]);
+    }).catch(function(){
+      if(body)body.innerHTML='<div class="empty-state"><div class="es-title">加载失败</div></div>';
+    });
+}
+function renderFeedbackQueue(items){
+  var body=document.getElementById('fb-queue-body');
+  var sub=document.getElementById('fb-queue-sub');
+  if(sub)sub.textContent='待审核 '+items.length+' 条';
+  refreshFeedbackBadge();
+  if(!body)return;
+  if(!items.length){
+    body.innerHTML='<div class="empty-state"><div class="es-title">没有待审核的反馈</div></div>';
+    return;
+  }
+  body.innerHTML=items.map(function(ld){
+    var n=normalizeLead(ld);
+    var rid=esc(String(n.rid));
+    var site=n.website?'<a href="'+esc(n.website)+'" target="_blank" rel="noopener noreferrer">'+esc(n.website)+'</a>':'—';
+    var reason=n.feedbackReason?esc(n.feedbackReason):'未填原因';
+    return '<div class="nudge-row" id="fq-'+rid+'">'+
+      '<div><strong>'+esc(n.company)+'</strong><div style="margin-top:4px">'+site+'</div>'+
+      '<div style="margin-top:4px">'+esc(n.verdict||'未判型')+' · '+esc(n.feedback||'')+' · '+reason+' · '+esc(n.feedbackAt||'')+'</div></div>'+
+      '<div class="follow-modal-actions">'+
+        '<button type="button" class="btn btn-primary btn-sm" onclick="reviewLeadFeedback(\''+rid+'\',\'确认\')">确认</button>'+
+        '<button type="button" class="btn btn-outline btn-sm" onclick="reviewLeadFeedback(\''+rid+'\',\'改有效\')">改成有效</button>'+
+        '<button type="button" class="btn btn-outline btn-sm" onclick="showReviewReasons(\''+rid+'\')">驳回原因</button>'+
+      '</div></div>';
+  }).join('');
+}
+function showReviewReasons(rid){
+  var row=document.getElementById('fq-'+rid);
+  if(!row)return;
+  var box=row.querySelector('.follow-modal-actions');
+  if(!box)return;
+  box.innerHTML=FOLLOW_REASONS.map(function(reason){
+    return '<button type="button" class="btn btn-outline btn-sm" onclick="reviewLeadFeedback(\''+rid+'\',\'驳回原因\',\''+reason+'\')">'+reason+'</button>';
+  }).join('');
+}
+function reviewLeadFeedback(rid, action, reason){
+  fetch('/api/leads/'+encodeURIComponent(rid)+'/feedback-review',{
+    method:'POST',
+    headers:Object.assign({'Content-Type':'application/json'},authHeaders()),
+    body:JSON.stringify({action:action, reason:reason||''})
+  }).then(function(r){return r.json().then(function(d){return {status:r.status,data:d};});})
+    .then(function(res){
+      if(res.status===200&&res.data&&res.data.ok){
+        showToast('已审核','success');
+        openFeedbackQueue();
+        publicPoolCache=null;
+        loadPublicPool(true);
+      }else{
+        showToast((res.data&&res.data.message)||'审核失败','error');
+      }
+    }).catch(function(){showToast('审核失败：网络异常','error');});
+}
+function maybeShowFollowNudge(){
+  if(window._followNudgeShown)return;
+  try{if(localStorage.getItem('rhc_follow_nudge_day')===followNudgeDayKey())return;}catch(e){}
+  var rows=[];
+  (myCustomersList||[]).forEach(function(ld){
+    var n=normalizeLead(ld);
+    var status=followCanon(n.followStatus);
+    if(status!=='已发开发信'&&status!=='再开发中')return;
+    if(!followIsRed(n))return;
+    rows.push(n);
+  });
+  if(!rows.length)return;
+  window._followNudgeShown=true;
+  var list=document.getElementById('follow-nudge-list');
+  if(!list)return;
+  list.innerHTML=rows.map(function(n){
+    var days=0;
+    var sent=parseFollowTime(n.lastSentAt);
+    if(sent)days=Math.max(FOLLOW_DAYS_NUDGE, Math.floor((Date.now()-sent.getTime())/86400000));
+    return '<div class="nudge-row"><div>距离上次给'+esc(n.company)+'客户发送邮件已经过去'+days+'天了，要不要再发一封邮件追踪一下？</div>'+
+      '<button type="button" class="btn btn-primary btn-sm" onclick="goNudgeMail(\''+esc(String(n.rid))+'\')">去发信</button></div>';
+  }).join('');
+  var box=document.getElementById('follow-nudge-modal');
+  if(box)box.style.display='flex';
+}
+function dismissFollowNudgeToday(){
+  try{localStorage.setItem('rhc_follow_nudge_day', followNudgeDayKey());}catch(e){}
+  var box=document.getElementById('follow-nudge-modal');
+  if(box)box.style.display='none';
+}
+function goNudgeMail(rid){
+  var box=document.getElementById('follow-nudge-modal');
+  if(box)box.style.display='none';
+  writeLeadMail(rid);
+}
 function loadMyCustomers(forceRefresh){
   var el=document.getElementById('mc-list');
   var stats=document.getElementById('mc-stats');
@@ -3773,6 +4030,7 @@ function loadMyCustomers(forceRefresh){
     renderMyCustomers();
     updateMcBadge();
     renderMailCustomerOptions();
+    maybeShowFollowNudge();
     return;
   }
   if(el)el.innerHTML='<div class="loading-state"><div class="spin"></div><div>正在加载我的客户…</div></div>';
@@ -3801,6 +4059,7 @@ function loadMyCustomers(forceRefresh){
       renderMyCustomers();
       updateMcBadge();
       renderMailCustomerOptions();
+      maybeShowFollowNudge();
     })
     .catch(function(e){
       myCustomersLoaded=false;
@@ -3818,7 +4077,7 @@ function loadMyCustomers(forceRefresh){
 var mcSort={key:'claimedAt',dir:'desc'};
 var mcFilter={status:'all',role:'all',time:'all'};
 var mcDrawerRid='';
-var MC_FOLLOW=['待开发','开发信已发','客户已回','洽谈中','已成交','已搁置'];
+var MC_FOLLOW=['待开发','已发开发信','客户已回信','持续跟进中','已搁置','再开发中'];
 function mcDash(v){return (v==null||String(v).trim()==='')?'—':esc(String(v));}
 function mcDateOnly(v){
   var s=(v==null?'':String(v)).trim();
@@ -3840,7 +4099,8 @@ function mcWithinTime(claimedAt,mode){
 function mcVisibleLeads(){
   var rows=myCustomersList.filter(function(ld){
     var n=normalizeLead(ld);
-    if(mcFilter.status!=='all'&&n.followStatus!==mcFilter.status)return false;
+    if(mcFilter.status==='__due'){if(!followIsRed(n))return false;}
+    else if(mcFilter.status!=='all'&&n.followStatus!==mcFilter.status)return false;
     if(mcFilter.role!=='all'&&n.role!==mcFilter.role)return false;
     if(!mcWithinTime(n.claimedAt,mcFilter.time))return false;
     return true;
@@ -3873,7 +4133,7 @@ function renderMcFilters(rows){
   var roleOpts='<option value="all">全部</option>'+Object.keys(roles).sort().map(function(r){
     return '<option value="'+esc(r)+'"'+(mcFilter.role===r?' selected':'')+'>'+esc(r)+'</option>';
   }).join('');
-  var statusOpts='<option value="all">全部</option>'+MC_FOLLOW.map(function(s){
+  var statusOpts='<option value="all">全部</option><option value="__due"'+(mcFilter.status==='__due'?' selected':'')+'>待行动</option>'+MC_FOLLOW.map(function(s){
     return '<option value="'+s+'"'+(mcFilter.status===s?' selected':'')+'>'+s+'</option>';
   }).join('');
   box.innerHTML=
@@ -3912,7 +4172,7 @@ function renderMyCustomers(){
       '<td><span class="mc-ellipsis" title="'+esc(n.company)+'">'+esc(n.company)+'</span></td>'+
       '<td>'+mcRoleTag(n.role)+'</td>'+
       '<td>'+mcDash(n.country)+'</td>'+
-      '<td>'+followStatusTagHtml(n.followStatus)+'</td>'+
+      '<td>'+followStatusTagHtml(n.followStatus, n)+'</td>'+
       '<td>'+mcCountText(n)+'</td>'+
       '<td>'+mcDash(n.lastSentAt)+'</td>'+
       '<td>'+mcDateOnly(n.claimedAt)+'</td>'+
@@ -3925,7 +4185,7 @@ function renderMyCustomers(){
     return '<div class="mc-mcard" data-rid="'+rid+'">'+
       '<div class="mc-mcard-top"><span class="mc-ellipsis" title="'+esc(n.company)+'">'+esc(n.company)+'</span>'+
       '<button type="button" class="btn btn-outline btn-sm" data-mc-open="'+rid+'">查看</button></div>'+
-      '<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">'+mcRoleTag(n.role)+followStatusTagHtml(n.followStatus)+'</div>'+
+      '<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">'+mcRoleTag(n.role)+followStatusTagHtml(n.followStatus, n)+'</div>'+
       '<div style="margin-top:6px;font-size:12px;color:var(--color-text-secondary)">'+mcDash(n.country)+' · 认领 '+mcDateOnly(n.claimedAt)+'</div>'+
     '</div>';
   }
@@ -3978,11 +4238,6 @@ function fillMcDrawer(rid){
   var mail=n.email?renderEmailLines(n.email):'—';
   var phone=n.phone?renderPhoneLines(n.phone):'—';
   var li=n.linkedinUrl?'<a href="'+esc(n.linkedinUrl)+'" target="_blank" rel="noopener noreferrer">'+esc(n.linkedin||n.linkedinUrl)+'</a>':mcDash(n.linkedin);
-  var opts=MC_FOLLOW.slice();
-  if(opts.indexOf(n.followStatus)<0)opts.unshift(n.followStatus);
-  var select='<select id="mc-follow-select" data-prev="'+esc(n.followStatus)+'">'+opts.map(function(s){
-    return '<option value="'+esc(s)+'"'+(s===n.followStatus?' selected':'')+'>'+esc(s)+'</option>';
-  }).join('')+'</select>';
   var src=n.sourceUrl?'<a class="btn btn-outline btn-sm" href="'+esc(n.sourceUrl)+'" target="_blank" rel="noopener noreferrer">查看来源</a>':'<button type="button" class="btn btn-outline btn-sm" disabled>查看来源</button>';
   body.innerHTML=
     '<div class="mc-sec"><h4>基本信息</h4><div class="mc-kv">'+
@@ -3999,7 +4254,7 @@ function fillMcDrawer(rid){
       mcKv('LinkedIn',li)+
     '</div></div>'+
     '<div class="mc-sec"><h4>跟进记录</h4><div class="mc-kv">'+
-      mcKv('跟进状态',select)+
+      mcKv('跟进状态',followStatusTagHtml(n.followStatus, n))+
       mcKv('客户状态',mcDash(n.leadStatus))+
       mcKv('发信次数',mcCountText(n))+
       mcKv('最近发信时间',mcDash(n.lastSentAt))+
@@ -4011,46 +4266,8 @@ function fillMcDrawer(rid){
       '<button type="button" class="btn btn-primary btn-sm" id="mc-mail-btn">发开发信</button>'+
       src+
       '<button type="button" class="btn btn-outline-danger btn-sm" id="mc-release-btn">释放客户</button>'+
-    '</div></div>';
+    '</div>'+feedbackButtonsHtml(n)+'</div>';
   document.getElementById('mc-drawer-title').textContent=n.company;
-  document.getElementById('mc-follow-select').onchange=function(){
-    var sel=this;
-    var next=sel.value;
-    var prev=sel.getAttribute('data-prev')||'';
-    if(next===prev)return;
-    sel.disabled=true;
-    fetch('/api/leads/'+encodeURIComponent(n.rid),{
-      method:'PUT',
-      headers:Object.assign({'Content-Type':'application/json'},authHeaders()),
-      body:JSON.stringify({follow_status:next})
-    }).then(function(r){return r.json().then(function(d){return {status:r.status,data:d};}).catch(function(){return {status:r.status,data:{}};});})
-      .then(function(res){
-        sel.disabled=false;
-        if(res.status===200&&res.data&&res.data.ok){
-          sel.setAttribute('data-prev', next);
-          raw['跟进状态']=next;
-          var html=followStatusTagHtml(next);
-          var nodes=document.querySelectorAll('#mc-list tr[data-rid], #mc-list .mc-mcard[data-rid]');
-          for(var i=0;i<nodes.length;i++){
-            if(nodes[i].getAttribute('data-rid')!==String(n.rid))continue;
-            if(nodes[i].tagName==='TR'){
-              var cell=nodes[i].cells&&nodes[i].cells[3];
-              if(cell)cell.innerHTML=html;
-            }else{
-              var tag=nodes[i].querySelector('.mc-status-tag');
-              if(tag)tag.outerHTML=html;
-            }
-          }
-        }else{
-          sel.value=prev;
-          showToast((res.data&&(res.data.message||res.data.detail))||'跟进状态保存失败','error');
-        }
-      }).catch(function(){
-        sel.disabled=false;
-        sel.value=prev;
-        showToast('网络异常，跟进状态保存失败','error');
-      });
-  };
   var noteSaveSeq=0;
   document.getElementById('mc-note').onchange=function(){
     var note=this.value;
@@ -4516,7 +4733,7 @@ function openCustomerDetail(rid,scope,writeMode){
 
   /* 标题区 */
   document.getElementById('cd-title').innerHTML=
-    esc(n.company)+' '+followStatusTagHtml(n.followStatus);
+    esc(n.company)+' '+followStatusTagHtml(n.followStatus, n);
 
   /* 档案字段（有值才显示） */
   function pf(icon,label,val,full){
@@ -4733,5 +4950,23 @@ function sendCustomerEmail(){
   <div id="mc-drawer-body" class="mc-drawer-bd"></div>
 </aside>
 <script src="assets/rhc-widget.js?v=20260831jw"></script>
+<div id="mail-sent-modal" class="follow-modal" style="display:none">
+  <div class="follow-modal-card" role="dialog" aria-modal="true">
+    <p>邮件已发出去了吗？发出去了点「确认发送」记一次发信；没发点「取消」。</p>
+    <div class="follow-modal-actions">
+      <button type="button" class="btn btn-outline btn-sm" id="mail-sent-no" onclick="closeMailSentModal()">取消</button>
+      <button type="button" class="btn btn-primary btn-sm" id="mail-sent-yes" onclick="confirmMailSent()">确认发送</button>
+    </div>
+  </div>
+</div>
+<div id="follow-nudge-modal" class="follow-modal" style="display:none">
+  <div class="follow-modal-card" role="dialog" aria-modal="true">
+    <p>这些客户到了该再跟一封的时候。</p>
+    <div id="follow-nudge-list"></div>
+    <div class="follow-modal-actions" style="margin-top:14px">
+      <button type="button" class="btn btn-outline btn-sm" onclick="dismissFollowNudgeToday()">今日不再提醒</button>
+    </div>
+  </div>
+</div>
 </body>
 </html>

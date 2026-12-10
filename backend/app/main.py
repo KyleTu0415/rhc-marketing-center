@@ -842,12 +842,32 @@ LEADS_FIELD_MAP = {
     "判型结果": "判型结果",
     "判型角色": "判型角色",
     "判型证据": "判型证据",
+    "反馈结果": "反馈结果",
+    "反馈原因": "反馈原因",
+    "反馈时间": "反馈时间",
+    "审核状态": "审核状态",
+    "审核动作": "审核动作",
+    "审核人": "审核人",
+    "审核时间": "审核时间",
 }
 LEAD_ACTIVE_STATUS = ("跟进中", "已转客户")
 LEAD_STATUS_OPTIONS = ("跟进中", "已转客户", "已释放")
 LEAD_OPP_OPTIONS = ("诊所扩张", "招标采购", "展会机会", "渠道动态", "采购动态")
-# 线索开发信跟进状态（单选）；新线索前端按「待开发」兜底展示
-LEAD_FOLLOW_STATUS_OPTIONS = ("待开发", "开发信已发", "客户已回", "洽谈中", "已成交", "已搁置")
+# 线索开发信跟进状态（单选）。六档由发信、回信和时间衰减自动转移。
+# 旧选项保留，存量值仍合法；「开发信已发」在列表时改写成「已发开发信」。
+# 四个阈值先集中在常量，后续再接到配置中心。
+FOLLOW_HOURS_UNANSWERED_REPLY = 24
+FOLLOW_DAYS_NUDGE = 25
+FOLLOW_DAYS_NO_MAIL = 90
+FOLLOW_DAYS_REDEV_NO_REPLY = 15
+LEAD_FOLLOW_STATUS_OPTIONS = (
+    "待开发", "已发开发信", "客户已回信", "持续跟进中", "已搁置", "再开发中",
+    "开发信已发", "客户已回", "洽谈中", "已成交",
+)
+FOLLOW_STATUS_RENAME = {"开发信已发": "已发开发信"}
+FOLLOW_FEEDBACK_RESULTS = ("有效", "无效", "存疑")
+FOLLOW_FEEDBACK_REASONS = ("竞对", "制造商", "非行业", "目录站误收")
+FOLLOW_EXCLUSION_REASONS = ("竞对", "制造商")
 
 _leads_table_id = None
 _leads_cache = {"data": None, "ts": 0.0}
@@ -918,6 +938,13 @@ def _ensure_leads_table():
         {"field_name": "最近发信时间", "type": 1},  # 文本
         {"field_name": "发信次数", "type": 2},   # 数字
         {"field_name": "入池时间", "type": 1},   # 文本（ISO 时间，线索进入公海池的时间戳）
+        {"field_name": "反馈结果", "type": 1},
+        {"field_name": "反馈原因", "type": 1},
+        {"field_name": "反馈时间", "type": 1},
+        {"field_name": "审核状态", "type": 1},
+        {"field_name": "审核动作", "type": 1},
+        {"field_name": "审核人", "type": 1},
+        {"field_name": "审核时间", "type": 1},
     ]
     resp = _feishu_api("POST", f"/bitable/v1/apps/{FEISHU_ATK}/tables",
                        {"table": {"name": LEADS_TABLE_NAME,
@@ -980,7 +1007,132 @@ LEADS_FIELDS_SCHEMA = [
     {"field_name": "市场优先级", "type": 3,
      "property": {"options": [{"name": n} for n in ("P0", "P1", "P2", "待识别")]}},
     {"field_name": "观察标签", "type": 1},   # 文本：human_medical_mixed 等，标注需观察但不立即排除的线索
+    {"field_name": "反馈结果", "type": 1},   # 文本：有效/无效/存疑
+    {"field_name": "反馈原因", "type": 1},   # 文本，可空
+    {"field_name": "反馈时间", "type": 1},
+    {"field_name": "审核状态", "type": 1},   # 文本：已审核；空=未审核
+    {"field_name": "审核动作", "type": 1},   # 文本：确认/改有效/驳回原因
+    {"field_name": "审核人", "type": 1},
+    {"field_name": "审核时间", "type": 1},
 ]
+
+
+def _canon_follow(status) -> str:
+    text = str(status or "").strip() or "待开发"
+    return FOLLOW_STATUS_RENAME.get(text, text)
+
+
+def _parse_follow_time(value):
+    text = str(value or "").strip().replace("T", " ")
+    if not text:
+        return None
+    for fmt, n in (("%Y-%m-%d %H:%M:%S", 19), ("%Y-%m-%d %H:%M", 16), ("%Y-%m-%d", 10)):
+        try:
+            return datetime.strptime(text[:n], fmt).replace(
+                tzinfo=timezone(timedelta(hours=8)))
+        except Exception:
+            continue
+    return None
+
+
+def _status_on_send(current) -> str:
+    """发信确认后的下一状态。单向再发不升级。"""
+    status = _canon_follow(current)
+    if status == "待开发":
+        return "已发开发信"
+    if status == "客户已回信":
+        return "持续跟进中"
+    if status == "已搁置":
+        return "再开发中"
+    return status
+
+
+def _status_on_reply(current) -> str:
+    """关联到线索的回信。客户自己回来时，搁置直接回热。"""
+    status = _canon_follow(current)
+    if status == "已发开发信":
+        return "客户已回信"
+    if status in ("再开发中", "已搁置"):
+        return "持续跟进中"
+    return status
+
+
+def _decay_follow_status(status, last_any, last_reply, last_sent, now) -> str:
+    status = _canon_follow(status)
+    if status == "已搁置":
+        return status
+    if status == "再开发中":
+        replied_after = bool(last_reply and last_sent and last_reply >= last_sent)
+        if (not replied_after and last_sent
+                and (now - last_sent) >= timedelta(days=FOLLOW_DAYS_REDEV_NO_REPLY)):
+            return "已搁置"
+    if last_any and (now - last_any) >= timedelta(days=FOLLOW_DAYS_NO_MAIL):
+        return "已搁置"
+    return status
+
+
+def _lead_inbound_times() -> dict:
+    """关联线索的收件时间。读不到邮件表时返回空，不改状态。"""
+    inbound = {}
+    try:
+        from app import business
+        rows = business.fetch_mails(force_refresh=True, create_if_missing=False)
+    except Exception as e:
+        print(f"[follow] 读取邮件记录失败，跳过时间判定: {e}")
+        return inbound
+    for row in rows or []:
+        rid = str(row.get("lead_id") or "").strip()
+        if not rid or str(row.get("direction") or "").strip() != "收件":
+            continue
+        ts = _parse_follow_time(row.get("time"))
+        if not ts:
+            continue
+        prev = inbound.get(rid)
+        if not prev or ts > prev:
+            inbound[rid] = ts
+    return inbound
+
+
+def apply_lead_reply(record_id: str) -> str:
+    """回信事件。sync_inbox 关联到线索后调用；测试可在写入邮件记录后直接调用。"""
+    fields = _load_lead_fields(record_id)
+    if fields is None:
+        return ""
+    current = str(_tv(fields.get("跟进状态")) or "").strip()
+    nxt = _status_on_reply(current)
+    if nxt != current:
+        _update_leads_record(record_id, {"跟进状态": nxt})
+    return nxt
+
+
+def _apply_follow_decay(leads):
+    """列表惰性判定：改名、回信转移、时间衰减，并附上最近回信时间供前端标红。"""
+    if not leads:
+        return leads
+    inbound = _lead_inbound_times()
+    now = datetime.now(timezone(timedelta(hours=8)))
+    for ld in leads:
+        rid = str(ld.get("record_id") or "").strip()
+        original = str(ld.get("跟进状态") or "").strip()
+        status = _canon_follow(original or "待开发")
+        last_sent = _parse_follow_time(ld.get("最近发信时间"))
+        last_reply = inbound.get(rid) if rid else None
+        last_any = last_sent
+        if last_reply and (not last_any or last_reply > last_any):
+            last_any = last_reply
+        if last_reply and (not last_sent or last_reply >= last_sent):
+            status = _status_on_reply(status)
+        status = _decay_follow_status(status, last_any, last_reply, last_sent, now)
+        shown = status
+        should_write = bool(rid and status != original and not (original == "" and status == "待开发"))
+        if should_write:
+            if _update_leads_record(rid, {"跟进状态": status}):
+                shown = status
+            else:
+                shown = original or "待开发"
+        ld["跟进状态"] = shown or "待开发"
+        ld["最近回信时间"] = last_reply.strftime("%Y-%m-%d %H:%M") if last_reply else ""
+    return leads
 
 
 # 非真实买家的 AI 分类结果：命中即系统排除（移出公海池，仅标记不删除）
@@ -1327,7 +1479,7 @@ async def api_leads_list(request: Request):
     if not token or not _verify_token(token):
         return JSONResponse({"ok": False, "message": "未登录或登录已过期"}, status_code=401)
     try:
-        leads = _fetch_leads()
+        leads = _apply_follow_decay(_fetch_leads())
     except Exception as e:
         print(f"[leads] 读取线索列表失败: {e}")
         return JSONResponse({"ok": False, "message": f"读取线索列表失败：飞书线索服务暂时不可用（{e}）"},
@@ -5901,6 +6053,39 @@ def _lead_registrable_domains(lead: dict) -> set:
     return found
 
 
+def _company_match_key(value: str) -> str:
+    return "".join(str(value or "").split()).casefold()
+
+
+def _drop_excluded_search_leads(new_leads: list) -> list:
+    """搜索入池时按排除名单的公司名或域名跳过。表不存在则不拦截。"""
+    try:
+        from app import business
+        rows = business.list_exclusions()
+    except Exception as e:
+        print(f"[leads] 读取排除名单失败，本轮不拦截: {e}")
+        return new_leads
+    names = set()
+    domains = set()
+    for row in rows or []:
+        name = _company_match_key(row.get("company"))
+        if name:
+            names.add(name)
+        domain = _registrable_domain(row.get("domain") or "")
+        if domain:
+            domains.add(domain)
+    if not names and not domains:
+        return new_leads
+    kept = []
+    for lead in new_leads:
+        name = _company_match_key(lead.get("company_name"))
+        domain = _registrable_domain(lead.get("website") or "")
+        if (name and name in names) or (domain and domain in domains):
+            continue
+        kept.append(lead)
+    return kept
+
+
 def _dedup_with_existing_leads(new_leads: list, existing_leads: list) -> list:
     """与飞书线索表中已有线索按注册域名去重，返回还没入库的新线索。"""
     existing_domains = set()
@@ -7280,7 +7465,8 @@ def _run_lead_search_job(max_results: int = 30, custom_queries: Optional[list] =
             existing_leads = _fetch_leads(force_refresh=True)
         except Exception:
             existing_leads = []
-        new_leads = _dedup_with_existing_leads(raw_leads, existing_leads)
+        new_leads = _drop_excluded_search_leads(raw_leads)
+        new_leads = _dedup_with_existing_leads(new_leads, existing_leads)
         dedup_done = True
         new_leads, domain_dropped = _drop_duplicate_domain_leads(new_leads, existing_leads)
 
@@ -7855,7 +8041,7 @@ def _ensure_email_source_field(tid: str):
 def _record_assistant_outreach(record_id: str, recipient: str, subject: str,
                                body: str, sender_email: str = "",
                                source: str = "邮件助手"):
-    """对线索写一次开发信记录，并把跟进状态置为「开发信已发」、发信次数 +1。
+    """对线索写一次开发信记录，按发信规则转移跟进状态，发信次数 +1。
 
     来源默认「邮件助手」。邮箱客户端确认留痕传入「邮箱客户端」，发件人写调用方传入的值。
     读不到线索则整段不写。记录和计数各写一次，其中一步失败不再重试。
@@ -7900,12 +8086,13 @@ def _record_assistant_outreach(record_id: str, recipient: str, subject: str,
         old_val = fields.get("发信次数")
         if old_val not in (None, ""):
             old_count = int(float(str(_tv(old_val)).strip() or 0))
+        next_status = _status_on_send(_tv(fields.get("跟进状态")))
         ltid = _ensure_leads_table()
         _feishu_api(
             "PUT",
             f"/bitable/v1/apps/{FEISHU_ATK}/tables/{ltid}/records/{record_id}",
             {"fields": {
-                "跟进状态": "开发信已发",
+                "跟进状态": next_status,
                 "发件邮箱": sender,
                 "最近发信时间": sent_min,
                 "发信次数": old_count + 1,
@@ -8481,11 +8668,14 @@ async def api_emails_send(req: EmailSendRequest, request: Request):
         try:
             ltid = _ensure_leads_table()
             old_count = 0
+            current_status = ""
             try:
                 rresp = _feishu_api(
                     "GET",
                     f"/bitable/v1/apps/{FEISHU_ATK}/tables/{ltid}/records/{record_id}")
-                old_val = rresp.get("data", {}).get("record", {}).get("fields", {}).get("发信次数")
+                old_fields = rresp.get("data", {}).get("record", {}).get("fields", {}) or {}
+                old_val = old_fields.get("发信次数")
+                current_status = _tv(old_fields.get("跟进状态"))
                 if old_val not in (None, ""):
                     old_count = int(float(str(_tv(old_val)).strip() or 0))
             except Exception:
@@ -8495,7 +8685,7 @@ async def api_emails_send(req: EmailSendRequest, request: Request):
                 "PUT",
                 f"/bitable/v1/apps/{FEISHU_ATK}/tables/{ltid}/records/{record_id}",
                 {"fields": {
-                    "跟进状态": "开发信已发",
+                    "跟进状态": _status_on_send(current_status),
                     "发件邮箱": actual_sender,
                     "最近发信时间": sent_min,
                     "发信次数": sent_count,
@@ -8577,7 +8767,7 @@ async def api_leads_public(request: Request, verdict_filter: str = "all"):
     if not token or not _verify_token(token):
         return JSONResponse({"ok": False, "message": "未登录或登录已过期"}, status_code=401)
     try:
-        all_leads = _fetch_leads()
+        all_leads = _apply_follow_decay(_fetch_leads())
         leads = _filter_public_leads(all_leads, verdict_filter)
         return {"ok": True, "items": leads, "stats": {"total": len(leads)}}
     except Exception as e:
@@ -8602,7 +8792,7 @@ async def api_leads_my(request: Request):
     if not norm_identity:
         return {"ok": True, "items": [], "stats": {"total": 0}}
     try:
-        leads = _fetch_leads()
+        leads = _apply_follow_decay(_fetch_leads())
         my_leads = [l for l in leads
                     if l.get("认领状态") == "已认领"
                     and _norm_name(l.get("认领人")) == norm_identity]
@@ -8611,6 +8801,130 @@ async def api_leads_my(request: Request):
     except Exception as e:
         print(f"[leads] 私海池读取失败: {e}")
         return JSONResponse({"ok": False, "message": f"读取私海池失败：{e}"}, status_code=502)
+
+
+class LeadFeedbackRequest(BaseModel):
+    result: str = ""
+    reason: str = ""
+
+
+class LeadReviewRequest(BaseModel):
+    action: str = ""
+    reason: str = ""
+
+
+def _reviewer_or_403(user_info):
+    """账号角色只有 admin / sales / viewer。反馈审核按管理员开放。"""
+    if (user_info or {}).get("role") != "admin":
+        return JSONResponse({"ok": False, "message": "仅管理员可审核反馈"}, status_code=403)
+    return None
+
+
+@app.post("/api/leads/{record_id}/feedback")
+async def api_lead_feedback(record_id: str, req: LeadFeedbackRequest, request: Request):
+    """信号卡快捷反馈。已有反馈结果则拒绝重复提交。"""
+    token = _get_token_from_request(request)
+    user_info = _verify_token(token) if token else None
+    if not user_info:
+        return JSONResponse({"ok": False, "message": "未登录或登录已过期"}, status_code=401)
+    blocked = _reject_viewer(user_info)
+    if blocked:
+        return blocked
+    result = (req.result or "").strip()
+    reason = (req.reason or "").strip()
+    if result not in FOLLOW_FEEDBACK_RESULTS:
+        return JSONResponse({"ok": False, "message": "反馈结果无效"}, status_code=400)
+    if reason and reason not in FOLLOW_FEEDBACK_REASONS:
+        return JSONResponse({"ok": False, "message": "反馈原因无效"}, status_code=400)
+    if result != "无效":
+        reason = ""
+    fields = _load_lead_fields(record_id)
+    if fields is None:
+        return JSONResponse({"ok": False, "message": "线索不存在"}, status_code=404)
+    if str(_tv(fields.get("反馈结果")) or "").strip():
+        return JSONResponse({"ok": False, "message": "该线索已反馈"}, status_code=409)
+    now = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M")
+    ok = _update_leads_record(record_id, {
+        "反馈结果": result,
+        "反馈原因": reason,
+        "反馈时间": now,
+    })
+    if not ok:
+        return JSONResponse({"ok": False, "message": "反馈保存失败"}, status_code=502)
+    return {"ok": True, "result": result, "reason": reason, "time": now}
+
+
+@app.get("/api/leads/feedback-queue")
+async def api_feedback_queue(request: Request):
+    """反馈结果非空且未审核。管理员可见。"""
+    token = _get_token_from_request(request)
+    user_info = _verify_token(token) if token else None
+    if not user_info:
+        return JSONResponse({"ok": False, "message": "未登录或登录已过期"}, status_code=401)
+    blocked = _reviewer_or_403(user_info)
+    if blocked:
+        return blocked
+    try:
+        leads = _fetch_leads()
+    except Exception as e:
+        return JSONResponse({"ok": False, "message": f"读取审核队列失败：{e}"}, status_code=502)
+    items = []
+    for ld in leads:
+        if not str(ld.get("反馈结果") or "").strip():
+            continue
+        if str(ld.get("审核状态") or "").strip():
+            continue
+        items.append(ld)
+    return {"ok": True, "items": items, "total": len(items)}
+
+
+@app.post("/api/leads/{record_id}/feedback-review")
+async def api_lead_feedback_review(record_id: str, req: LeadReviewRequest, request: Request):
+    """确认 / 改有效 / 驳回原因。确认且原因为竞对或制造商时写入排除名单。"""
+    token = _get_token_from_request(request)
+    user_info = _verify_token(token) if token else None
+    if not user_info:
+        return JSONResponse({"ok": False, "message": "未登录或登录已过期"}, status_code=401)
+    blocked = _reviewer_or_403(user_info)
+    if blocked:
+        return blocked
+    action = (req.action or "").strip()
+    if action not in ("确认", "改有效", "驳回原因"):
+        return JSONResponse({"ok": False, "message": "审核动作无效"}, status_code=400)
+    fields = _load_lead_fields(record_id)
+    if fields is None:
+        return JSONResponse({"ok": False, "message": "线索不存在"}, status_code=404)
+    if not str(_tv(fields.get("反馈结果")) or "").strip():
+        return JSONResponse({"ok": False, "message": "该线索没有反馈"}, status_code=400)
+    if str(_tv(fields.get("审核状态")) or "").strip():
+        return JSONResponse({"ok": False, "message": "该反馈已审核"}, status_code=409)
+    reason = str(_tv(fields.get("反馈原因")) or "").strip()
+    updates = {}
+    if action == "驳回原因":
+        reason = (req.reason or "").strip()
+        if reason not in FOLLOW_FEEDBACK_REASONS:
+            return JSONResponse({"ok": False, "message": "请选择反馈原因"}, status_code=400)
+        updates["反馈原因"] = reason
+    if action == "确认" and reason in FOLLOW_EXCLUSION_REASONS:
+        company = str(_tv(fields.get("公司/机构")) or "").strip()
+        website = str(_tv(fields.get("官网")) or "").strip()
+        domain = _registrable_domain(website) or ""
+        try:
+            from app import business
+            business.add_exclusion(company, domain, reason)
+        except Exception as e:
+            print(f"[follow] 写入排除名单失败: {e}")
+            return JSONResponse({"ok": False, "message": "排除名单写入失败"}, status_code=502)
+    now = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M")
+    updates.update({
+        "审核状态": "已审核",
+        "审核动作": action,
+        "审核人": _auth_display_name(user_info),
+        "审核时间": now,
+    })
+    if not _update_leads_record(record_id, updates):
+        return JSONResponse({"ok": False, "message": "审核保存失败"}, status_code=502)
+    return {"ok": True, "action": action, "reason": reason, "time": now}
 
 
 _claim_locks_guard = threading.Lock()
@@ -8968,7 +9282,8 @@ async def _scheduled_leads_search():
             existing_leads = _fetch_leads(force_refresh=True)
         except Exception:
             existing_leads = []
-        new_leads = _dedup_with_existing_leads(raw_leads, existing_leads)
+        new_leads = _drop_excluded_search_leads(raw_leads)
+        new_leads = _dedup_with_existing_leads(new_leads, existing_leads)
         dedup_done = True
         new_leads, domain_dropped = _drop_duplicate_domain_leads(new_leads, existing_leads)
         if not new_leads:

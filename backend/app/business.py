@@ -852,6 +852,12 @@ def sync_inbox():
                 if mid:
                     existing.add(mid)
                 synced += 1
+                if lead_id:
+                    try:
+                        from app.main import apply_lead_reply
+                        apply_lead_reply(lead_id)
+                    except Exception as e:
+                        print(f"[inbox] 回信状态更新失败: {e}")
             except Exception as e:
                 print(f"[business] 收件记录落库失败: {e}")
     finally:
@@ -910,6 +916,57 @@ def funnel_pi_stats():
                 if (p.get("status") or "").strip() == "已成交"
                 or (p.get("fulfill_status") or "").strip() == "已成交")
     return {"pi": pi_n, "won": won_n}
+
+
+# ============================================================
+# 排除名单（反馈审核确认竞对/制造商时写入；搜索入池按公司名或域名跳过）
+# ============================================================
+
+EXCLUSION_TABLE_NAME = "排除名单"
+EXCLUSION_FIELDS = [
+    {"field_name": "公司名", "type": 1},
+    {"field_name": "域名", "type": 1},
+    {"field_name": "原因", "type": 1},
+    {"field_name": "时间", "type": 1},
+]
+EXCLUSION_FIELD_MAP = {
+    "company": "公司名",
+    "domain": "域名",
+    "reason": "原因",
+    "time": "时间",
+}
+
+
+def exclusion_table_id(create_if_missing=True):
+    tid = _find_table_id(EXCLUSION_TABLE_NAME)
+    if not tid and create_if_missing:
+        tid = _create_table(EXCLUSION_TABLE_NAME, EXCLUSION_FIELDS)
+    return tid
+
+
+def list_exclusions():
+    tid = exclusion_table_id(create_if_missing=False)
+    if not tid:
+        return []
+    return _fetch_all_readonly(tid, EXCLUSION_FIELD_MAP, {"data": None, "ts": 0})
+
+
+def add_exclusion(company: str, domain: str, reason: str) -> str:
+    tid = exclusion_table_id(True)
+    now = datetime.now(CST).strftime("%Y-%m-%d %H:%M")
+    from app.main import FEISHU_ATK
+    resp = _feishu_api(
+        "POST", f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records",
+        {"fields": {
+            "公司名": (company or "").strip(),
+            "域名": (domain or "").strip(),
+            "原因": (reason or "").strip(),
+            "时间": now,
+        }})
+    rec = ((resp.get("data") or {}).get("record") or {}).get("record_id") or ""
+    if not rec:
+        raise RuntimeError(f"写入排除名单失败: {resp}")
+    return rec
 
 
 # ============================================================
