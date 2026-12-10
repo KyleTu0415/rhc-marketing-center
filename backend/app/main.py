@@ -3537,18 +3537,20 @@ async def api_mailbox_bindings(request: Request):
 
 @app.get("/api/config")
 async def api_config_get(request: Request):
-    """系统配置读取。个人邮箱凭证不在这里下发。需登录，管理员可见。"""
+    """系统配置读取。登录即可。系统管理员看全部（个人邮箱凭证仍不下发）；
+    管理员和业务员只看 SMTP/IMAP 四个服务器参数。"""
     user_info, err = _business_auth(request)
     if err:
         return err
-    denied = _require_role(user_info, MANAGER_ROLES, "仅管理员可查看系统配置")
-    if denied:
-        return denied
     try:
         from app import business
-        is_admin = canonical_role(user_info.get("role")) in MANAGER_ROLES
-        cfg = business.get_config(include_sensitive=is_admin)
-        cfg["is_admin"] = is_admin
+        role = canonical_role(user_info.get("role"))
+        if role == "sysadmin":
+            cfg = business.get_config(include_sensitive=True)
+        else:
+            full = business.get_config(include_sensitive=False)
+            cfg = {key: full.get(key, "") for key in business.MAIL_SERVER_KEYS}
+        cfg["is_admin"] = role in MANAGER_ROLES
         return {"ok": True, "config": cfg}
     except Exception as e:
         print(f"[config] 读取失败: {e}")
@@ -9197,9 +9199,11 @@ async def api_lead_feedback(record_id: str, req: LeadFeedbackRequest, request: R
 
 
 def _pending_feedback_rows(leads):
+    """队列只收未审核的无效/存疑。有效已落在线索记录上，不进待审。"""
     items = []
     for ld in leads:
-        if not str(ld.get("反馈结果") or "").strip():
+        result = str(ld.get("反馈结果") or "").strip()
+        if result not in ("无效", "存疑"):
             continue
         if str(ld.get("审核状态") or "").strip():
             continue
@@ -9243,7 +9247,7 @@ def _fetch_pending_feedback():
 
 @app.get("/api/leads/feedback-queue")
 async def api_feedback_queue(request: Request):
-    """反馈结果非空且未审核。管理员可见。只查待审子集。"""
+    """未审核的无效/存疑。有效不进队列。管理员可见。"""
     token = _get_token_from_request(request)
     user_info = _verify_token(token) if token else None
     if not user_info:
