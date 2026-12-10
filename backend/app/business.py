@@ -1270,29 +1270,54 @@ def _read_judge_table(table_id_fn, schema):
     return items
 
 
-_judge_cfg_cache = {"data": None, "ts": 0.0}
+# 按表名缓存全量行。无过期时间，只在该表写成功后失效；进程重启自然清空。
+_judge_table_cache = {}
+
+
+def _load_cached_judge_table(name, loader, force_refresh=False):
+    """最外层缓存。loader 仍是原来的分页读取，这里不改飞书请求。"""
+    if not force_refresh and name in _judge_table_cache:
+        return list(_judge_table_cache[name])
+    rows = loader()
+    _judge_table_cache[name] = list(rows)
+    print(f"[judge-cache] 拉取 {name} {len(rows)} 条")
+    return list(_judge_table_cache[name])
+
+
+def _invalidate_judge_table(name):
+    """只丢掉这一张表。其他表的缓存留着。"""
+    _judge_table_cache.pop(name, None)
+    print(f"[judge-cache] 失效 {name}")
 
 
 def fetch_judge_config(force_refresh=False):
     """读取五张判型配置表。任何一张不存在则该项为 []，不自动建表。"""
-    now = time.time()
-    if not force_refresh and _judge_cfg_cache["data"] is not None \
-            and now - _judge_cfg_cache["ts"] < 30:
-        return dict(_judge_cfg_cache["data"])
-    data = {
+    return {
         "market": "TR",
         "market_name": "土耳其",
         "rules_version": "V3.0",
         "updated_at": datetime.now(CST).strftime("%Y-%m-%dT%H:%M:%S"),
-        "判型词表": _read_judge_table(judge_keywords_table_id, JUDGE_KEYWORDS_FIELDS),
-        "搜索词表": _read_judge_table(judge_terms_table_id, JUDGE_TERMS_FIELDS),
-        "域名名单": _read_judge_table(judge_domains_table_id, JUDGE_DOMAINS_FIELDS),
-        "判型角色": _read_judge_table(judge_roles_table_id, JUDGE_ROLES_FIELDS),
-        "判型规则": _read_judge_table(judge_rules_table_id, JUDGE_RULES_FIELDS),
+        "判型词表": _load_cached_judge_table(
+            "判型词表",
+            lambda: _read_judge_table(judge_keywords_table_id, JUDGE_KEYWORDS_FIELDS),
+            force_refresh),
+        "搜索词表": _load_cached_judge_table(
+            "搜索词表",
+            lambda: _read_judge_table(judge_terms_table_id, JUDGE_TERMS_FIELDS),
+            force_refresh),
+        "域名名单": _load_cached_judge_table(
+            "域名名单",
+            lambda: _read_judge_table(judge_domains_table_id, JUDGE_DOMAINS_FIELDS),
+            force_refresh),
+        "判型角色": _load_cached_judge_table(
+            "判型角色",
+            lambda: _read_judge_table(judge_roles_table_id, JUDGE_ROLES_FIELDS),
+            force_refresh),
+        "判型规则": _load_cached_judge_table(
+            "判型规则",
+            lambda: _read_judge_table(judge_rules_table_id, JUDGE_RULES_FIELDS),
+            force_refresh),
     }
-    _judge_cfg_cache["data"] = data
-    _judge_cfg_cache["ts"] = now
-    return dict(data)
 
 
 def _read_judge_records(tid, schema, page_size=500):
@@ -1320,12 +1345,16 @@ def _read_judge_records(tid, schema, page_size=500):
 
 
 def fetch_judge_market_tables():
-    """试跑用。只读判型词表和域名名单，不读搜索词表、判型角色、判型规则。"""
+    """试跑用。只读判型词表和域名名单，与配置中心共用同一份按表缓存。"""
     return {
-        "判型词表": _read_judge_records(
-            judge_keywords_table_id(create_if_missing=False), JUDGE_KEYWORDS_FIELDS),
-        "域名名单": _read_judge_records(
-            judge_domains_table_id(create_if_missing=False), JUDGE_DOMAINS_FIELDS),
+        "判型词表": _load_cached_judge_table(
+            "判型词表",
+            lambda: _read_judge_records(
+                judge_keywords_table_id(create_if_missing=False), JUDGE_KEYWORDS_FIELDS)),
+        "域名名单": _load_cached_judge_table(
+            "域名名单",
+            lambda: _read_judge_records(
+                judge_domains_table_id(create_if_missing=False), JUDGE_DOMAINS_FIELDS)),
     }
 
 
@@ -1368,11 +1397,6 @@ def _judge_spec(table_key):
     if not spec:
         raise ValueError("未知的配置表")
     return spec
-
-
-def _clear_judge_cache():
-    _judge_cfg_cache["data"] = None
-    _judge_cfg_cache["ts"] = 0.0
 
 
 def _judge_key_part(value):
@@ -1467,7 +1491,7 @@ def create_judge_record(table_key: str, fields: dict) -> str:
     record_id = ((resp.get("data") or {}).get("record") or {}).get("record_id") or ""
     if not record_id:
         raise RuntimeError(f"新增判型配置失败: {resp}")
-    _clear_judge_cache()
+    _invalidate_judge_table(spec["config_key"])
     return record_id
 
 
@@ -1485,7 +1509,7 @@ def update_judge_record(table_key: str, record_id: str, fields: dict) -> None:
         "PUT", f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records/{record_id}",
         {"fields": payload})
     _feishu_write_ok(resp, "修改判型配置")
-    _clear_judge_cache()
+    _invalidate_judge_table(spec["config_key"])
 
 
 def delete_judge_record(table_key: str, record_id: str) -> None:
@@ -1512,4 +1536,4 @@ def delete_judge_record(table_key: str, record_id: str) -> None:
         if code == 1254043 or "not found" in msg.lower() or "不存在" in msg:
             raise ValueError("记录不存在")
         raise RuntimeError(f"删除判型配置失败: {code} {msg}")
-    _clear_judge_cache()
+    _invalidate_judge_table(spec["config_key"])
