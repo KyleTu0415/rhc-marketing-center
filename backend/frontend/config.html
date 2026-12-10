@@ -115,6 +115,8 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 .rule-row .rr-label small{display:block;font-size:11px;color:var(--color-text-tertiary);font-weight:400;margin-top:2px}
 .rule-row input[type=number]{width:84px;text-align:center;padding:7px 8px}
 .rule-row .rr-unit{font-size:12px;color:var(--color-text-tertiary)}
+.rule-label{flex:0 0 128px;font-size:13px;font-weight:600;color:var(--color-text)}
+#page-email .em-input{width:280px;max-width:100%;flex:0 0 auto}
 .rule-row textarea{width:100%;min-height:72px;resize:vertical;line-height:1.7}
 .rule-total{display:flex;align-items:center;gap:10px;justify-content:flex-end;padding:10px 4px 0;font-size:13px;color:var(--color-text-secondary)}
 .rule-total strong{font-size:15px;color:var(--color-primary)}
@@ -141,15 +143,24 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 .news-preview-hint svg{width:14px;height:14px;flex-shrink:0}
 
 /* ===== 账号管理 ===== */
-.data-table{width:100%;border-collapse:collapse;font-size:13px}
-.data-table thead{background:var(--color-bg)}
-.data-table th{text-align:left;padding:12px 16px;font-weight:600;font-size:12px;color:var(--color-text-secondary);letter-spacing:0.4px;border-bottom:1px solid var(--color-border);white-space:nowrap}
-.data-table td{padding:12px 16px;border-bottom:1px solid var(--color-border-light);vertical-align:middle}
-.data-table tbody tr:last-child td{border-bottom:none}
-.data-table tbody tr:hover{background:var(--color-primary-xlight)}
+.data-table,.judge-table{width:100%;border-collapse:collapse;border-spacing:0;table-layout:fixed;font-size:13px;line-height:1.5}
+.data-table thead,.judge-table thead{background:var(--color-bg)}
+.data-table th,.data-table td,.judge-table th,.judge-table td{border-left:none;border-right:none;vertical-align:middle}
+.data-table th,.judge-table th{padding:10px 12px;font-weight:600;font-size:12px;color:var(--color-text-secondary);letter-spacing:0.4px;text-align:center;border-bottom:1px solid var(--color-border);white-space:nowrap;background:var(--color-bg)}
+.data-table td,.judge-table td{padding:10px 12px;font-size:13px;line-height:1.5;text-align:left;border-bottom:1px solid var(--color-border-light);overflow-wrap:anywhere}
+.data-table tbody tr:last-child td,.judge-table tbody tr:last-child td{border-bottom:none}
+.data-table tbody tr:hover,.judge-table tbody tr:hover td{background:var(--color-primary-xlight)}
 .data-table tr.row-self{background:var(--color-primary-xlight)}
 .data-table tr.row-self:hover{background:var(--color-primary-light)}
-.data-table .cell-empty{text-align:center;color:var(--color-text-tertiary);padding:32px 16px}
+.data-table .cell-empty,.judge-table .judge-empty{text-align:center;color:var(--color-text-tertiary);padding:32px 16px}
+td.col-mid{text-align:center}
+td.col-ops{text-align:right;overflow:visible}
+td.col-url{width:200px;max-width:200px;overflow:hidden}
+.cell-ellipsis{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#page-accounts .acc-wrap{padding:0}
+.acc-table{width:auto;min-width:760px}
+.acc-table td{white-space:nowrap}
+.acc-table .acc-actions{width:100%;justify-content:flex-end}
 .acc-actions{display:flex;gap:4px;align-items:center;justify-content:flex-end}
 .act-btn{padding:5px 10px;font-size:12px;font-weight:600;border-radius:var(--radius-sm);border:none;background:none;color:var(--color-primary);transition:all var(--transition-fast)}
 .act-btn:hover:not(:disabled){background:var(--color-primary-xlight)}
@@ -188,10 +199,20 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 /* ===== 判型配置 ===== */
 .nav-judge-sub{display:none}
 .nav-judge-sub.open{display:block}
+.nav-caret{margin-left:auto;width:14px;text-align:center;font-size:12px;line-height:1;transition:transform .15s ease}
+#nav-judge[aria-expanded="true"] .nav-caret{transform:rotate(90deg)}
+.sw-row{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:14px 0;border-top:1px solid var(--color-border-light)}
+.sw-row:first-child{border-top:none}
+.sw-title{font-size:14px;font-weight:700}
+.sw-note{margin-top:4px;font-size:12px;color:var(--color-text-secondary);line-height:1.6}
+.sw-toggle{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--color-text-tertiary);flex-shrink:0;padding-top:2px}
+.sw-toggle input{width:16px;height:16px}
+.fq-site{margin-top:4px;font-size:12px;color:var(--color-text-secondary);line-height:1.5}
+.fq-table td.fq-actions,.judge-ops{display:flex;justify-content:flex-end;align-items:center;gap:8px;flex-wrap:wrap}
 .nav-judge-sub .nav-item{padding-left:40px;font-size:14px;font-weight:500}
 .nav-judge-sub .nav-item::before{content:'';width:4px;height:4px;border-radius:50%;background:currentColor;opacity:.75;flex-shrink:0}
-.nav-judge-count{margin-left:auto;font-size:12px;font-variant-numeric:tabular-nums;color:var(--color-text-tertiary)}
-.nav-judge-sub .nav-item.active .nav-judge-count{color:var(--color-primary)}
+.nav-group .nav-item{padding-left:28px}
+#nav-judge{margin-top:8px}
 .judge-toolbar{display:flex;align-items:center;gap:10px;margin-bottom:12px}
 .judge-toolbar input{width:220px}
 .judge-filter{width:120px;height:34px;padding:0 8px;border-radius:var(--radius-sm)}
@@ -199,23 +220,21 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 .judge-filter.is-on{border-color:var(--color-primary);box-shadow:0 0 0 3px rgba(200,16,46,0.12)}
 .judge-count{color:var(--color-text-secondary);font-size:12px}
 .judge-table-wrap{background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-md);overflow:auto;max-height:calc(100vh - 230px)}
-.judge-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:14px;line-height:1.5}
-.judge-table th{position:sticky;top:0;z-index:1;background:var(--color-bg);text-align:left;padding:10px 12px;border-bottom:1px solid var(--color-border);font-size:14px;font-weight:700;color:#333;white-space:nowrap}
-.judge-table td{padding:10px 12px;border-bottom:1px solid var(--color-border-light);vertical-align:top;font-size:14px;line-height:1.5;overflow-wrap:break-word}
-.judge-col-judge{width:96px;white-space:nowrap}
-.judge-col-id{width:100px;white-space:nowrap}
-.judge-col-code{width:200px;white-space:nowrap}
-.judge-col-rule-name{width:200px;white-space:nowrap}
-.judge-col-def{width:148px}
-.judge-col-cat{width:200px;white-space:nowrap}
-.judge-col-list{width:220px;white-space:nowrap}
-.judge-col-role-name{width:132px;white-space:nowrap}
-.judge-col-sort,.judge-col-on{width:64px;text-align:center;white-space:nowrap}
-.judge-col-ops{width:140px;white-space:nowrap}
-.judge-table tbody tr:hover td{background:var(--color-primary-xlight)}
+.judge-table th{position:sticky;top:0;z-index:1}
+.judge-col-judge{width:96px}
+.judge-col-id{width:96px}
+.judge-col-code{width:160px}
+.judge-col-rule-name{width:180px}
+.judge-col-def{width:180px}
+.judge-col-cat{width:120px}
+.judge-col-list{width:120px}
+.judge-col-role-name{width:120px}
+.judge-col-url{width:220px}
+.judge-col-sort,.judge-col-on{width:72px}
+.judge-col-ops{width:168px}
 .judge-table tr.judge-row-off td{color:var(--color-text-tertiary)}
 .judge-ops{white-space:nowrap}
-.judge-ops button{margin-right:8px;color:var(--color-primary);font-weight:600}
+.judge-ops button{margin:0;color:var(--color-primary);font-weight:600}
 .judge-ops button.judge-del{color:var(--color-danger)}
 .judge-ops button:hover{text-decoration:underline}
 .judge-empty{padding:28px 16px;text-align:center;color:var(--color-text-secondary)}
@@ -252,32 +271,41 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
   <div class="sidebar-logo"><img src="/assets/rhc-logo-full.png" alt="RHC Medical"></div>
   <div class="sidebar-nav">
     <div class="nav-section">规则配置中心</div>
-    <div class="nav-item active" data-page="grading" onclick="switchPage('grading',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg><span>客户分级规则</span></div>
-    <div class="nav-item" data-page="signal" onclick="switchPage('signal',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"/></svg><span>商机信号规则</span></div>
-    <div class="nav-item" data-page="mail" onclick="switchPage('mail',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg><span>邮件写作规范</span></div>
-    <div class="nav-group-label">业务规则</div>
-    <div class="nav-item" data-page="followup" onclick="switchPage('followup',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg><span>跟进规则</span></div>
-    <div class="nav-group-label">连接与账号</div>
-    <div class="nav-item" data-page="email" onclick="switchPage('email',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg><span>企业邮箱</span></div>
-    <div class="nav-group-label">运行开关</div>
-    <div class="nav-item" data-page="switches" onclick="switchPage('switches',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="6"/><circle cx="16" cy="12" r="3"/></svg><span>运行开关</span></div>
-    <div class="nav-group-label">反馈审核</div>
-    <div class="nav-item" data-page="review" onclick="switchPage('review',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg><span>反馈审核</span></div>
-    <div class="nav-item" data-page="news" onclick="switchPage('news',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/><path d="M18 14h-8"/><path d="M15 18h-5"/><path d="M10 6h8v4h-8V6z"/></svg><span>新闻偏好</span></div>
-    <div class="nav-item" data-page="accounts" onclick="switchPage('accounts',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span>账号管理</span></div>
+    <div class="nav-group">
+      <div class="nav-group-label">业务规则</div>
+      <div class="nav-item" data-page="followup" onclick="switchPage('followup',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg><span>跟进提醒规则</span></div>
+      <div class="nav-item active" data-page="mail" onclick="switchPage('mail',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg><span>邮件内容生成规则</span></div>
+      <div class="nav-item" data-page="judge" data-judge="rules" onclick="judgeNavPick('rules')" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg><span>判型规则</span></div>
+    </div>
+    <div class="nav-group">
+      <div class="nav-group-label">搜索配置</div>
+      <div class="nav-item" data-page="judge" data-judge="search_terms" onclick="judgeNavPick('search_terms')" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><span>搜索词表</span></div>
+    </div>
     <div class="nav-item" id="nav-judge" data-page="judge" onclick="judgeToggleNav()" role="button" tabindex="0" aria-expanded="false">
       <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
         <path d="M9 11l3 3L22 4"/>
         <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
       </svg>
       <span>判型配置</span>
+      <span class="nav-caret" aria-hidden="true">▸</span>
     </div>
     <div class="nav-judge-sub" id="judge-nav-sub">
-      <div class="nav-item" data-judge="keywords" onclick="judgeNavPick('keywords')" role="button" tabindex="0"><span>判型词表</span><span class="nav-judge-count" data-judge-count="keywords">0</span></div>
-      <div class="nav-item" data-judge="search_terms" onclick="judgeNavPick('search_terms')" role="button" tabindex="0"><span>搜索词表</span><span class="nav-judge-count" data-judge-count="search_terms">0</span></div>
-      <div class="nav-item" data-judge="domains" onclick="judgeNavPick('domains')" role="button" tabindex="0"><span>域名名单</span><span class="nav-judge-count" data-judge-count="domains">0</span></div>
-      <div class="nav-item" data-judge="roles" onclick="judgeNavPick('roles')" role="button" tabindex="0"><span>判型角色</span><span class="nav-judge-count" data-judge-count="roles">0</span></div>
-      <div class="nav-item" data-judge="rules" onclick="judgeNavPick('rules')" role="button" tabindex="0"><span>判型规则</span><span class="nav-judge-count" data-judge-count="rules">0</span></div>
+      <div class="nav-item" data-judge="keywords" onclick="judgeNavPick('keywords')" role="button" tabindex="0"><span>判型词表</span></div>
+      <div class="nav-item" data-judge="domains" onclick="judgeNavPick('domains')" role="button" tabindex="0"><span>域名名单</span></div>
+      <div class="nav-item" data-judge="roles" onclick="judgeNavPick('roles')" role="button" tabindex="0"><span>判型角色</span></div>
+    </div>
+    <div class="nav-group">
+      <div class="nav-group-label">连接与账号</div>
+      <div class="nav-item" data-page="email" onclick="switchPage('email',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg><span>企业邮箱</span></div>
+      <div class="nav-item" data-page="accounts" onclick="switchPage('accounts',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span>账号管理</span></div>
+    </div>
+    <div class="nav-group">
+      <div class="nav-group-label">运行开关</div>
+      <div class="nav-item" data-page="switches" onclick="switchPage('switches',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="6"/><circle cx="16" cy="12" r="3"/></svg><span>运行开关</span></div>
+    </div>
+    <div class="nav-group">
+      <div class="nav-group-label">商机信号质量反馈</div>
+      <div class="nav-item" data-page="review" onclick="switchPage('review',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg><span>商机信号质量反馈</span></div>
     </div>
     <div class="nav-item nav-item-back-home" onclick="window.location.href='panel.html'" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg><span>返回门户</span></div>
   </div>
@@ -285,136 +313,16 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 <div class="main-area">
     <main class="content-area">
 
-    <section class="page active" id="page-grading">
+    <section class="page active" id="page-mail">
       <div class="page-header">
-        <div><h2>客户分级规则</h2><p>调整各维度权重与等级线，保存后客户分级看板立即按新规则重新打分</p></div>
+        <div><h2>邮件内容生成规则</h2><p>约束 AI 生成开发信的内容要求，保存后全员生效</p></div>
       </div>
-      <div class="perm-notice">
+      <div class="perm-notice" id="mail-admin-notice" style="display:none">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-        <div><strong>管理功能：</strong>规则由销售负责人（小杨总）确定、领导层（尹总）拍板，数据管理员（Ella）负责录入维护。正式版上线 RBAC 后，本模块仅领导层与销售负责人可见，普通销售无入口。当前为框架演示，修改保存在本浏览器内。</div>
-      </div>
-
-      <div class="card">
-        <div class="card-header"><h3>打分维度与权重</h3><span class="card-sub">单位：分 · 建议五个维度满分合计 100</span></div>
-        <div class="card-body">
-          <div class="rule-group">
-            <div class="rule-group-title">合作状态 <span class="tag tag-primary">满分 30</span></div>
-            <div class="rule-group-desc">客户当前所处的商务阶段，阶段越深入分值越高。</div>
-            <div class="rule-rows">
-              <div class="rule-row"><span class="rr-label">已成交客户</span><input type="number" min="0" max="100" id="g-status-won"><span class="rr-unit">分</span></div>
-              <div class="rule-row"><span class="rr-label">复购中客户</span><input type="number" min="0" max="100" id="g-status-repeat"><span class="rr-unit">分</span></div>
-              <div class="rule-row"><span class="rr-label">询盘 / 谈判中</span><input type="number" min="0" max="100" id="g-status-inquiry"><span class="rr-unit">分</span></div>
-              <div class="rule-row"><span class="rr-label">初步接触</span><input type="number" min="0" max="100" id="g-status-new"><span class="rr-unit">分</span></div>
-            </div>
-          </div>
-
-          <div class="rule-group">
-            <div class="rule-group-title">客户类型 <span class="tag tag-primary">满分 20</span></div>
-            <div class="rule-group-desc">连锁集团/经销商拿货量大、复购稳定；单体医院次之（取自客户档案客户性质字段）。</div>
-            <div class="rule-rows">
-              <div class="rule-row"><span class="rr-label">连锁集团 / 分销经销商</span><input type="number" min="0" max="100" id="g-type-chain"><span class="rr-unit">分</span></div>
-              <div class="rule-row"><span class="rr-label">单体医院 / 诊所</span><input type="number" min="0" max="100" id="g-type-hospital"><span class="rr-unit">分</span></div>
-              <div class="rule-row"><span class="rr-label">个人或类型不明</span><input type="number" min="0" max="100" id="g-type-other"><span class="rr-unit">分</span></div>
-            </div>
-          </div>
-
-          <div class="rule-group">
-            <div class="rule-group-title">区域市场 <span class="tag tag-primary">满分 20</span></div>
-            <div class="rule-group-desc">重点增量市场客户优先投入；名单可直接增删，用中文顿号或逗号分隔。</div>
-            <div class="rule-rows">
-              <div class="rule-row"><span class="rr-label">重点市场名单内</span><input type="number" min="0" max="100" id="g-region-key"><span class="rr-unit">分</span></div>
-              <div class="rule-row"><span class="rr-label">其他区域</span><input type="number" min="0" max="100" id="g-region-other"><span class="rr-unit">分</span></div>
-              <div class="rule-row" style="flex-direction:column;align-items:stretch;gap:8px"><span class="rr-label">重点市场名单<small>客户国家/地区命中名单即得高分</small></span><textarea id="g-regions" rows="2"></textarea></div>
-            </div>
-          </div>
-
-          <div class="rule-group">
-            <div class="rule-group-title">产品宽度 <span class="tag tag-primary">满分 15</span></div>
-            <div class="rule-group-desc">客户关注/采购的产品款数越多，交叉销售与客单价潜力越大。</div>
-            <div class="rule-rows">
-              <div class="rule-row"><span class="rr-label">主营产品覆盖 ≥3 款</span><input type="number" min="0" max="100" id="g-width-three"><span class="rr-unit">分</span></div>
-              <div class="rule-row"><span class="rr-label">覆盖 2 款</span><input type="number" min="0" max="100" id="g-width-two"><span class="rr-unit">分</span></div>
-              <div class="rule-row"><span class="rr-label">仅 1 款</span><input type="number" min="0" max="100" id="g-width-one"><span class="rr-unit">分</span></div>
-            </div>
-          </div>
-
-          <div class="rule-group">
-            <div class="rule-group-title">跟进新鲜度 <span class="tag tag-primary">满分 15</span></div>
-            <div class="rule-group-desc">超期未跟进自动降分并在看板标黄提醒，防止客户沉睡。</div>
-            <div class="rule-rows">
-              <div class="rule-row"><span class="rr-label">7 天内有跟进</span><input type="number" min="0" max="100" id="g-fresh-d7"><span class="rr-unit">分</span></div>
-              <div class="rule-row"><span class="rr-label">14 天内有跟进</span><input type="number" min="0" max="100" id="g-fresh-d14"><span class="rr-unit">分</span></div>
-              <div class="rule-row"><span class="rr-label">超过 14 天未跟进</span><input type="number" min="0" max="100" id="g-fresh-stale"><span class="rr-unit">分</span></div>
-            </div>
-          </div>
-
-          <div class="rule-group">
-            <div class="rule-group-title">等级划分线</div>
-            <div class="rule-rows">
-              <div class="rule-row"><span class="rr-label">A 级分数线<small>总分 ≥ 该值为 A 级，重点保障、优先响应</small></span><input type="number" min="0" max="100" id="g-grade-a"><span class="rr-unit">分</span></div>
-              <div class="rule-row"><span class="rr-label">B 级分数线<small>总分 ≥ 该值且低于 A 线为 B 级，标准节奏跟进；其余为 C 级批量维护</small></span><input type="number" min="0" max="100" id="g-grade-b"><span class="rr-unit">分</span></div>
-            </div>
-            <div class="rule-total">当前满分合计（各维度最高值之和）：<strong id="g-total">100</strong> 分</div>
-          </div>
-
-          <div class="save-bar">
-            <span class="sb-hint">保存后立即生效：销售智能助手「客户分级」看板所有客户按新规则重新打分排序。</span>
-            <div class="sb-actions">
-              <button class="btn btn-outline" onclick="resetSection('grading')">恢复默认</button>
-              <button class="btn btn-primary" onclick="saveGrading()">保存规则</button>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="page" id="page-signal">
-      <div class="page-header">
-        <div><h2>商机信号规则</h2><p>配置客户认领机制、响应时效与噪音过滤标准，保存后商机信号流按新规则执行</p></div>
+        <div><strong>仅管理员可保存：</strong>邮件内容生成规则只对管理员开放修改；当前账号为非管理员，下方内容只读。</div>
       </div>
       <div class="card">
-        <div class="card-header"><h3>认领与响应机制</h3><span class="card-sub">正式版配合登录与客户归属功能生效</span></div>
-        <div class="card-body">
-          <div class="rule-group">
-            <div class="rule-group-title">客户认领规则</div>
-            <div class="rule-group-desc">防止销售抢占客户后不跟进：认领设上限，超时无跟进自动退回公共池。</div>
-            <div class="rule-rows">
-              <div class="rule-row"><span class="rr-label">每人每日认领上限<small>超过上限当日不可再认领新信号</small></span><input type="number" min="1" max="100" id="s-claim-limit"><span class="rr-unit">条 / 人 / 天</span></div>
-              <div class="rule-row"><span class="rr-label">超时自动释放天数<small>认领后无跟进记录达到该天数，客户自动退回公共池</small></span><input type="number" min="1" max="90" id="s-release-days"><span class="rr-unit">天</span></div>
-            </div>
-          </div>
-          <div class="rule-group">
-            <div class="rule-group-title">响应时效</div>
-            <div class="rule-group-desc">超时未响应计入跟进看板考核。</div>
-            <div class="rule-rows">
-              <div class="rule-row"><span class="rr-label">「立即跟进」信号响应时效</span><input type="number" min="1" max="168" id="s-a-hours"><span class="rr-unit">小时内</span></div>
-              <div class="rule-row"><span class="rr-label">「建议跟进」信号响应时效</span><input type="number" min="1" max="30" id="s-b-days"><span class="rr-unit">天内</span></div>
-            </div>
-          </div>
-          <div class="rule-group">
-            <div class="rule-group-title">噪音过滤关键词</div>
-            <div class="rule-group-desc">信号内容命中以下关键词（中英文均可）自动降权或过滤进噪音列表；误判可在噪音列表捞回。用英文逗号分隔。</div>
-            <div class="rule-rows">
-              <div class="rule-row" style="flex-direction:column;align-items:stretch;gap:8px"><textarea id="s-noise" rows="3"></textarea></div>
-            </div>
-          </div>
-          <div class="save-bar">
-            <span class="sb-hint">信号分配模式（抢单/AI分配/混合制）待与业务方确认后在此扩展配置。</span>
-            <div class="sb-actions">
-              <button class="btn btn-outline" onclick="resetSection('signal')">恢复默认</button>
-              <button class="btn btn-primary" onclick="saveSignal()">保存规则</button>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="page" id="page-mail">
-      <div class="page-header">
-        <div><h2>邮件写作规范</h2><p>四类英文邮件的写作标准，保存后邮件助手生成邮件时自动遵循</p></div>
-      </div>
-      <div class="card">
-        <div class="card-header"><h3>写作规范（业务方维护）</h3><span class="card-sub">此处为业务规范描述；AI 提示词模板由交付方维护，业务方无需接触技术层</span></div>
+        <div class="card-header"><h3>邮件内容生成规则</h3><span class="card-sub">保存后，下一次生成邮件即按新规则执行</span></div>
         <div class="card-body">
           <div class="rule-group">
             <div class="rule-group-title">询盘回复</div>
@@ -433,10 +341,10 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
             <div class="rule-rows"><div class="rule-row" style="flex-direction:column;align-items:stretch;gap:8px"><textarea id="m-quotation" rows="3"></textarea></div></div>
           </div>
           <div class="save-bar">
-            <span class="sb-hint">保存后邮件助手新生成的邮件自动遵循最新规范。</span>
+            <span class="sb-hint">保存后写入系统配置，全员生效。</span>
             <div class="sb-actions">
-              <button class="btn btn-outline" onclick="resetSection('mail')">恢复默认</button>
-              <button class="btn btn-primary" onclick="saveMail()">保存规范</button>
+              <button class="btn btn-outline" id="btn-reset-mail" onclick="resetMailRules()">恢复默认</button>
+              <button class="btn btn-primary" id="btn-save-mail" onclick="saveMailRules()">保存规则</button>
             </div>
           </div>
         </div>
@@ -445,40 +353,40 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 
     <section class="page" id="page-email">
       <div class="page-header">
-        <div><h2>企业邮箱</h2><p>配置发信（SMTP）与收件（IMAP）企业邮箱，保存后邮件助手可一键真实发信、自动归档回函</p></div>
+        <div><h2>企业邮箱</h2><p>配置收件同步的邮箱账号与服务器参数</p></div>
       </div>
       <div class="perm-notice" id="email-admin-notice" style="display:none">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
         <div><strong>仅管理员可保存：</strong>企业邮箱配置（含授权码）仅管理员可修改；当前账号为非管理员，下方内容只读。</div>
       </div>
       <div class="card">
-        <div class="card-header"><h3>邮箱连接配置</h3><span class="card-sub">QQ 邮箱参数已预填；授权码在邮箱「设置 → 账号 → POP3/IMAP/SMTP」中生成</span></div>
+        <div class="card-header"><h3>邮箱连接配置</h3></div>
         <div class="card-body">
           <div class="rule-group">
             <div class="rule-group-title">发件账号</div>
             <div class="rule-rows">
-              <div class="rule-row" style="flex-direction:column;align-items:stretch;gap:8px">
-                <label class="form-label" for="em-address">企业邮箱地址</label>
-                <input type="text" id="em-address" placeholder="例如 sales@rhc-medical.com（QQ 邮箱为 xxx@qq.com）">
+              <div class="rule-row">
+                <label class="rule-label" for="em-address">企业邮箱地址</label>
+                <input class="em-input" type="text" id="em-address" placeholder="例如 sales@rhc-medical.com（QQ 邮箱为 xxx@qq.com）">
               </div>
-              <div class="rule-row" style="flex-direction:column;align-items:stretch;gap:8px">
-                <label class="form-label" for="em-auth-code">邮箱授权码</label>
-                <input type="password" id="em-auth-code" placeholder="填写邮箱授权码（非登录密码）；已配置时留空表示不修改" autocomplete="new-password">
+              <div class="rule-row">
+                <label class="rule-label" for="em-auth-code">邮箱授权码</label>
+                <input class="em-input" type="password" id="em-auth-code" placeholder="填写邮箱授权码（非登录密码）；已配置时留空表示不修改" autocomplete="new-password">
               </div>
             </div>
           </div>
           <div class="rule-group">
             <div class="rule-group-title">SMTP 发信服务器</div>
             <div class="rule-rows">
-              <div class="rule-row"><span class="rule-label">SMTP 服务器</span><input type="text" id="em-smtp-host" placeholder="smtp.qq.com"></div>
-              <div class="rule-row"><span class="rule-label">端口（SSL）</span><input type="text" id="em-smtp-port" placeholder="465"></div>
+              <div class="rule-row"><span class="rule-label">SMTP 服务器</span><input class="em-input" type="text" id="em-smtp-host" placeholder="smtp.qq.com"></div>
+              <div class="rule-row"><span class="rule-label">端口（SSL）</span><input class="em-input" type="text" id="em-smtp-port" placeholder="465"></div>
             </div>
           </div>
           <div class="rule-group">
             <div class="rule-group-title">IMAP 收件服务器</div>
             <div class="rule-rows">
-              <div class="rule-row"><span class="rule-label">IMAP 服务器</span><input type="text" id="em-imap-host" placeholder="imap.qq.com"></div>
-              <div class="rule-row"><span class="rule-label">端口（SSL）</span><input type="text" id="em-imap-port" placeholder="993"></div>
+              <div class="rule-row"><span class="rule-label">IMAP 服务器</span><input class="em-input" type="text" id="em-imap-host" placeholder="imap.qq.com"></div>
+              <div class="rule-row"><span class="rule-label">端口（SSL）</span><input class="em-input" type="text" id="em-imap-port" placeholder="993"></div>
             </div>
           </div>
           <div class="save-bar">
@@ -493,11 +401,11 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 
     <section class="page" id="page-followup">
       <div class="page-header">
-        <div><h2>跟进规则</h2><p>四个时间阈值保存后立即写入系统配置。</p></div>
+        <div><h2>跟进提醒规则</h2><p>设定跟进各阶段的时间阈值，驱动红字标记与追踪提醒</p></div>
       </div>
       <div class="perm-notice" id="followup-admin-notice" style="display:none">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-        <div><strong>仅管理员可保存：</strong>跟进规则只对管理员开放修改；当前账号为非管理员，下方内容只读。</div>
+        <div><strong>仅管理员可保存：</strong>跟进提醒规则只对管理员开放修改；当前账号为非管理员，下方内容只读。</div>
       </div>
       <div class="card">
         <div class="card-header"><h3>时间阈值</h3><span class="card-sub">填 0、负数或留空时回退默认值</span></div>
@@ -541,7 +449,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
           <div class="save-bar">
             <span class="sb-hint" id="followup-status-hint">保存后，下一次打开销售页即按新阈值标红和提醒。</span>
             <div class="sb-actions">
-              <button class="btn btn-primary" id="btn-save-followup" onclick="saveFollowupConfig()">保存跟进规则</button>
+              <button class="btn btn-primary" id="btn-save-followup" onclick="saveFollowupConfig()">保存跟进提醒规则</button>
             </div>
           </div>
         </div>
@@ -550,107 +458,45 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 
     <section class="page" id="page-review">
       <div class="page-header">
-        <div><h2>反馈审核</h2><p>待审的销售反馈在这里逐条处理。处理后条目离开队列。</p></div>
+        <div><h2>商机信号质量反馈</h2><p>审核销售标记的信号质量反馈，无效确认可入排除名单</p></div>
       </div>
       <div class="card">
         <div class="card-header"><h3>待审列表</h3><span class="card-sub" id="fb-queue-sub">待审核</span></div>
         <div class="card-body" id="fb-queue-body">
-          <div class="loading-state"><div class="spin"></div><div>正在加载待审核反馈…</div></div>
+          <div class="loading-state"><div class="spin"></div><div>正在加载商机信号质量反馈…</div></div>
         </div>
       </div>
     </section>
 
     <section class="page" id="page-switches">
       <div class="page-header">
-        <div><h2>运行开关</h2></div>
+        <div><h2>运行开关</h2><p>控制系统自动化功能的启停</p></div>
+      </div>
+      <div class="perm-notice" id="switches-admin-notice" style="display:none">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        <div><strong>仅管理员可保存：</strong>运行开关只对管理员开放修改；当前账号为非管理员，下方内容只读。</div>
       </div>
       <div class="card">
         <div class="card-header"><h3>开关列表</h3></div>
         <div class="card-body">
-          <p class="cfg-placeholder"></p>
-        </div>
-      </div>
-    </section>
-
-    <section class="page" id="page-news">
-      <div class="page-header">
-        <div><h2>新闻偏好</h2><p>定制市场洞察的新闻展示偏好，保存后新闻列表按个人偏好筛选与排序</p></div>
-      </div>
-      <div class="card">
-        <div class="card-header"><h3>个人新闻偏好设置</h3><span class="card-sub">每位销售可独立配置，保存在本浏览器内</span></div>
-        <div class="card-body">
-
-          <div class="rule-group">
-            <div class="rule-group-title">关注分类</div>
-            <div class="rule-group-desc">勾选想看到的新闻分类，未勾选的分类将被隐藏。至少保留一个分类。</div>
-            <div class="rule-rows">
-              <div class="rule-row" style="flex-direction:column;align-items:flex-start;gap:10px">
-                <div class="news-cat-grid" id="news-cat-grid">
-                  <label class="news-cat-check checked" data-cat="industry" onclick="toggleCatCheck(this)">
-                    <input type="checkbox" value="industry" checked>
-                    <span class="cat-dot industry"></span>行业趋势
-                  </label>
-                  <label class="news-cat-check checked" data-cat="market" onclick="toggleCatCheck(this)">
-                    <input type="checkbox" value="market" checked>
-                    <span class="cat-dot market"></span>市场动态
-                  </label>
-                  <label class="news-cat-check checked" data-cat="competitor" onclick="toggleCatCheck(this)">
-                    <input type="checkbox" value="competitor" checked>
-                    <span class="cat-dot competitor"></span>同行新闻
-                  </label>
-                  <label class="news-cat-check checked" data-cat="product" onclick="toggleCatCheck(this)">
-                    <input type="checkbox" value="product" checked>
-                    <span class="cat-dot product"></span>产品技术
-                  </label>
-                </div>
-              </div>
+          <div class="sw-row">
+            <div>
+              <div class="sw-title">自动补全</div>
+              <div class="sw-note">已由认领触发补全取代，此开关当前无实际作用。</div>
             </div>
+            <label class="sw-toggle"><input type="checkbox" id="sw-auto-enrich"><span>ENABLE_AUTO_ENRICH</span></label>
           </div>
-
-          <div class="rule-group">
-            <div class="rule-group-title">关注关键词</div>
-            <div class="rule-group-desc">新闻标题或摘要中包含以下关键词时优先展示（权重更高）。用英文逗号分隔，留空则不按关键词加权。</div>
-            <div class="rule-rows">
-              <div class="rule-row" style="flex-direction:column;align-items:stretch;gap:8px"><textarea id="n-focus-kw" rows="2" placeholder="例如：anesthesia, imaging, veterinary dental"></textarea></div>
+          <div class="sw-row">
+            <div>
+              <div class="sw-title">定时主动搜索</div>
+              <div class="sw-note" id="sw-search-note">每天 03:00 定时搜索新线索；当前未开启</div>
             </div>
+            <label class="sw-toggle"><input type="checkbox" id="sw-scheduled-search"><span>ENABLE_SCHEDULED_SEARCH</span></label>
           </div>
-
-          <div class="rule-group">
-            <div class="rule-group-title">屏蔽关键词</div>
-            <div class="rule-group-desc">新闻标题或摘要命中以下关键词时直接隐藏，不再展示。用英文逗号分隔。</div>
-            <div class="rule-rows">
-              <div class="rule-row" style="flex-direction:column;align-items:stretch;gap:8px"><textarea id="n-block-kw" rows="2" placeholder="例如：used, second hand, recruitment"></textarea></div>
-            </div>
-          </div>
-
-          <div class="rule-group">
-            <div class="rule-group-title">显示与排序</div>
-            <div class="rule-rows">
-              <div class="rule-row">
-                <span class="rr-label">每页显示数量<small>新闻看板每批加载的条数</small></span>
-                <input type="number" min="4" max="50" id="n-page-size" value="12">
-                <span class="rr-unit">条</span>
-              </div>
-              <div class="rule-row">
-                <span class="rr-label">默认排序<small>新闻列表的默认排列方式</small></span>
-                <select id="n-sort-by" style="width:140px">
-                  <option value="date">最新优先</option>
-                  <option value="relevance">相关度优先</option>
-                </select>
-              </div>
-            </div>
-          </div>
-
-          <div class="news-preview-hint">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
-            <span>偏好仅影响当前浏览器的新闻展示，不影响其他销售或后端数据源。修改后在门户首页和市场洞察看板即时生效。</span>
-          </div>
-
           <div class="save-bar">
-            <span class="sb-hint">保存后市场洞察板块立即按新偏好筛选与排序。</span>
+            <span class="sb-hint">保存后，下一次到点的定时搜索按新值决定是否执行，不用重启。</span>
             <div class="sb-actions">
-              <button class="btn btn-outline" onclick="resetSection('news')">恢复默认</button>
-              <button class="btn btn-primary" onclick="saveNews()">保存偏好</button>
+              <button class="btn btn-primary" id="btn-save-switches" onclick="saveSwitches()">保存开关</button>
             </div>
           </div>
         </div>
@@ -659,7 +505,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 
     <section class="page" id="page-accounts">
       <div class="page-header">
-        <div><h2>账号管理</h2><p>管理可登录系统的账号与角色，新增、修改立即生效（数据存储于飞书「系统账号」表）</p></div>
+        <div><h2>账号管理</h2><p>管理系统账号、角色与权限</p></div>
         <div class="page-header-actions">
           <button class="btn btn-primary" id="btn-add-account" onclick="openAccountModal()" style="display:none">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:14px;height:14px"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
@@ -675,12 +521,21 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 
       <div class="card">
         <div class="card-header"><h3>系统账号</h3><span class="card-sub" id="accounts-count">共 0 个账号</span></div>
-        <table class="data-table">
-          <thead>
-            <tr><th>姓名</th><th>用户名</th><th>角色</th><th>状态</th><th style="text-align:right">操作</th></tr>
-          </thead>
-          <tbody id="accounts-tbody"></tbody>
-        </table>
+        <div class="card-body acc-wrap">
+          <table class="data-table acc-table">
+            <colgroup>
+              <col style="width:200px">
+              <col style="width:150px">
+              <col style="width:120px">
+              <col style="width:100px">
+              <col style="width:200px">
+            </colgroup>
+            <thead>
+              <tr><th>姓名</th><th>用户名</th><th>角色</th><th>状态</th><th>操作</th></tr>
+            </thead>
+            <tbody id="accounts-tbody"></tbody>
+          </table>
+        </div>
       </div>
     </section>
 
@@ -688,7 +543,8 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
       <div class="page-header">
         <div>
           <h2 id="judge-title">判型词表</h2>
-          <p class="judge-doc-note" id="judge-doc-note" hidden>本表是说明文档，不参与程序判定。改这里不会影响判型结果。</p>
+          <p id="judge-section-sub">维护判型词表、域名名单与判型角色；当前用于试跑预览，正式链路在代码库</p>
+          <p class="judge-doc-note" id="judge-doc-note">当前仅用于试跑预览（判型预览接口），正式判型读取代码库词表；正式链路切换另行安排</p>
         </div>
       </div>
       <div class="judge-toolbar">
@@ -786,143 +642,203 @@ function switchPage(name,el){
   }else if(el){
     el.classList.add('active');
   }
+  if(name==='mail'&&typeof loadMailRules==='function') loadMailRules();
   if(name==='followup'&&typeof loadFollowupConfig==='function') loadFollowupConfig();
-  if(name==='review'&&typeof loadFeedbackQueue==='function') loadFeedbackQueue();
+  if(name==='switches'&&typeof loadSwitches==='function') loadSwitches();
+  if(name==='review'&&typeof ensureFeedbackQueue==='function') ensureFeedbackQueue();
   document.querySelector('.content-area').scrollTop=0;
 }
-function num(id){return parseInt(document.getElementById(id).value,10)||0}
-function setNum(id,v){document.getElementById(id).value=v}
-function updateTotal(){
-  var max=Math.max(num('g-status-won'),num('g-status-repeat'),num('g-status-inquiry'),num('g-status-new'))
-    +Math.max(num('g-type-chain'),num('g-type-hospital'),num('g-type-other'))
-    +Math.max(num('g-region-key'),num('g-region-other'))
-    +Math.max(num('g-width-three'),num('g-width-two'),num('g-width-one'))
-    +Math.max(num('g-fresh-d7'),num('g-fresh-d14'),num('g-fresh-stale'));
-  var el=document.getElementById('g-total');
-  el.textContent=max;
-  el.style.color=max===100?'var(--color-primary)':'var(--color-warning)';
+var MAIL_RULE_FIELDS=[
+  {id:'m-inquiry', key:'inquiry'},
+  {id:'m-development', key:'development'},
+  {id:'m-followup', key:'followup'},
+  {id:'m-quotation', key:'quotation'}
+];
+var MAIL_RULES_ADMIN=false;
+var MAIL_RULE_DEFAULTS=null;
+function readMailRuleForm(){
+  var rules={};
+  MAIL_RULE_FIELDS.forEach(function(f){
+    var el=document.getElementById(f.id);
+    rules[f.key]=el?String(el.value||'').trim():'';
+  });
+  return rules;
 }
-
-/* ===== 新闻偏好 · 分类复选框 ===== */
-function toggleCatCheck(label){
-  var cb=label.querySelector('input');
-  /* toggle */
-  cb.checked=!cb.checked;
-  if(cb.checked) label.classList.add('checked');
-  else label.classList.remove('checked');
-  /* 至少保留一个 */
-  var checks=document.querySelectorAll('#news-cat-grid input[type=checkbox]');
-  var anyChecked=false;
-  for(var i=0;i<checks.length;i++){if(checks[i].checked){anyChecked=true;break;}}
-  if(!anyChecked){cb.checked=true;label.classList.add('checked');showToast('至少保留一个分类','error');}
+function paintMailRules(rules){
+  MAIL_RULE_FIELDS.forEach(function(f){
+    var el=document.getElementById(f.id);
+    if(el) el.value=(rules&&rules[f.key])||'';
+  });
 }
-
-function loadAll(){
-  var cfg=RHC_CONFIG.get();
-  var g=cfg.grading;
-  setNum('g-status-won',g.status.won);setNum('g-status-repeat',g.status.repeat);setNum('g-status-inquiry',g.status.inquiry);setNum('g-status-new',g.status.new);
-  setNum('g-type-chain',g.type.chain);setNum('g-type-hospital',g.type.hospital);setNum('g-type-other',g.type.other);
-  setNum('g-region-key',g.region.key);setNum('g-region-other',g.region.other);
-  document.getElementById('g-regions').value=(g.keyRegions||[]).join('、');
-  setNum('g-width-three',g.width.three);setNum('g-width-two',g.width.two);setNum('g-width-one',g.width.one);
-  setNum('g-fresh-d7',g.fresh.d7);setNum('g-fresh-d14',g.fresh.d14);setNum('g-fresh-stale',g.fresh.stale);
-  setNum('g-grade-a',g.gradeA);setNum('g-grade-b',g.gradeB);
-  updateTotal();
-  var s=cfg.signal;
-  setNum('s-claim-limit',s.claimDailyLimit);setNum('s-release-days',s.releaseDays);
-  setNum('s-a-hours',s.aResponseHours);setNum('s-b-days',s.bResponseDays);
-  document.getElementById('s-noise').value=s.noiseKeywords||'';
-  var m=cfg.mail;
-  document.getElementById('m-inquiry').value=m.inquiry||'';
-  document.getElementById('m-development').value=m.development||'';
-  document.getElementById('m-followup').value=m.followup||'';
-  document.getElementById('m-quotation').value=m.quotation||'';
-  /* 新闻偏好 */
-  var n=cfg.news||{};
-  var cats=n.categories||['industry','market','competitor','product'];
-  var checks=document.querySelectorAll('#news-cat-grid input[type=checkbox]');
-  for(var i=0;i<checks.length;i++){
-    var v=checks[i].value;
-    var label=checks[i].closest('.news-cat-check');
-    if(cats.indexOf(v)!==-1){checks[i].checked=true;label.classList.add('checked');}
-    else{checks[i].checked=false;label.classList.remove('checked');}
-  }
-  document.getElementById('n-focus-kw').value=n.focusKeywords||'';
-  document.getElementById('n-block-kw').value=n.blockKeywords||'';
-  setNum('n-page-size',n.pageSize||12);
-  document.getElementById('n-sort-by').value=n.sortBy||'date';
+function setMailRulesEditable(isAdmin){
+  MAIL_RULES_ADMIN=!!isAdmin;
+  var notice=document.getElementById('mail-admin-notice');
+  if(notice) notice.style.display=isAdmin?'none':'flex';
+  MAIL_RULE_FIELDS.forEach(function(f){
+    var el=document.getElementById(f.id);
+    if(el) el.disabled=!isAdmin;
+  });
+  ['btn-save-mail','btn-reset-mail'].forEach(function(id){
+    var btn=document.getElementById(id);
+    if(btn) btn.style.display=isAdmin?'inline-flex':'none';
+  });
 }
-function persist(section){
-  RHC_CONFIG.save(buildConfig());
-  window.dispatchEvent(new Event('rhc-config-changed'));
-  showToast(section+'已保存，相关模块即时生效','success');
+function localMailRules(){
+  try{
+    var saved=JSON.parse(localStorage.getItem('rhc_rules_config_v1')||'null');
+    var mail=saved&&saved.mail;
+    if(!mail||typeof mail!=='object') return null;
+    var out={};
+    var any=false;
+    MAIL_RULE_FIELDS.forEach(function(f){
+      var v=mail[f.key]!=null?String(mail[f.key]).trim():'';
+      if(v){ out[f.key]=v; any=true; }
+    });
+    return any?out:null;
+  }catch(e){ return null; }
 }
-function buildConfig(){
-  /* 收集新闻分类 */
-  var catChecks=document.querySelectorAll('#news-cat-grid input[type=checkbox]');
-  var selCats=[];
-  for(var i=0;i<catChecks.length;i++){if(catChecks[i].checked)selCats.push(catChecks[i].value);}
-  return {
-    grading:{
-      label:'客户分级规则',
-      status:{won:num('g-status-won'),repeat:num('g-status-repeat'),inquiry:num('g-status-inquiry'),new:num('g-status-new')},
-      type:{chain:num('g-type-chain'),hospital:num('g-type-hospital'),other:num('g-type-other')},
-      region:{key:num('g-region-key'),other:num('g-region-other')},
-      keyRegions:document.getElementById('g-regions').value.split(/[、,，\n]/).map(function(x){return x.trim()}).filter(Boolean),
-      width:{three:num('g-width-three'),two:num('g-width-two'),one:num('g-width-one')},
-      fresh:{d7:num('g-fresh-d7'),d14:num('g-fresh-d14'),stale:num('g-fresh-stale')},
-      gradeA:num('g-grade-a'),gradeB:num('g-grade-b')
-    },
-    signal:{
-      label:'商机信号规则',
-      claimDailyLimit:num('s-claim-limit'),
-      releaseDays:num('s-release-days'),
-      aResponseHours:num('s-a-hours'),
-      bResponseDays:num('s-b-days'),
-      noiseKeywords:document.getElementById('s-noise').value
-    },
-    mail:{
-      label:'邮件写作规范',
-      inquiry:document.getElementById('m-inquiry').value.trim(),
-      development:document.getElementById('m-development').value.trim(),
-      followup:document.getElementById('m-followup').value.trim(),
-      quotation:document.getElementById('m-quotation').value.trim()
-    },
-    news:{
-      label:'新闻偏好',
-      categories:selCats,
-      focusKeywords:document.getElementById('n-focus-kw').value.trim(),
-      blockKeywords:document.getElementById('n-block-kw').value.trim(),
-      pageSize:num('n-page-size')||12,
-      sortBy:document.getElementById('n-sort-by').value
+function stripLocalMailRules(){
+  try{
+    var raw=localStorage.getItem('rhc_rules_config_v1');
+    if(!raw) return;
+    var obj=JSON.parse(raw);
+    if(!obj||typeof obj!=='object'||Array.isArray(obj)) return;
+    delete obj.mail;
+    var left=Object.keys(obj).filter(function(k){return obj[k]!=null;});
+    if(!left.length) localStorage.removeItem('rhc_rules_config_v1');
+    else localStorage.setItem('rhc_rules_config_v1', JSON.stringify(obj));
+  }catch(e){}
+}
+function putMailRules(rules){
+  return fetch('/api/settings/mail-rules',{
+    method:'PUT',
+    headers:Object.assign({'Content-Type':'application/json'},accAuthHeaders()),
+    body:JSON.stringify({rules:rules})
+  }).then(function(r){return r.json().then(function(d){return {status:r.status,data:d};});});
+}
+function loadMailRules(){
+  fetch('/api/settings/mail-rules',{headers:accAuthHeaders(),cache:'no-store'})
+    .then(function(r){return r.json().then(function(d){return {status:r.status,data:d};});})
+    .then(function(res){
+      if(!(res.status===200&&res.data&&res.data.ok)) return;
+      setMailRulesEditable(!!res.data.is_admin);
+      var rules=res.data.rules||{};
+      if(!MAIL_RULE_DEFAULTS) MAIL_RULE_DEFAULTS=JSON.parse(JSON.stringify(rules));
+      if(!res.data.stored && res.data.is_admin){
+        var local=localMailRules();
+        var payload=local||rules;
+        putMailRules(payload).then(function(saved){
+          if(saved.status===200&&saved.data&&saved.data.ok){
+            paintMailRules(saved.data.rules||payload);
+            stripLocalMailRules();
+          }else{
+            paintMailRules(rules);
+          }
+        }).catch(function(){ paintMailRules(rules); });
+        return;
+      }
+      paintMailRules(rules);
+    }).catch(function(){});
+}
+function saveMailRules(){
+  if(!MAIL_RULES_ADMIN){ showToast('仅管理员可保存邮件内容生成规则','error'); return; }
+  var btn=document.getElementById('btn-save-mail');
+  if(btn){ btn.disabled=true; btn.textContent='保存中…'; }
+  putMailRules(readMailRuleForm()).then(function(res){
+    if(btn){ btn.disabled=false; btn.textContent='保存规则'; }
+    if(res.status===200&&res.data&&res.data.ok){
+      paintMailRules(res.data.rules||{});
+      stripLocalMailRules();
+      showToast('邮件内容生成规则已保存','success');
+    }else if(res.status===403){
+      showToast('仅管理员可修改系统配置','error');
+    }else{
+      showToast((res.data&&res.data.message)||'保存失败，请稍后重试','error');
     }
+  }).catch(function(){
+    if(btn){ btn.disabled=false; btn.textContent='保存规则'; }
+    showToast('保存失败：网络异常','error');
+  });
+}
+function resetMailRules(){
+  if(!MAIL_RULES_ADMIN){ showToast('仅管理员可保存邮件内容生成规则','error'); return; }
+  if(!confirm('恢复为系统默认的邮件内容生成规则？当前修改将丢失。')) return;
+  var blank={};
+  MAIL_RULE_FIELDS.forEach(function(f){ blank[f.key]=''; });
+  putMailRules(blank).then(function(res){
+    if(res.status===200&&res.data&&res.data.ok){
+      paintMailRules(res.data.rules||{});
+      if(!MAIL_RULE_DEFAULTS) MAIL_RULE_DEFAULTS=JSON.parse(JSON.stringify(res.data.rules||{}));
+      showToast('已恢复默认规则','success');
+    }else{
+      showToast((res.data&&res.data.message)||'恢复失败','error');
+    }
+  }).catch(function(){ showToast('恢复失败：网络异常','error'); });
+}
+var SWITCHES_ADMIN=false;
+function paintSearchNote(enabled){
+  var note=document.getElementById('sw-search-note');
+  if(!note) return;
+  note.textContent=enabled
+    ? '每天 03:00 定时搜索新线索；当前已开启'
+    : '每天 03:00 定时搜索新线索；当前未开启';
+}
+function loadSwitches(){
+  fetch('/api/settings/switches',{headers:accAuthHeaders(),cache:'no-store'})
+    .then(function(r){return r.json().then(function(d){return {status:r.status,data:d};});})
+    .then(function(res){
+      if(!(res.status===200&&res.data&&res.data.ok)) return;
+      SWITCHES_ADMIN=!!res.data.is_admin;
+      var notice=document.getElementById('switches-admin-notice');
+      if(notice) notice.style.display=SWITCHES_ADMIN?'none':'flex';
+      var items=res.data.switches||{};
+      var enrich=document.getElementById('sw-auto-enrich');
+      var search=document.getElementById('sw-scheduled-search');
+      if(enrich){
+        enrich.checked=!!(items.ENABLE_AUTO_ENRICH&&items.ENABLE_AUTO_ENRICH.enabled);
+        enrich.disabled=!SWITCHES_ADMIN;
+      }
+      if(search){
+        search.checked=!!(items.ENABLE_SCHEDULED_SEARCH&&items.ENABLE_SCHEDULED_SEARCH.enabled);
+        search.disabled=!SWITCHES_ADMIN;
+        paintSearchNote(search.checked);
+      }
+      var btn=document.getElementById('btn-save-switches');
+      if(btn) btn.style.display=SWITCHES_ADMIN?'inline-flex':'none';
+    }).catch(function(){});
+}
+function saveSwitches(){
+  if(!SWITCHES_ADMIN){ showToast('仅管理员可保存运行开关','error'); return; }
+  var enrich=document.getElementById('sw-auto-enrich');
+  var search=document.getElementById('sw-scheduled-search');
+  var items={
+    ENABLE_AUTO_ENRICH: enrich&&enrich.checked ? 'true' : 'false',
+    ENABLE_SCHEDULED_SEARCH: search&&search.checked ? 'true' : 'false'
   };
+  var btn=document.getElementById('btn-save-switches');
+  if(btn){ btn.disabled=true; btn.textContent='保存中…'; }
+  fetch('/api/config',{
+    method:'PUT',
+    headers:Object.assign({'Content-Type':'application/json'},accAuthHeaders()),
+    body:JSON.stringify({items:items})
+  }).then(function(r){return r.json().then(function(d){return {status:r.status,data:d};});})
+    .then(function(res){
+      if(btn){ btn.disabled=false; btn.textContent='保存开关'; }
+      if(res.status===200&&res.data&&res.data.ok){
+        paintSearchNote(items.ENABLE_SCHEDULED_SEARCH==='true');
+        showToast('运行开关已保存','success');
+        loadSwitches();
+      }else if(res.status===403){
+        showToast('仅管理员可修改系统配置','error');
+      }else{
+        showToast((res.data&&res.data.message)||'保存失败，请稍后重试','error');
+      }
+    }).catch(function(){
+      if(btn){ btn.disabled=false; btn.textContent='保存开关'; }
+      showToast('保存失败：网络异常','error');
+    });
 }
-function saveGrading(){
-  var a=num('g-grade-a'),b=num('g-grade-b');
-  if(a<=b){showToast('A级分数线必须高于B级，请检查','error');return}
-  persist('客户分级规则');updateTotal();
-}
-function saveSignal(){
-  if(num('s-claim-limit')<1||num('s-release-days')<1){showToast('认领上限和释放天数需大于0','error');return}
-  persist('商机信号规则');
-}
-function saveMail(){persist('邮件写作规范')}
-function saveNews(){persist('新闻偏好')}
-function resetSection(sec){
-  if(!confirm('恢复该板块为系统默认规则？当前修改将丢失。'))return;
-  var def=RHC_CONFIG.DEFAULT;
-  var cur=buildConfig();
-  cur[sec]=JSON.parse(JSON.stringify(def[sec]));
-  RHC_CONFIG.save(cur);
-  loadAll();
-  window.dispatchEvent(new Event('rhc-config-changed'));
-  showToast('已恢复默认规则','success');
-}
-document.getElementById('g-total')&&['g-status-won','g-status-repeat','g-status-inquiry','g-status-new','g-type-chain','g-type-hospital','g-type-other','g-region-key','g-region-other','g-width-three','g-width-two','g-width-one','g-fresh-d7','g-fresh-d14','g-fresh-stale'].forEach(function(id){
-  document.getElementById(id).addEventListener('input',updateTotal);
-});
-loadAll();
+loadMailRules();
 
 /* ============================================================
  * 账号管理（数据源：飞书「系统账号」表，经 /api/admin/accounts 读写）
@@ -951,49 +867,92 @@ function reviewPick(ld, keys){
 function reviewJs(s){
   return String(s||'').replace(/\\/g,'\\\\').replace(/'/g,"\\'");
 }
-function loadFeedbackQueue(){
+var feedbackQueueItems=null;
+var feedbackQueueReq=null;
+function paintFeedbackLoading(){
   var body=document.getElementById('fb-queue-body');
-  if(body)body.innerHTML='<div class="loading-state"><div class="spin"></div><div>正在加载待审核反馈…</div></div>';
-  fetch('/api/leads/feedback-queue',{headers:accAuthHeaders(),cache:'no-store'})
+  if(body)body.innerHTML='<div class="loading-state"><div class="spin"></div><div>正在加载商机信号质量反馈…</div></div>';
+  var sub=document.getElementById('fb-queue-sub');
+  if(sub)sub.textContent='正在加载';
+}
+function ensureFeedbackQueue(){
+  if(feedbackQueueItems){
+    renderFeedbackQueue(feedbackQueueItems);
+    return;
+  }
+  loadFeedbackQueue();
+}
+function loadFeedbackQueue(){
+  if(feedbackQueueReq) return feedbackQueueReq;
+  feedbackQueueItems=null;
+  paintFeedbackLoading();
+  feedbackQueueReq=fetch('/api/leads/feedback-queue',{headers:accAuthHeaders(),cache:'no-store'})
     .then(function(r){return r.json().then(function(d){return {status:r.status,data:d};});})
     .then(function(res){
+      var body=document.getElementById('fb-queue-body');
       if(!(res.status===200&&res.data&&res.data.ok)){
+        feedbackQueueItems=null;
         if(body)body.innerHTML='<div class="empty-state"><div class="es-title">'+escHtml((res.data&&res.data.message)||'加载失败')+'</div></div>';
         var sub=document.getElementById('fb-queue-sub');
         if(sub)sub.textContent='待审核';
         return;
       }
-      renderFeedbackQueue(res.data.items||[]);
+      feedbackQueueItems=res.data.items||[];
+      renderFeedbackQueue(feedbackQueueItems);
     }).catch(function(){
+      feedbackQueueItems=null;
+      var body=document.getElementById('fb-queue-body');
       if(body)body.innerHTML='<div class="empty-state"><div class="es-title">加载失败</div></div>';
-    });
+    }).then(function(){ feedbackQueueReq=null; });
+  return feedbackQueueReq;
+}
+function reviewLink(url){
+  var raw=String(url||'').trim();
+  if(!raw) return '';
+  var href=/^https?:\/\//i.test(raw)?raw:'https://'+raw;
+  return '<a class="cell-ellipsis" title="'+escHtml(raw)+'" href="'+escHtml(href)+'" target="_blank" rel="noopener noreferrer">'+escHtml(raw)+'</a>';
 }
 function renderFeedbackQueue(items){
   var body=document.getElementById('fb-queue-body');
   var sub=document.getElementById('fb-queue-sub');
   if(sub)sub.textContent='待审核 '+items.length+' 条';
   if(!body)return;
+  var head='<table class="data-table fq-table"><colgroup>'+
+    '<col><col style="width:200px"><col style="width:96px"><col><col style="width:88px"><col style="width:140px"><col style="width:260px">'+
+    '</colgroup><thead><tr>'+
+    '<th>公司名</th><th>官网</th><th>机器首判</th><th>人工判定</th><th>判定人</th><th>判定时间</th><th>操作</th>'+
+    '</tr></thead><tbody>';
   if(!items.length){
-    body.innerHTML='<div class="empty-state"><div class="es-title">暂无待审核反馈</div></div>';
+    body.innerHTML=head+'<tr><td class="cell-empty" colspan="7">暂无待审核反馈</td></tr></tbody></table>';
     return;
   }
-  body.innerHTML=items.map(function(ld){
+  body.innerHTML=head+items.map(function(ld){
     var rid=reviewPick(ld,['record_id']);
     var ridJs=reviewJs(rid);
     var company=reviewPick(ld,['公司机构','公司/机构','线索标题'])||'（未知公司）';
     var website=reviewPick(ld,['官网']);
-    var site=website?'<a href="'+escHtml(/^https?:\/\//i.test(website)?website:'https://'+website)+'" target="_blank" rel="noopener noreferrer">'+escHtml(website)+'</a>':'—';
+    var sourceUrl=reviewPick(ld,['原文链接']);
+    var sourceName=reviewPick(ld,['来源']);
+    var site=reviewLink(website)||'—';
+    var extra='';
+    if(sourceUrl && sourceUrl!==website) extra+='<div class="fq-site">来源 '+reviewLink(sourceUrl)+'</div>';
+    if(sourceName) extra+='<div class="fq-site cell-ellipsis" title="'+escHtml(sourceName)+'">'+escHtml(sourceName)+'</div>';
     var reason=reviewPick(ld,['反馈原因']);
-    var meta=[reviewPick(ld,['判型结果'])||'未判型', reviewPick(ld,['反馈结果']), reason||'未填原因', reviewPick(ld,['反馈时间'])].join(' · ');
-    return '<div class="fq-row" id="fq-'+escHtml(rid)+'">'+
-      '<div><strong>'+escHtml(company)+'</strong><div class="fq-meta">'+site+'</div>'+
-      '<div class="fq-meta">'+escHtml(meta)+'</div></div>'+
-      '<div class="fq-actions">'+
+    var human=(reviewPick(ld,['反馈结果'])||'—')+' · '+(reason||'未填原因');
+    var person=reviewPick(ld,['认领人'])||'—';
+    return '<tr id="fq-'+escHtml(rid)+'">'+
+      '<td>'+escHtml(company)+'</td>'+
+      '<td class="col-url">'+site+extra+'</td>'+
+      '<td class="col-mid">'+escHtml(reviewPick(ld,['判型结果'])||'未判型')+'</td>'+
+      '<td>'+escHtml(human)+'</td>'+
+      '<td>'+escHtml(person)+'</td>'+
+      '<td class="col-mid">'+escHtml(reviewPick(ld,['反馈时间'])||'—')+'</td>'+
+      '<td class="col-ops fq-actions">'+
         '<button type="button" class="btn btn-primary btn-sm" onclick="reviewFeedback(\''+ridJs+'\',\'确认\')">确认</button>'+
         '<button type="button" class="btn btn-outline btn-sm" onclick="reviewFeedback(\''+ridJs+'\',\'改有效\')">改成有效</button>'+
         '<button type="button" class="btn btn-outline btn-sm" onclick="showReviewReasons(\''+ridJs+'\')">驳回原因</button>'+
-      '</div></div>';
-  }).join('');
+      '</td></tr>';
+  }).join('')+'</tbody></table>';
 }
 function showReviewReasons(rid){
   var row=document.getElementById('fq-'+rid);
@@ -1093,9 +1052,9 @@ function renderAccounts(){
     html += '<tr'+(isSelf?' class="row-self"':'')+'>'
       + '<td>'+nameCell+'</td>'
       + '<td>'+escHtml(a.username)+'</td>'
-      + '<td>'+roleTag(a.role)+'</td>'
-      + '<td>'+statusTag+'</td>'
-      + '<td>'+actions+'</td>'
+      + '<td class="col-mid">'+roleTag(a.role)+'</td>'
+      + '<td class="col-mid">'+statusTag+'</td>'
+      + '<td class="col-ops">'+actions+'</td>'
       + '</tr>';
   });
   tbody.innerHTML = html;
@@ -1242,10 +1201,6 @@ function loadEmailConfig(){
       });
       var btn=document.getElementById('btn-save-email');
       if(btn) btn.style.display = EMAIL_CFG_ADMIN ? 'inline-flex' : 'none';
-      var hint=document.getElementById('email-status-hint');
-      if(hint && (c._configured_keys||[]).indexOf('email_address')>=0 && (c._configured_keys||[]).indexOf('email_auth_code')>=0){
-        hint.textContent='企业邮箱已配置：邮件助手可一键真实发信、同步近 30 天回函。';
-      }
     })
     .catch(function(){/* 未登录或服务暂不可用：保留默认值 */});
 }
@@ -1331,7 +1286,7 @@ function loadFollowupConfig(){
     }).catch(function(){});
 }
 function saveFollowupConfig(){
-  if(!FOLLOWUP_CFG_ADMIN){showToast('仅管理员可保存跟进规则','error');return;}
+  if(!FOLLOWUP_CFG_ADMIN){showToast('仅管理员可保存跟进提醒规则','error');return;}
   var items={};
   var fallbacks=[];
   FOLLOWUP_FIELDS.forEach(function(f){
@@ -1357,9 +1312,9 @@ function saveFollowupConfig(){
     body:JSON.stringify({items:items})
   }).then(function(r){return r.json().then(function(j){return {status:r.status,data:j};});})
     .then(function(res){
-      if(btn){btn.disabled=false;btn.textContent='保存跟进规则';}
+      if(btn){btn.disabled=false;btn.textContent='保存跟进提醒规则';}
       if(res.status===200&&res.data&&res.data.ok){
-        if(!fallbacks.length)showToast('跟进规则已保存','success');
+        if(!fallbacks.length)showToast('跟进提醒规则已保存','success');
         loadFollowupConfig();
       }else if(res.status===403){
         showToast('仅管理员可修改系统配置','error');
@@ -1367,7 +1322,7 @@ function saveFollowupConfig(){
         showToast((res.data&&res.data.message)||'保存失败，请稍后重试','error');
       }
     }).catch(function(){
-      if(btn){btn.disabled=false;btn.textContent='保存跟进规则';}
+      if(btn){btn.disabled=false;btn.textContent='保存跟进提醒规则';}
       showToast('保存失败：网络异常','error');
     });
 }
@@ -1375,6 +1330,7 @@ function saveFollowupConfig(){
 initAccounts();
 loadEmailConfig();
 loadFollowupConfig();
+loadFeedbackQueue();
 
 // ============ 判型配置 ============
 var JUDGE_TABLES = {
@@ -1497,18 +1453,29 @@ function judgeLoad(){
       showToast('读取失败：网络异常','error');
     });
 }
+var JUDGE_FOLD_KEYS = {keywords:1, domains:1, roles:1};
+var JUDGE_PAGE_SUB = {
+  search_terms:'管理搜索词表，驱动主动搜索新线索',
+  rules:'配置判型判定逻辑与阈值，当前用于试跑预览'
+};
+var JUDGE_FOLD_SUB = '维护判型词表、域名名单与判型角色；当前用于试跑预览，正式链路在代码库';
 function judgeSyncTitle(){
   var title = document.getElementById('judge-title');
   var spec = JUDGE_TABLES[judgeCurrent];
   if(title && spec) title.textContent = spec.name;
+  var sub = document.getElementById('judge-section-sub');
+  if(sub) sub.textContent = JUDGE_PAGE_SUB[judgeCurrent] || JUDGE_FOLD_SUB;
   var note = document.getElementById('judge-doc-note');
-  if(note) note.hidden = !(judgeCurrent==='roles' || judgeCurrent==='rules');
+  if(note){
+    note.hidden = false;
+    note.textContent = '当前仅用于试跑预览（判型预览接口），正式判型读取代码库词表；正式链路切换另行安排';
+  }
 }
 function judgeMarkNav(){
   var parent = document.getElementById('nav-judge');
-  var current = document.querySelector('#judge-nav-sub .nav-item[data-judge="'+judgeCurrent+'"]');
+  var current = document.querySelector('.sidebar-nav .nav-item[data-judge="'+judgeCurrent+'"]');
   if(current) current.classList.add('active');
-  if(parent && !judgeNavOpen) parent.classList.add('active');
+  if(parent && JUDGE_FOLD_KEYS[judgeCurrent] && !judgeNavOpen) parent.classList.add('active');
   if(parent) parent.setAttribute('aria-expanded', judgeNavOpen ? 'true' : 'false');
 }
 function judgeRenderTables(){
@@ -1535,7 +1502,7 @@ function judgeToggleNav(){
   judgeNavOpen = !judgeNavOpen;
   var sub = document.getElementById('judge-nav-sub');
   if(sub) sub.classList.toggle('open', judgeNavOpen);
-  if(!JUDGE_TABLES[judgeCurrent]) judgeCurrent = 'keywords';
+  if(!JUDGE_FOLD_KEYS[judgeCurrent]) judgeCurrent = 'keywords';
   judgeSyncTitle();
   switchPage('judge', null);
 }
@@ -1600,17 +1567,19 @@ function judgeMatch(row, q){
   return true;
 }
 function judgeColClass(name){
-  if(name==='判定') return 'judge-col-judge';
-  if(name==='角色编号' || name==='规则编号') return 'judge-col-id';
-  if(name==='角色标识') return 'judge-col-code';
-  if(name==='规则名') return 'judge-col-rule-name';
-  if(name==='词类') return 'judge-col-cat';
-  if(name==='名单类型') return 'judge-col-list';
-  if(name==='角色名') return 'judge-col-role-name';
-  if(name==='定义') return 'judge-col-def';
-  if(name==='排序') return 'judge-col-sort';
-  if(name==='启用') return 'judge-col-on';
-  return '';
+  var cls = '';
+  if(name==='判定') cls = 'judge-col-judge col-mid';
+  else if(name==='角色编号' || name==='规则编号') cls = 'judge-col-id col-mid';
+  else if(name==='角色标识') cls = 'judge-col-code';
+  else if(name==='规则名') cls = 'judge-col-rule-name';
+  else if(name==='词类') cls = 'judge-col-cat col-mid';
+  else if(name==='名单类型') cls = 'judge-col-list col-mid';
+  else if(name==='角色名') cls = 'judge-col-role-name';
+  else if(name==='定义') cls = 'judge-col-def';
+  else if(name==='域名') cls = 'judge-col-url col-url';
+  else if(name==='排序') cls = 'judge-col-sort col-mid';
+  else if(name==='启用') cls = 'judge-col-on col-mid';
+  return cls;
 }
 function judgeRenderTable(){
   var wrap = document.getElementById('judge-table-wrap');
@@ -1651,7 +1620,9 @@ function judgeRenderTable(){
       var f = tableFields[k];
       var val = f.type==='checkbox' ? (row[f.name] ? '是' : '否') : (row[f.name]==null?'':row[f.name]);
       var tdCls = judgeColClass(f.name);
-      html += '<td'+(tdCls?' class="'+tdCls+'"':'')+'>'+escHtml(val)+'</td>';
+      var shown = escHtml(val);
+      if(f.name==='域名') shown = '<span class="cell-ellipsis" title="'+escHtml(val)+'">'+shown+'</span>';
+      html += '<td'+(tdCls?' class="'+tdCls+'"':'')+'>'+shown+'</td>';
     }
     var rid = escHtml(row.record_id);
     var busy = judgeBusyRecord === row.record_id;

@@ -640,6 +640,86 @@ def ensure_followup_config_keys():
         set_config_kv(key, value)
 
 
+# 运行开关。键名与环境变量相同。配置表有非空值时优先于环境变量。
+SWITCH_CONFIG_KEYS = ("ENABLE_AUTO_ENRICH", "ENABLE_SCHEDULED_SEARCH")
+_SWITCH_ON = ("1", "true", "yes", "on")
+
+
+def _flag_on(raw) -> bool:
+    return str(raw or "").strip().lower() in _SWITCH_ON
+
+
+def switch_state(key: str) -> dict:
+    """返回 {enabled, source}。source 为 config 或 env。读表失败时退回环境变量。"""
+    import os
+    rows = {}
+    try:
+        rows = _config_rows()
+    except Exception as e:
+        print(f"[business] 运行开关读取失败，改用环境变量: {e}")
+    stored = ""
+    if key in rows:
+        stored = str((rows.get(key) or {}).get("value") or "").strip()
+    if stored:
+        return {"enabled": _flag_on(stored), "source": "config", "value": stored}
+    env_val = os.environ.get(key, "")
+    return {"enabled": _flag_on(env_val), "source": "env", "value": str(env_val or "").strip()}
+
+
+def switch_enabled(key: str) -> bool:
+    return bool(switch_state(key).get("enabled"))
+
+
+# 邮件内容生成规则。四段 JSON 存在系统配置。缺键或空值时用页面默认文案，不主动写入。
+MAIL_RULES_KEY = "email_writing_rules"
+MAIL_RULE_DEFAULTS = {
+    "inquiry": "24小时内回复；客户每个问题逐条答全；主动附上规格、认证与图片；结尾明确下一步行动；专业简洁，不过度推销",
+    "development": "全文约120词；价值前置，不用冗长自我介绍；针对客户业务定制、避免群发感；只给一个明确行动号召；首封不带附件",
+    "followup": "按报价后3天/7天/14天节奏；每次跟进带来新价值（新案例、新认证、库存或促销信息）；不催促施压；顺带回应客户此前未答问题",
+    "quotation": "注明PI编号、总金额与报价有效期；重申贸易条款（FOB/CIF等）与付款方式；明确下一步（回签PI/支付定金）；说明PI附件内容",
+}
+
+
+def get_mail_rules() -> dict:
+    """返回 {rules, stored}。stored 为假表示配置表还没有这份 JSON。"""
+    import json
+    rules = dict(MAIL_RULE_DEFAULTS)
+    stored_text = ""
+    try:
+        rows = _config_rows()
+        if MAIL_RULES_KEY in rows:
+            stored_text = str((rows.get(MAIL_RULES_KEY) or {}).get("value") or "").strip()
+    except Exception as e:
+        print(f"[business] 邮件内容生成规则读取失败，使用默认文案: {e}")
+        return {"rules": rules, "stored": False}
+    if not stored_text:
+        return {"rules": rules, "stored": False}
+    try:
+        data = json.loads(stored_text)
+    except Exception:
+        return {"rules": rules, "stored": False}
+    if not isinstance(data, dict):
+        return {"rules": rules, "stored": False}
+    for key in MAIL_RULE_DEFAULTS:
+        value = data.get(key)
+        if isinstance(value, str) and value.strip():
+            rules[key] = value.strip()
+    return {"rules": rules, "stored": True}
+
+
+def save_mail_rules(rules: dict) -> dict:
+    """写入四段规则。空段回退默认文案。返回实际写入的四段。"""
+    import json
+    out = {}
+    for key, default in MAIL_RULE_DEFAULTS.items():
+        value = ""
+        if isinstance(rules, dict):
+            value = str(rules.get(key) or "").strip()
+        out[key] = value or default
+    set_config_kv(MAIL_RULES_KEY, json.dumps(out, ensure_ascii=False))
+    return out
+
+
 def get_email_settings():
     """取真实邮箱配置（含授权码明文，仅服务端发信/收信用）。
     未配置邮箱地址或授权码时返回 None。"""

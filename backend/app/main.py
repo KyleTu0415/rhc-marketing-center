@@ -3294,6 +3294,60 @@ async def api_pi_update(record_id: str, req: PiUpsertRequest, request: Request):
         return JSONResponse({"ok": False, "message": f"PI 更新失败：{e}"}, status_code=502)
 
 
+@app.get("/api/settings/switches")
+async def api_runtime_switches(request: Request):
+    """运行开关。配置表有值时优先于同名环境变量。需登录。"""
+    user_info, err = _business_auth(request)
+    if err:
+        return err
+    try:
+        from app import business
+        items = {}
+        for key in business.SWITCH_CONFIG_KEYS:
+            items[key] = business.switch_state(key)
+        return {"ok": True, "switches": items, "is_admin": user_info.get("role") == "admin"}
+    except Exception as e:
+        print(f"[config] 运行开关读取失败: {e}")
+        return JSONResponse({"ok": False, "message": f"运行开关读取失败：{e}"}, status_code=502)
+
+
+@app.get("/api/settings/mail-rules")
+async def api_mail_rules_get(request: Request):
+    """邮件内容生成规则。配置表缺键时返回默认文案且 stored 为假。需登录。"""
+    user_info, err = _business_auth(request)
+    if err:
+        return err
+    try:
+        from app import business
+        loaded = business.get_mail_rules()
+        return {"ok": True, "rules": loaded["rules"], "stored": loaded["stored"],
+                "is_admin": user_info.get("role") == "admin"}
+    except Exception as e:
+        print(f"[config] 邮件内容生成规则读取失败: {e}")
+        return JSONResponse({"ok": False, "message": f"邮件内容生成规则读取失败：{e}"}, status_code=502)
+
+
+class MailRulesRequest(BaseModel):
+    rules: Dict[str, str] = {}
+
+
+@app.put("/api/settings/mail-rules")
+async def api_mail_rules_put(req: MailRulesRequest, request: Request):
+    """写入邮件内容生成规则。仅管理员。空段回退默认文案。"""
+    user_info, err = _business_auth(request)
+    if err:
+        return err
+    if user_info.get("role") != "admin":
+        return JSONResponse({"ok": False, "message": "仅管理员可修改系统配置"}, status_code=403)
+    try:
+        from app import business
+        saved = business.save_mail_rules(req.rules or {})
+        return {"ok": True, "rules": saved}
+    except Exception as e:
+        print(f"[config] 邮件内容生成规则保存失败: {e}")
+        return JSONResponse({"ok": False, "message": f"邮件内容生成规则保存失败：{e}"}, status_code=502)
+
+
 @app.get("/api/settings/followup")
 async def api_followup_settings(request: Request):
     """跟进规则四个阈值。缺键时补上初始值。非法存储值在读取时回退默认。需登录。"""
@@ -8965,20 +9019,7 @@ async def api_lead_feedback(record_id: str, req: LeadFeedbackRequest, request: R
     return {"ok": True, "result": result, "reason": reason, "time": now}
 
 
-@app.get("/api/leads/feedback-queue")
-async def api_feedback_queue(request: Request):
-    """反馈结果非空且未审核。管理员可见。"""
-    token = _get_token_from_request(request)
-    user_info = _verify_token(token) if token else None
-    if not user_info:
-        return JSONResponse({"ok": False, "message": "未登录或登录已过期"}, status_code=401)
-    blocked = _reviewer_or_403(user_info)
-    if blocked:
-        return blocked
-    try:
-        leads = _fetch_leads()
-    except Exception as e:
-        return JSONResponse({"ok": False, "message": f"读取审核队列失败：{e}"}, status_code=502)
+def _pending_feedback_rows(leads):
     items = []
     for ld in leads:
         if not str(ld.get("反馈结果") or "").strip():
@@ -8986,7 +9027,68 @@ async def api_feedback_queue(request: Request):
         if str(ld.get("审核状态") or "").strip():
             continue
         items.append(ld)
-    return {"ok": True, "items": items, "total": len(items)}
+    items.sort(key=lambda x: x.get("认领时间") or "", reverse=True)
+    return items
+
+
+def _fetch_pending_feedback():
+    """只拉反馈结果非空、审核状态为空的记录，不翻整张线索表。"""
+    import urllib.parse
+    tid = _ensure_leads_table()
+    items = []
+    page_token = None
+    payload = {
+        "filter": {
+            "conjunction": "and",
+            "conditions": [
+                {"field_name": "反馈结果", "operator": "isNotEmpty", "value": []},
+                {"field_name": "审核状态", "operator": "isEmpty", "value": []},
+            ],
+        }
+    }
+    while True:
+        path = f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records/search?page_size=500"
+        if page_token:
+            path += "&page_token=" + urllib.parse.quote(page_token)
+        resp = _feishu_api("POST", path, payload, timeout=20)
+        if resp.get("code") not in (0, None):
+            raise RuntimeError(f"feishu search code {resp.get('code')}: {resp.get('msg')}")
+        data = resp.get("data") or {}
+        for it in data.get("items") or []:
+            items.append(_norm_lead_record(it))
+        if not data.get("has_more"):
+            break
+        page_token = data.get("page_token")
+        if not page_token:
+            break
+    return _pending_feedback_rows(items)
+
+
+@app.get("/api/leads/feedback-queue")
+async def api_feedback_queue(request: Request):
+    """反馈结果非空且未审核。管理员可见。只查待审子集。"""
+    token = _get_token_from_request(request)
+    user_info = _verify_token(token) if token else None
+    if not user_info:
+        return JSONResponse({"ok": False, "message": "未登录或登录已过期"}, status_code=401)
+    blocked = _reviewer_or_403(user_info)
+    if blocked:
+        return blocked
+    started = time.perf_counter()
+    source = "filter"
+    try:
+        try:
+            items = _fetch_pending_feedback()
+        except Exception as filter_err:
+            detail = str(filter_err)
+            msg = detail.split('"msg":"', 1)[1].split('"', 1)[0] if '"msg":"' in detail else type(filter_err).__name__
+            print(f"[review] 待审子集查询失败，回退全表: {msg}")
+            source = "scan"
+            items = _pending_feedback_rows(_fetch_leads())
+    except Exception as e:
+        return JSONResponse({"ok": False, "message": f"读取审核队列失败：{e}"}, status_code=502)
+    elapsed_ms = int((time.perf_counter() - started) * 1000)
+    return {"ok": True, "items": items, "total": len(items), "elapsed_ms": elapsed_ms, "source": source}
 
 
 @app.post("/api/leads/{record_id}/feedback-review")
@@ -9246,9 +9348,14 @@ async def api_brave_breaker_status(request: Request):
     user_info = _verify_token(token) if token else None
     if not user_info or user_info.get("role") != "admin":
         return JSONResponse({"ok": False, "message": "需要管理员权限"}, status_code=403)
+    try:
+        from app import business
+        scheduled_enabled = business.switch_enabled("ENABLE_SCHEDULED_SEARCH")
+    except Exception:
+        scheduled_enabled = os.environ.get(
+            "ENABLE_SCHEDULED_SEARCH", "").strip().lower() in ("1", "true", "yes", "on")
     return {"ok": True, "breaker": dict(_brave_breaker),
-            "scheduled_enabled": os.environ.get(
-                "ENABLE_SCHEDULED_SEARCH", "").strip().lower() in ("1", "true", "yes", "on")}
+            "scheduled_enabled": scheduled_enabled}
 
 
 @app.post("/api/admin/brave-breaker/reset")
@@ -9373,7 +9480,13 @@ async def _scheduled_leads_search():
     """定时任务（维持性覆盖，默认关闭→纯手动；设环境变量 LEADS_SCHEDULED_SEARCH=1 开启）。
     Brave 熔断打开时自动跳过，避免额度到顶后空跑/烧免费引擎。"""
     now_h = datetime.now(timezone(timedelta(hours=8))).strftime('%Y-%m-%d %H:%M:%S')
-    if os.environ.get("ENABLE_SCHEDULED_SEARCH", "").strip().lower() not in ("1", "true", "yes", "on"):
+    try:
+        from app import business
+        scheduled_on = business.switch_enabled("ENABLE_SCHEDULED_SEARCH")
+    except Exception:
+        scheduled_on = os.environ.get(
+            "ENABLE_SCHEDULED_SEARCH", "").strip().lower() in ("1", "true", "yes", "on")
+    if not scheduled_on:
         print(f"[scheduler] {now_h} 定时搜索已关闭（纯手动模式，点「搜索新线索」触发）")
         return
     if _brave_breaker.get("open"):
@@ -9477,16 +9590,11 @@ async def startup_scheduler():
         from apscheduler.schedulers.asyncio import AsyncIOScheduler
         from apscheduler.triggers.cron import CronTrigger
         scheduler = AsyncIOScheduler(timezone="Asia/Shanghai")
-        # 主动获客默认「纯手动」：点「搜索新线索」才跑，不挂定时（省 Brave 额度）。
-        # 如需恢复"维持性覆盖"自动搜索：设 ENABLE_SCHEDULED_SEARCH=true → 每天凌晨 03:00 低峰跑 1 次；
-        # 且 Brave 熔断打开时该任务会自动跳过。
-        if os.environ.get("ENABLE_SCHEDULED_SEARCH", "").strip().lower() in ("1", "true", "yes", "on"):
-            scheduler.add_job(_scheduled_leads_search, CronTrigger(hour=3, minute=0), id="leads_search_3am")
-            scheduler.start()
-            print("[scheduler] APScheduler 已启动，定时主动搜索: 每天 03:00 北京时间（维持性覆盖）")
-        else:
-            scheduler.start()
-            print("[scheduler] 定时主动搜索已关闭·纯手动（点「搜索新线索」触发）；恢复设 ENABLE_SCHEDULED_SEARCH=true")
+        # 定时任务始终挂上。到点再读系统配置 ENABLE_SCHEDULED_SEARCH（优先于环境变量），
+        # 关闭时直接返回。这样配置中心保存后不用重启。
+        scheduler.add_job(_scheduled_leads_search, CronTrigger(hour=3, minute=0), id="leads_search_3am")
+        scheduler.start()
+        print("[scheduler] APScheduler 已启动，定时主动搜索挂在每天 03:00；是否执行看系统配置 ENABLE_SCHEDULED_SEARCH")
     except Exception as e:
         print(f"[scheduler] APScheduler 启动失败: {e}")
     # 评分已停用，启动时不再跑 _migrate_legacy_scores()
