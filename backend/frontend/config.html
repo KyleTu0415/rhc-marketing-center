@@ -250,12 +250,12 @@ td.col-url{width:200px;max-width:200px;overflow:hidden}
 .judge-table-rules td.judge-ops button{vertical-align:middle}
 .judge-table-rules td.judge-ops button+button{margin-left:8px}
 .nav-group .nav-item{padding-left:28px}
-.judge-toolbar{display:flex;align-items:center;gap:10px;margin-bottom:12px}
-.judge-toolbar input{width:220px}
-.judge-filter{width:120px;height:34px;padding:0 8px;border-radius:var(--radius-sm)}
-.judge-toolbar input{height:34px;padding-top:0;padding-bottom:0}
+.judge-toolbar{display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:nowrap;overflow-x:auto}
+.judge-toolbar .btn{flex:0 0 auto}
+.judge-toolbar input{width:220px;min-width:120px;flex:1 1 140px;height:34px;padding-top:0;padding-bottom:0}
+.judge-filter-label{display:inline-flex;align-items:center;gap:4px;flex:0 0 auto;font-size:12px;color:var(--color-text-tertiary);white-space:nowrap}
+.judge-filter{width:120px;height:34px;padding:0 8px;border-radius:var(--radius-sm);flex:0 0 auto}
 .judge-filter.is-on{border-color:var(--color-primary);box-shadow:0 0 0 3px rgba(200,16,46,0.12)}
-.judge-count{color:var(--color-text-secondary);font-size:12px}
 .judge-table-wrap{background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-md);overflow:auto;max-height:calc(100vh - 230px)}
 .judge-table th{position:sticky;top:0;z-index:1}
 .judge-col-judge{width:96px}
@@ -572,13 +572,16 @@ td.col-url{width:200px;max-width:200px;overflow:hidden}
       <div class="judge-toolbar">
         <button class="btn btn-primary" id="judge-create-btn" onclick="judgeOpenCreate()">新增</button>
         <input type="text" id="judge-search" placeholder="搜索..." oninput="judgeRenderTable()">
-        <select id="judge-filter-cat" class="judge-filter" aria-label="分类" onchange="judgeRenderTable()"><option value="">全部</option></select>
-        <select id="judge-filter-on" class="judge-filter" aria-label="启用状态" onchange="judgeRenderTable()">
-          <option value="">全部</option>
-          <option value="on">启用中</option>
-          <option value="off">已停用</option>
-        </select>
-        <span class="judge-count" id="judge-count"></span>
+        <label class="judge-filter-label" for="judge-filter-cat">分类：
+          <select id="judge-filter-cat" class="judge-filter" aria-label="分类" onchange="judgeRenderTable()"><option value="">全部</option></select>
+        </label>
+        <label class="judge-filter-label" for="judge-filter-on">状态：
+          <select id="judge-filter-on" class="judge-filter" aria-label="启用状态" onchange="judgeRenderTable()">
+            <option value="">全部</option>
+            <option value="on">启用中</option>
+            <option value="off">已停用</option>
+          </select>
+        </label>
       </div>
       <div class="judge-table-wrap" id="judge-table-wrap"></div>
       <div class="judge-modal" id="judge-modal">
@@ -1693,12 +1696,10 @@ function judgeColClass(name){
 }
 function judgeRenderTable(){
   var wrap = document.getElementById('judge-table-wrap');
-  var countEl = document.getElementById('judge-count');
   if(!wrap || !JUDGE_TABLES[judgeCurrent]) return;
   judgeSyncTitle();
   if(!judgeData){
     wrap.innerHTML = '<div class="judge-empty">读取中…</div>';
-    if(countEl) countEl.textContent = '';
     return;
   }
   var spec = JUDGE_TABLES[judgeCurrent];
@@ -1710,8 +1711,6 @@ function judgeRenderTable(){
   var rows = judgeData[judgeCurrent] || [];
   var shown = [];
   for(var i=0;i<rows.length;i++) if(judgeMatch(rows[i], q)) shown.push(rows[i]);
-  var filtering = !!(q || (cat && cat.value) || (onf && onf.value));
-  if(countEl) countEl.textContent = filtering ? (shown.length+' / '+rows.length+' 条') : (rows.length+' 条');
   var tableFields = [];
   for(var t=0;t<spec.fields.length;t++) if(spec.fields[t].table!==false) tableFields.push(spec.fields[t]);
   var tableCls = 'judge-table';
