@@ -26,6 +26,7 @@ a{color:var(--color-primary);text-decoration:none}
 a:hover{text-decoration:underline}
 button{font-family:var(--font-sans);cursor:pointer;border:none;background:none;font-size:13px}
 input,select,textarea{font-family:var(--font-sans);font-size:13px;border:1px solid var(--color-border);border-radius:var(--radius-sm);padding:8px 12px;color:var(--color-text);background:var(--color-surface);outline:none;transition:border-color var(--transition-fast)}
+textarea{resize:none}
 input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-shadow:0 0 0 3px rgba(200,16,46,0.12)}
 ::-webkit-scrollbar{width:6px;height:6px}
 ::-webkit-scrollbar-track{background:transparent}
@@ -117,7 +118,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 .rule-row .rr-unit{font-size:12px;color:var(--color-text-tertiary)}
 .rule-label{flex:0 0 128px;font-size:13px;font-weight:600;color:var(--color-text)}
 #page-email .em-input{width:280px;max-width:100%;flex:0 0 auto}
-.rule-row textarea{width:100%;min-height:72px;resize:vertical;line-height:1.7}
+.rule-row textarea{width:100%;min-height:72px;resize:none;line-height:1.7}
 .rule-total{display:flex;align-items:center;gap:10px;justify-content:flex-end;padding:10px 4px 0;font-size:13px;color:var(--color-text-secondary)}
 .rule-total strong{font-size:15px;color:var(--color-primary)}
 .save-bar{position:sticky;bottom:0;background:var(--color-surface);border-top:1px solid var(--color-border-light);padding:14px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 -20px -20px;box-shadow:0 -4px 12px rgba(0,0,0,0.04)}
@@ -158,10 +159,12 @@ td.col-ops{text-align:right;overflow:visible}
 td.col-url{width:200px;max-width:200px;overflow:hidden}
 .cell-ellipsis{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #page-accounts .acc-wrap{padding:0}
-.acc-table{width:auto;min-width:760px}
+.acc-table{width:100%}
+.acc-table th,.acc-table td{text-align:center;vertical-align:middle}
 .acc-table td{white-space:nowrap}
-.acc-table .acc-actions{width:100%;justify-content:flex-end}
-.acc-actions{display:flex;gap:4px;align-items:center;justify-content:flex-end}
+.acc-table td.col-ops{text-align:center}
+.acc-table .acc-actions{width:100%;justify-content:center}
+.acc-actions{display:flex;gap:4px;align-items:center;justify-content:center}
 .act-btn{padding:5px 10px;font-size:12px;font-weight:600;border-radius:var(--radius-sm);border:none;background:none;color:var(--color-primary);transition:all var(--transition-fast)}
 .act-btn:hover:not(:disabled){background:var(--color-primary-xlight)}
 .act-btn.danger{color:var(--color-danger)}
@@ -201,10 +204,25 @@ td.col-url{width:200px;max-width:200px;overflow:hidden}
 .sw-row:first-child{border-top:none}
 .sw-title{font-size:14px;font-weight:700}
 .sw-note{margin-top:4px;font-size:12px;color:var(--color-text-secondary);line-height:1.6}
-.sw-toggle{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--color-text-tertiary);flex-shrink:0;padding-top:2px}
-.sw-toggle input{width:16px;height:16px}
+.sw-switch{position:relative;display:inline-block;width:44px;height:24px;flex-shrink:0}
+.sw-switch input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer;z-index:1}
+.sw-switch input:disabled{cursor:not-allowed}
+.sw-switch .sw-track{position:absolute;inset:0;background:#D1D5DB;border-radius:999px;transition:background .15s ease}
+.sw-switch .sw-knob{position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.18);transition:transform .15s ease}
+.sw-switch input:checked + .sw-track{background:var(--color-primary)}
+.sw-switch input:checked + .sw-track .sw-knob{transform:translateX(20px)}
+.sw-switch input:disabled + .sw-track{opacity:.55}
 .fq-site{margin-top:4px;font-size:12px;color:var(--color-text-secondary);line-height:1.5}
+.fq-table th,.fq-table td{text-align:center;vertical-align:middle}
 .fq-table td.fq-actions,.judge-ops{display:flex;justify-content:flex-end;align-items:center;gap:8px;flex-wrap:wrap}
+.fq-table td.fq-actions{justify-content:center}
+#email-bindings-section .data-table th,#email-bindings-section .data-table td{text-align:center;vertical-align:middle}
+.judge-table-terms,.judge-table-domains{width:max-content;max-width:100%;table-layout:auto}
+.judge-table-terms th,.judge-table-terms td,.judge-table-domains th,.judge-table-domains td{text-align:center;vertical-align:middle}
+.judge-table-terms .judge-col-term{max-width:240px;white-space:normal;overflow-wrap:anywhere}
+.judge-table-terms .judge-col-note,.judge-table-domains .judge-col-note{max-width:320px;white-space:normal;overflow-wrap:anywhere}
+.judge-table-domains .judge-col-domain{min-width:280px;max-width:520px;white-space:normal;overflow-wrap:anywhere}
+.judge-table-terms .judge-ops,.judge-table-domains .judge-ops{justify-content:center}
 .nav-group .nav-item{padding-left:28px}
 .judge-toolbar{display:flex;align-items:center;gap:10px;margin-bottom:12px}
 .judge-toolbar input{width:220px}
@@ -248,7 +266,7 @@ td.col-url{width:200px;max-width:200px;overflow:hidden}
 .judge-field{margin-bottom:12px}
 .judge-field label{display:block;margin-bottom:4px;font-size:12px;color:var(--color-text-secondary)}
 .judge-field input,.judge-field select,.judge-field textarea{width:100%}
-.judge-field textarea{min-height:72px;resize:vertical}
+.judge-field textarea{min-height:72px;resize:none}
 .judge-field input:disabled,.judge-field select:disabled{background:var(--color-bg);color:var(--color-text-tertiary)}
 .judge-check{display:flex;align-items:center;gap:8px}
 .judge-check input{width:auto}
@@ -279,7 +297,7 @@ td.col-url{width:200px;max-width:200px;overflow:hidden}
     </div>
     <div class="nav-group" data-nav-group="account">
       <div class="nav-group-label">连接与账号</div>
-      <div class="nav-item" data-page="email" onclick="switchPage('email',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg><span>我的邮箱绑定</span></div>
+      <div class="nav-item" data-page="email" onclick="switchPage('email',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg><span>邮箱管理</span></div>
       <div class="nav-item" data-page="accounts" onclick="switchPage('accounts',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span>账号管理</span></div>
     </div>
     <div class="nav-group" data-nav-group="switches">
@@ -336,7 +354,7 @@ td.col-url{width:200px;max-width:200px;overflow:hidden}
 
     <section class="page" id="page-email">
       <div class="page-header">
-        <div><h2>我的邮箱绑定</h2><p>绑定自己的邮箱，用于同步收件</p></div>
+        <div><h2>邮箱管理</h2><p>绑定自己的邮箱，用于同步收件</p></div>
       </div>
       <div class="card">
         <div class="card-header"><h3>我的邮箱</h3></div>
@@ -354,10 +372,8 @@ td.col-url{width:200px;max-width:200px;overflow:hidden}
               </div>
             </div>
           </div>
-          <p class="rule-group-desc">服务器参数全局共用，无需个人配置。</p>
           <div class="save-bar">
-            <span class="sb-hint" id="email-status-hint">保存后写入当前账号，仅用于同步收件。</span>
-            <div class="sb-actions">
+            <div class="sb-actions" style="margin-left:auto">
               <button class="btn btn-primary" id="btn-save-email" onclick="saveEmailConfig()">保存绑定</button>
             </div>
           </div>
@@ -365,7 +381,7 @@ td.col-url{width:200px;max-width:200px;overflow:hidden}
       </div>
       <div id="email-server-section" style="display:none">
         <div class="card">
-          <div class="card-header"><h3>服务器参数（全局）</h3><span class="card-sub">全员共用，仅系统管理员可改</span></div>
+          <div class="card-header"><h3>服务器参数（全局）</h3></div>
           <div class="card-body">
             <div class="rule-group">
               <div class="rule-group-title">SMTP</div>
@@ -382,8 +398,7 @@ td.col-url{width:200px;max-width:200px;overflow:hidden}
               </div>
             </div>
             <div class="save-bar">
-              <span class="sb-hint">保存后全员收件都走这组服务器。</span>
-              <div class="sb-actions">
+              <div class="sb-actions" style="margin-left:auto">
                 <button class="btn btn-primary" id="btn-save-servers" onclick="saveMailServers()">保存服务器参数</button>
               </div>
             </div>
@@ -487,22 +502,14 @@ td.col-url{width:200px;max-width:200px;overflow:hidden}
         <div class="card-body">
           <div class="sw-row">
             <div>
-              <div class="sw-title">自动补全</div>
-              <div class="sw-note">已由认领触发补全取代，此开关当前无实际作用。</div>
-            </div>
-            <label class="sw-toggle"><input type="checkbox" id="sw-auto-enrich"><span>ENABLE_AUTO_ENRICH</span></label>
-          </div>
-          <div class="sw-row">
-            <div>
               <div class="sw-title">定时主动搜索</div>
-              <div class="sw-note" id="sw-search-note">每天 03:00 定时搜索新线索；当前未开启</div>
+              <div class="sw-note" id="sw-search-note">每天 03:00 定时搜索新线索</div>
             </div>
-            <label class="sw-toggle"><input type="checkbox" id="sw-scheduled-search"><span>ENABLE_SCHEDULED_SEARCH</span></label>
+            <label class="sw-switch"><input type="checkbox" id="sw-scheduled-search"><span class="sw-track"><span class="sw-knob"></span></span></label>
           </div>
           <div class="save-bar">
-            <span class="sb-hint">保存后，下一次到点的定时搜索按新值决定是否执行，不用重启。</span>
-            <div class="sb-actions">
-              <button class="btn btn-primary" id="btn-save-switches" onclick="saveSwitches()">保存开关</button>
+            <div class="sb-actions" style="margin-left:auto">
+              <button class="btn btn-primary" id="btn-save-switches" onclick="saveSwitches()">保存设置</button>
             </div>
           </div>
         </div>
@@ -530,11 +537,11 @@ td.col-url{width:200px;max-width:200px;overflow:hidden}
         <div class="card-body acc-wrap">
           <table class="data-table acc-table">
             <colgroup>
-              <col style="width:200px">
-              <col style="width:150px">
-              <col style="width:120px">
-              <col style="width:100px">
-              <col style="width:200px">
+              <col style="width:18%">
+              <col style="width:16%">
+              <col style="width:16%">
+              <col style="width:14%">
+              <col style="width:36%">
             </colgroup>
             <thead>
               <tr><th>姓名</th><th>用户名</th><th>角色</th><th>状态</th><th>操作</th></tr>
@@ -556,7 +563,6 @@ td.col-url{width:200px;max-width:200px;overflow:hidden}
       <div class="judge-toolbar">
         <button class="btn btn-primary" id="judge-create-btn" onclick="judgeOpenCreate()">新增</button>
         <input type="text" id="judge-search" placeholder="搜索..." oninput="judgeRenderTable()">
-        <button class="btn btn-judge-run" type="button" id="judge-preview-btn" onclick="judgePreview()">试跑</button>
         <select id="judge-filter-cat" class="judge-filter" aria-label="分类" onchange="judgeRenderTable()"><option value="">全部</option></select>
         <select id="judge-filter-on" class="judge-filter" aria-label="启用状态" onchange="judgeRenderTable()">
           <option value="">全部</option>
@@ -783,13 +789,6 @@ function resetMailRules(){
   }).catch(function(){ showToast('恢复失败：网络异常','error'); });
 }
 var SWITCHES_ADMIN=false;
-function paintSearchNote(enabled){
-  var note=document.getElementById('sw-search-note');
-  if(!note) return;
-  note.textContent=enabled
-    ? '每天 03:00 定时搜索新线索；当前已开启'
-    : '每天 03:00 定时搜索新线索；当前未开启';
-}
 function loadSwitches(){
   fetch('/api/settings/switches',{headers:accAuthHeaders(),cache:'no-store'})
     .then(function(r){return r.json().then(function(d){return {status:r.status,data:d};});})
@@ -808,7 +807,6 @@ function loadSwitches(){
       if(search){
         search.checked=!!(items.ENABLE_SCHEDULED_SEARCH&&items.ENABLE_SCHEDULED_SEARCH.enabled);
         search.disabled=!SWITCHES_ADMIN;
-        paintSearchNote(search.checked);
       }
       var btn=document.getElementById('btn-save-switches');
       if(btn) btn.style.display=SWITCHES_ADMIN?'inline-flex':'none';
@@ -819,30 +817,33 @@ function saveSwitches(){
   var enrich=document.getElementById('sw-auto-enrich');
   var search=document.getElementById('sw-scheduled-search');
   var items={
-    ENABLE_AUTO_ENRICH: enrich&&enrich.checked ? 'true' : 'false',
     ENABLE_SCHEDULED_SEARCH: search&&search.checked ? 'true' : 'false'
   };
+  if(enrich) items.ENABLE_AUTO_ENRICH = enrich.checked ? 'true' : 'false';
   var btn=document.getElementById('btn-save-switches');
   if(btn){ btn.disabled=true; btn.textContent='保存中…'; }
+  if(search) search.disabled=true;
   fetch('/api/config',{
     method:'PUT',
     headers:Object.assign({'Content-Type':'application/json'},accAuthHeaders()),
     body:JSON.stringify({items:items})
   }).then(function(r){return r.json().then(function(d){return {status:r.status,data:d};});})
     .then(function(res){
-      if(btn){ btn.disabled=false; btn.textContent='保存开关'; }
+      if(btn){ btn.disabled=false; btn.textContent='保存设置'; }
       if(res.status===200&&res.data&&res.data.ok){
-        paintSearchNote(items.ENABLE_SCHEDULED_SEARCH==='true');
         showToast('运行开关已保存','success');
         loadSwitches();
       }else if(res.status===403){
         showToast('仅管理员可修改系统配置','error');
+        loadSwitches();
       }else{
         showToast((res.data&&res.data.message)||'保存失败，请稍后重试','error');
+        loadSwitches();
       }
     }).catch(function(){
-      if(btn){ btn.disabled=false; btn.textContent='保存开关'; }
+      if(btn){ btn.disabled=false; btn.textContent='保存设置'; }
       showToast('保存失败：网络异常','error');
+      loadSwitches();
     });
 }
 loadMailRules();
@@ -938,18 +939,13 @@ function renderFeedbackQueue(items){
     var ridJs=reviewJs(rid);
     var company=reviewPick(ld,['公司机构','公司/机构','线索标题'])||'（未知公司）';
     var website=reviewPick(ld,['官网']);
-    var sourceUrl=reviewPick(ld,['原文链接']);
-    var sourceName=reviewPick(ld,['来源']);
     var site=reviewLink(website)||'—';
-    var extra='';
-    if(sourceUrl && sourceUrl!==website) extra+='<div class="fq-site">来源 '+reviewLink(sourceUrl)+'</div>';
-    if(sourceName) extra+='<div class="fq-site cell-ellipsis" title="'+escHtml(sourceName)+'">'+escHtml(sourceName)+'</div>';
     var reason=reviewPick(ld,['反馈原因']);
     var human=(reviewPick(ld,['反馈结果'])||'—')+' · '+(reason||'未填原因');
     var person=reviewPick(ld,['认领人'])||'—';
     return '<tr id="fq-'+escHtml(rid)+'">'+
       '<td>'+escHtml(company)+'</td>'+
-      '<td class="col-url">'+site+extra+'</td>'+
+      '<td class="col-url">'+site+'</td>'+
       '<td class="col-mid">'+escHtml(reviewPick(ld,['判型结果'])||'未判型')+'</td>'+
       '<td>'+escHtml(human)+'</td>'+
       '<td>'+escHtml(person)+'</td>'+
@@ -1217,7 +1213,7 @@ function deleteAccount(recordId){
 }
 
 /* ============================================================
- * 我的邮箱绑定：个人两格写账号行；服务器参数与绑定总览仅系统管理员
+ * 邮箱管理：个人两格写账号行；服务器参数与绑定总览仅系统管理员
  * ============================================================ */
 var MAILBOX_MASK = '';
 function setEmailVal(id, v){ var el=document.getElementById(id); if(el) el.value=v||''; }
@@ -1679,11 +1675,13 @@ function judgeColClass(name){
   else if(name==='角色编号' || name==='规则编号') cls = 'judge-col-id col-mid';
   else if(name==='角色标识') cls = 'judge-col-code';
   else if(name==='规则名') cls = 'judge-col-rule-name';
+  else if(name==='词条') cls = 'judge-col-term';
   else if(name==='词类') cls = 'judge-col-cat col-mid';
+  else if(name==='备注') cls = 'judge-col-note';
   else if(name==='名单类型') cls = 'judge-col-list col-mid';
   else if(name==='角色名') cls = 'judge-col-role-name';
   else if(name==='定义') cls = 'judge-col-def';
-  else if(name==='域名') cls = 'judge-col-url col-url';
+  else if(name==='域名') cls = 'judge-col-domain';
   else if(name==='排序') cls = 'judge-col-sort col-mid';
   else if(name==='启用') cls = 'judge-col-on col-mid';
   return cls;
@@ -1711,7 +1709,10 @@ function judgeRenderTable(){
   if(countEl) countEl.textContent = filtering ? (shown.length+' / '+rows.length+' 条') : (rows.length+' 条');
   var tableFields = [];
   for(var t=0;t<spec.fields.length;t++) if(spec.fields[t].table!==false) tableFields.push(spec.fields[t]);
-  var html = '<table class="judge-table"><thead><tr>';
+  var tableCls = 'judge-table';
+  if(judgeCurrent==='keywords' || judgeCurrent==='search_terms') tableCls += ' judge-table-terms';
+  else if(judgeCurrent==='domains') tableCls += ' judge-table-domains';
+  var html = '<table class="'+tableCls+'"><thead><tr>';
   for(var c=0;c<tableFields.length;c++){
     var thCls = judgeColClass(tableFields[c].name);
     html += '<th'+(thCls?' class="'+thCls+'"':'')+'>'+escHtml(tableFields[c].name)+'</th>';
@@ -1729,7 +1730,6 @@ function judgeRenderTable(){
       var val = f.type==='checkbox' ? (row[f.name] ? '是' : '否') : (row[f.name]==null?'':row[f.name]);
       var tdCls = judgeColClass(f.name);
       var cellHtml = escHtml(val);
-      if(f.name==='域名') cellHtml = '<span class="cell-ellipsis" title="'+escHtml(val)+'">'+cellHtml+'</span>';
       html += '<td'+(tdCls?' class="'+tdCls+'"':'')+'>'+cellHtml+'</td>';
     }
     if(judgeWrite){

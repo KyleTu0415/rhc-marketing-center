@@ -26,6 +26,7 @@ a{color:var(--color-primary);text-decoration:none}
 a:hover{text-decoration:underline}
 button{font-family:var(--font-sans);cursor:pointer;border:none;background:none;font-size:13px}
 input,select,textarea{font-family:var(--font-sans);font-size:13px;border:1px solid var(--color-border);border-radius:var(--radius-sm);padding:8px 12px;color:var(--color-text);background:var(--color-surface);outline:none;transition:border-color var(--transition-fast)}
+textarea{resize:none}
 input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-shadow:0 0 0 3px rgba(200,16,46,0.12)}
 ::-webkit-scrollbar{width:6px;height:6px}
 ::-webkit-scrollbar-track{background:transparent}
@@ -151,7 +152,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 .mail-editor{display:none;flex-direction:column;gap:8px;min-height:460px}
 .mail-editor label{font-size:12px;font-weight:600;color:var(--color-text-secondary)}
 #mail-subject-input{font-size:14px;font-weight:700}
-#mail-body-input{flex:1;min-height:340px;resize:vertical;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;font-size:12.5px;line-height:1.8}
+#mail-body-input{flex:1;min-height:340px;resize:none;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;font-size:12.5px;line-height:1.8}
 .mail-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap;align-items:center}
 #mail-confirm-btn:disabled{opacity:.45;background:var(--color-border);border-color:var(--color-border);color:var(--color-text-tertiary);cursor:not-allowed}
 .mail-footnote{margin-top:14px;font-size:11px;color:var(--color-text-tertiary);background:var(--color-bg);border-radius:var(--radius-sm);padding:10px 14px;line-height:1.7}
@@ -274,7 +275,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 .lead-fields .lf-full{grid-column:1/-1}
 .lead-fields label{display:block;font-size:12px;font-weight:600;color:var(--color-text-secondary);margin-bottom:4px}
 .lead-fields input,.lead-fields textarea{width:100%;font-size:13px;padding:7px 10px}
-.lead-fields textarea{resize:vertical;min-height:52px}
+.lead-fields textarea{resize:none;min-height:52px}
 .lead-meta-line{font-size:12px;color:var(--color-text-tertiary);margin-top:8px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .lead-status-tag{display:inline-flex;align-items:center;padding:2px 10px;border-radius:20px;font-size:11px;font-weight:600}
 .lead-status-following{background:#E8F0FE;color:#1A56C4}
