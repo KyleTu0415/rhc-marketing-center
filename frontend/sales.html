@@ -3144,6 +3144,7 @@ var _enrichLocks={}; // {rid: unlockTimestamp}
 function isEnrichLocked(rid){var ts=_enrichLocks[rid];return ts&&Date.now()<ts;}
 function setEnrichLock(rid,ms){_enrichLocks[rid]=Date.now()+(ms||30000);}
 var PUBLIC_POOL_CACHE_TTL=5*60*1000; // 5分钟
+var publicPoolLoadSeq=0;
 var myCustomersCache=null;  // {items: [...], timestamp: Date} 私海5分钟内存缓存（v2.1）
 var MY_CUSTOMERS_CACHE_TTL=5*60*1000;
 
@@ -3162,22 +3163,28 @@ function mcStatusTag(status){
   return '<span class="mc-status-tag '+cls+'">'+esc(status||'待开发')+'</span>';
 }
 
-function loadPublicPool(forceRefresh, _retryAttempt){
+function loadPublicPool(forceRefresh, _retryAttempt, opts){
   _retryAttempt = _retryAttempt||0;
+  opts=opts||{};
   var MAX_RETRY=4, RETRY_GAP=3000;
   var el=document.getElementById('public-pool-list');
   var stats=document.getElementById('public-pool-stats');
+  var renderOpt=opts.scrollMode?{scrollMode:opts.scrollMode}:null;
   // 缓存命中且未过期：直接渲染，零等待
-  if(!forceRefresh&&publicPoolCache&&(Date.now()-publicPoolCache.timestamp<PUBLIC_POOL_CACHE_TTL)){
+  if(!forceRefresh&&publicPoolCache&&publicPoolCache.verdict===(poolFilter.verdict||'all')&&(Date.now()-publicPoolCache.timestamp<PUBLIC_POOL_CACHE_TTL)){
     publicPoolLeads=publicPoolCache.items;
     publicPoolLoaded=true;
-    renderPublicPool();
+    renderPublicPool(renderOpt);
     startEnrichmentPolling();
     return;
   }
-  if(el)el.innerHTML='<div class="loading-state"><div class="spin"></div><div>'
-    +(_retryAttempt>0?('服务重启中，正在自动重连（'+_retryAttempt+'/'+MAX_RETRY+'）…'):'正在加载信号库…')
-    +'</div></div>';
+  var seq=++publicPoolLoadSeq;
+  /* 筛选切换保留当前列表，只在数据返回后替换列表区域 */
+  if(!opts.keepVisible){
+    if(el)el.innerHTML='<div class="loading-state"><div class="spin"></div><div>'
+      +(_retryAttempt>0?('服务重启中，正在自动重连（'+_retryAttempt+'/'+MAX_RETRY+'）…'):'正在加载信号库…')
+      +'</div></div>';
+  }
   if(stats)stats.textContent='加载中…';
   fetch(publicPoolUrl(),{headers:authHeaders(),cache:'no-store'})
     .then(function(r){
@@ -3186,22 +3193,28 @@ function loadPublicPool(forceRefresh, _retryAttempt){
       return r.json();
     })
     .then(function(d){
+      if(seq!==publicPoolLoadSeq)return;
       if(!d||d.ok===false)throw new Error('bad payload');
       publicPoolLeads=Array.isArray(d.items)?d.items:(Array.isArray(d)?d:[]);
       publicPoolLoaded=true;
       // 写入缓存
-      publicPoolCache={items:publicPoolLeads.slice(),timestamp:Date.now()};
-      renderPublicPool();
+      publicPoolCache={items:publicPoolLeads.slice(),timestamp:Date.now(),verdict:poolFilter.verdict||'all'};
+      renderPublicPool(renderOpt);
       // 启动补搜轮询
       startEnrichmentPolling();
     })
     .catch(function(e){
+      if(seq!==publicPoolLoadSeq)return;
       publicPoolLoaded=false;
       // 网络/服务暂不可用（含部署重启窗口）：自动静默重试，不立刻弹失败
       var msg=String(e&&e.message||'');
       var retryable = msg!=='UNAUTHORIZED' && (_retryAttempt<MAX_RETRY);
       if(retryable){
-        setTimeout(function(){ loadPublicPool(forceRefresh, _retryAttempt+1); }, RETRY_GAP);
+        var retrySeq=seq;
+        setTimeout(function(){
+          if(retrySeq!==publicPoolLoadSeq)return;
+          loadPublicPool(forceRefresh, _retryAttempt+1, opts);
+        }, RETRY_GAP);
         return;
       }
       if(el){
@@ -3518,9 +3531,16 @@ function renderPoolFilters(){
   box.querySelectorAll('button[data-pf]').forEach(function(b){
     b.onclick=function(){
       var key=b.getAttribute('data-pf');
-      poolFilter[key]=b.getAttribute('data-v');
-      if(key==='verdict'){publicPoolCache=null;loadPublicPool(true);}
-      else renderPublicPool();
+      var next=b.getAttribute('data-v');
+      if(poolFilter[key]===next)return;
+      poolFilter[key]=next;
+      renderPoolFilters();
+      if(key==='verdict'){
+        publicPoolCache=null;
+        loadPublicPool(true, 0, {keepVisible:true, scrollMode:'filter'});
+      }else{
+        renderPublicPool({scrollMode:'filter'});
+      }
     };
   });
 }
@@ -3581,22 +3601,32 @@ function poolSectionHtml(key,title,items,open,claimerName){
       items.map(function(ld){return renderCompactPoolCard(ld,claimerName);}).join('')+
     '</div></div></div></section>';
 }
-function renderPublicPool(){
+function renderPublicPool(opt){
+  opt=opt||{};
   var el=document.getElementById('public-pool-list');
   var stats=document.getElementById('public-pool-stats');
   if(!el)return;
+  var box=document.querySelector('.content-area');
+  var keep=box?box.scrollTop:0;
   renderPoolFilters();
   var claimerName=getClaimerName();
   var filtered=applyPoolFilters(publicPoolLeads);
   if(stats)stats.textContent=(!publicPoolLeads.length?'0':String(filtered.length))+' 条';
+  var listEmpty=false;
   if(!publicPoolLeads.length){
     el.innerHTML='<div class="empty-state"><div class="es-title">还没有信号。等系统跑一轮搜索。</div></div>';
-    return;
-  }
-  if(!filtered.length){
+    listEmpty=true;
+  }else if(!filtered.length){
     var q=((document.getElementById('public-pool-q')||{}).value||'').trim();
     var hint=q?'试试清空公司名，或把入池时间改回「全部」。':'试试把入池时间改回「全部」。';
     el.innerHTML='<div class="empty-state" style="padding:32px 20px"><div class="es-icon">🔎</div><div class="es-title">当前筛选下没有线索</div><div class="es-desc">'+hint+'</div></div>';
+    listEmpty=true;
+  }
+  if(listEmpty){
+    if(opt.scrollMode==='filter'&&box){
+      var y=el.getBoundingClientRect().top-box.getBoundingClientRect().top+box.scrollTop;
+      box.scrollTop=Math.max(0, y-8);
+    }
     return;
   }
   var week=[],hist=[];
@@ -3607,6 +3637,7 @@ function renderPublicPool(){
   if(week.length)html+=poolSectionHtml('week','本周新增',week,poolFoldOpen('week',week.length,hist.length),claimerName);
   if(hist.length)html+=poolSectionHtml('history','历史信号',hist,poolFoldOpen('history',week.length,hist.length),claimerName);
   el.innerHTML=html;
+  if(opt.scrollMode==='filter'&&box)box.scrollTop=keep;
   el.onclick=function(ev){
     var hd=ev.target.closest('.pool-sec-hd');
     if(!hd||!el.contains(hd))return;
@@ -3695,9 +3726,7 @@ function buildEnrichStatusHtml(status){
 }
 /* 补全信息按钮 */
 function buildEnrichButtonHtml(rid,status,claimed){
-  if(!claimed){
-    return '<span class="enrich-status enrich-status-pending">认领后自动补全</span>';
-  }
+  if(!claimed)return '';
   if(status==='已深度补全'){
     return '<button type="button" class="btn-enrich btn-enrich-done" disabled>✓ 信息完整</button>';
   }
@@ -3763,7 +3792,7 @@ function enrichLead(rid,btn){
         .then(function(pd){
           if(pd&&pd.ok!==false&&Array.isArray(pd.items)){
             publicPoolLeads=pd.items;
-            publicPoolCache={items:pd.items.slice(),timestamp:Date.now()};
+            publicPoolCache={items:pd.items.slice(),timestamp:Date.now(),verdict:poolFilter.verdict||'all'};
             renderPublicPool();
             startEnrichmentPolling();
           }else{
@@ -3812,7 +3841,7 @@ function startEnrichmentPolling(){
       .then(function(d){
         if(!d||d.ok===false)return;
         publicPoolLeads=Array.isArray(d.items)?d.items:(Array.isArray(d)?d:[]);
-        publicPoolCache={items:publicPoolLeads.slice(),timestamp:Date.now()};
+        publicPoolCache={items:publicPoolLeads.slice(),timestamp:Date.now(),verdict:poolFilter.verdict||'all'};
         renderPublicPool();
         // 有补搜在跑则继续；没有时，仅在手动搜索宽限窗口内继续观察，窗口结束即停
         if(!anyRunning() && Date.now()>enrichmentPollGraceUntil){

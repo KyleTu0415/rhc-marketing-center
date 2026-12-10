@@ -39,6 +39,10 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 .sidebar-logo span{display:block;font-size:13px;font-weight:700;color:var(--color-primary);margin-top:10px;letter-spacing:2px;text-transform:uppercase}
 .sidebar-nav{flex:1;display:flex;flex-direction:column}
 .sidebar-nav .nav-section{padding:4px 16px 10px;font-size:15px;letter-spacing:0.5px;color:var(--color-text-secondary);font-weight:700;text-align:left}
+.nav-group-label{padding:12px 16px 2px;font-size:11px;font-weight:700;letter-spacing:.4px;color:var(--color-text-tertiary)}
+.nav-group-label + .nav-item{padding-left:28px}
+.fu-input-line{display:flex;align-items:center;gap:8px}
+.cfg-placeholder{margin:0;min-height:88px;font-size:13px;color:var(--color-text-tertiary);line-height:1.7}
 .sidebar-nav .nav-item{display:flex;align-items:center;gap:8px;padding:7px 16px;color:#6B7280;font-size:13px;font-weight:500;cursor:pointer;transition:all var(--transition-fast);border-left:3px solid transparent;text-decoration:none;position:relative}
 .sidebar-nav a.nav-item:hover{text-decoration:none}
 .sidebar-nav .nav-item:hover{background:var(--color-primary-xlight);color:var(--color-primary)}
@@ -165,10 +169,10 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 
 @media(max-width:860px){
   .sidebar{width:56px;min-width:56px}
-  .sidebar .sidebar-logo span,.sidebar .nav-item span,.sidebar .nav-section,.sidebar .sidebar-user .user-info{display:none}
+  .sidebar .sidebar-logo span,.sidebar .nav-item span,.sidebar .nav-section,.sidebar .nav-group-label,.sidebar .sidebar-user .user-info{display:none}
   .sidebar-logo{padding:16px 8px;text-align:left}
   .sidebar-logo img{height:28px;margin:0 auto}
-  .sidebar-nav .nav-item{padding:12px 0;justify-content:center;border-left:none;border-bottom:2px solid transparent}
+  .sidebar-nav .nav-item,.nav-group-label + .nav-item{padding:12px 0;justify-content:center;border-left:none;border-bottom:2px solid transparent}
   .sidebar-nav .nav-item.active{border-bottom-color:var(--color-primary)}
   .content-area{padding:16px}
 }
@@ -242,8 +246,12 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
     <div class="nav-item active" data-page="grading" onclick="switchPage('grading',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg><span>客户分级规则</span></div>
     <div class="nav-item" data-page="signal" onclick="switchPage('signal',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"/></svg><span>商机信号规则</span></div>
     <div class="nav-item" data-page="mail" onclick="switchPage('mail',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg><span>邮件写作规范</span></div>
-    <div class="nav-item" data-page="email" onclick="switchPage('email',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg><span>企业邮箱</span></div>
+    <div class="nav-group-label">业务规则</div>
     <div class="nav-item" data-page="followup" onclick="switchPage('followup',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg><span>跟进规则</span></div>
+    <div class="nav-group-label">连接与账号</div>
+    <div class="nav-item" data-page="email" onclick="switchPage('email',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg><span>企业邮箱</span></div>
+    <div class="nav-group-label">运行开关</div>
+    <div class="nav-item" data-page="switches" onclick="switchPage('switches',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="6"/><circle cx="16" cy="12" r="3"/></svg><span>运行开关</span></div>
     <div class="nav-item" data-page="news" onclick="switchPage('news',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/><path d="M18 14h-8"/><path d="M15 18h-5"/><path d="M10 6h8v4h-8V6z"/></svg><span>新闻偏好</span></div>
     <div class="nav-item" data-page="accounts" onclick="switchPage('accounts',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span>账号管理</span></div>
     <div class="nav-item" id="nav-judge" data-page="judge" onclick="judgeToggleNav()" role="button" tabindex="0" aria-expanded="false">
@@ -474,7 +482,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 
     <section class="page" id="page-followup">
       <div class="page-header">
-        <div><h2>跟进规则</h2><p>四个时间阈值保存后立即写入系统配置。销售页下一次加载、列表下一次判定按新值执行，不用重启服务。</p></div>
+        <div><h2>跟进规则</h2><p>四个时间阈值保存后立即写入系统配置。</p></div>
       </div>
       <div class="perm-notice" id="followup-admin-notice" style="display:none">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
@@ -486,24 +494,36 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
           <div class="rule-group">
             <div class="rule-rows">
               <div class="rule-row" style="flex-direction:column;align-items:stretch;gap:6px">
-                <label class="form-label" for="fu-reply-hours">回信未回提醒（小时）</label>
-                <input type="number" id="fu-reply-hours" min="1" step="1" value="24">
-                <span class="card-sub" id="fu-reply-now">客户已回信后，超过该小时数仍未再发信，跟进状态标红。当前生效 24 小时。</span>
+                <label class="form-label" for="fu-reply-hours">客户邮件未回提醒</label>
+                <div class="fu-input-line">
+                  <input type="number" id="fu-reply-hours" min="1" step="1" value="24">
+                  <span class="rr-unit">（小时）</span>
+                </div>
+                <span class="card-sub" id="fu-reply-now">收到客户邮件后，超过该小时数仍未再发信，跟进状态标红，在销售页弹出追踪提醒。</span>
               </div>
               <div class="rule-row" style="flex-direction:column;align-items:stretch;gap:6px">
-                <label class="form-label" for="fu-nudge-days">续发提醒（天）</label>
-                <input type="number" id="fu-nudge-days" min="1" step="1" value="25">
-                <span class="card-sub" id="fu-nudge-now">已发开发信或再开发中，距最近发信达到该天数且没有回信时标红，并在销售页弹出追踪提醒。当前生效 25 天。</span>
+                <label class="form-label" for="fu-nudge-days">续发提醒</label>
+                <div class="fu-input-line">
+                  <input type="number" id="fu-nudge-days" min="1" step="1" value="25">
+                  <span class="rr-unit">（天）</span>
+                </div>
+                <span class="card-sub" id="fu-nudge-now">在已发开发信或再开发阶段，距最近发信达到该天数且没有回信时标红，并在销售页弹出追踪提醒。</span>
               </div>
               <div class="rule-row" style="flex-direction:column;align-items:stretch;gap:6px">
-                <label class="form-label" for="fu-idle-days">搁置静默期（天）</label>
-                <input type="number" id="fu-idle-days" min="1" step="1" value="90">
-                <span class="card-sub" id="fu-idle-now">待开发、已发开发信、客户已回信、持续跟进中、再开发中，双向超过该天数没有邮件，变为已搁置。当前生效 90 天。</span>
+                <label class="form-label" for="fu-idle-days">搁置静默期</label>
+                <div class="fu-input-line">
+                  <input type="number" id="fu-idle-days" min="1" step="1" value="90">
+                  <span class="rr-unit">（天）</span>
+                </div>
+                <span class="card-sub" id="fu-idle-now">在待开发、已发开发信、客户已回信、持续跟进中或再开发阶段，双向超过该天数没有邮件，变为已搁置。</span>
               </div>
               <div class="rule-row" style="flex-direction:column;align-items:stretch;gap:6px">
-                <label class="form-label" for="fu-redormant-days">再开发失败期（天）</label>
-                <input type="number" id="fu-redormant-days" min="1" step="1" value="15">
-                <span class="card-sub" id="fu-redormant-now">再开发中超过该天数仍没有回信，变为已搁置。当前生效 15 天。</span>
+                <label class="form-label" for="fu-redormant-days">再开发失败期</label>
+                <div class="fu-input-line">
+                  <input type="number" id="fu-redormant-days" min="1" step="1" value="15">
+                  <span class="rr-unit">（天）</span>
+                </div>
+                <span class="card-sub" id="fu-redormant-now">在再开发阶段，超过该天数仍没有回信，变为已搁置。</span>
               </div>
             </div>
           </div>
@@ -513,6 +533,18 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
               <button class="btn btn-primary" id="btn-save-followup" onclick="saveFollowupConfig()">保存跟进规则</button>
             </div>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="page" id="page-switches">
+      <div class="page-header">
+        <div><h2>运行开关</h2></div>
+      </div>
+      <div class="card">
+        <div class="card-header"><h3>开关列表</h3></div>
+        <div class="card-body">
+          <p class="cfg-placeholder"></p>
         </div>
       </div>
     </section>
@@ -1153,14 +1185,14 @@ function saveEmailConfig(){
 }
 
 var FOLLOWUP_FIELDS=[
-  {id:'fu-reply-hours', key:'followup_reply_hours', def:24, now:'fu-reply-now', unit:'小时',
-   rule:'客户已回信后，超过该小时数仍未再发信，跟进状态标红。'},
-  {id:'fu-nudge-days', key:'followup_nudge_days', def:25, now:'fu-nudge-now', unit:'天',
-   rule:'已发开发信或再开发中，距最近发信达到该天数且没有回信时标红，并在销售页弹出追踪提醒。'},
-  {id:'fu-idle-days', key:'followup_idle_days', def:90, now:'fu-idle-now', unit:'天',
-   rule:'待开发、已发开发信、客户已回信、持续跟进中、再开发中，双向超过该天数没有邮件，变为已搁置。'},
-  {id:'fu-redormant-days', key:'followup_redormant_days', def:15, now:'fu-redormant-now', unit:'天',
-   rule:'再开发中超过该天数仍没有回信，变为已搁置。'}
+  {id:'fu-reply-hours', key:'followup_reply_hours', title:'客户邮件未回提醒', def:24, now:'fu-reply-now',
+   rule:'收到客户邮件后，超过该小时数仍未再发信，跟进状态标红，在销售页弹出追踪提醒。'},
+  {id:'fu-nudge-days', key:'followup_nudge_days', title:'续发提醒', def:25, now:'fu-nudge-now',
+   rule:'在已发开发信或再开发阶段，距最近发信达到该天数且没有回信时标红，并在销售页弹出追踪提醒。'},
+  {id:'fu-idle-days', key:'followup_idle_days', title:'搁置静默期', def:90, now:'fu-idle-now',
+   rule:'在待开发、已发开发信、客户已回信、持续跟进中或再开发阶段，双向超过该天数没有邮件，变为已搁置。'},
+  {id:'fu-redormant-days', key:'followup_redormant_days', title:'再开发失败期', def:15, now:'fu-redormant-now',
+   rule:'在再开发阶段，超过该天数仍没有回信，变为已搁置。'}
 ];
 var FOLLOWUP_CFG_ADMIN=false;
 function paintFollowup(settings){
@@ -1170,7 +1202,7 @@ function paintFollowup(settings){
     var input=document.getElementById(f.id);
     if(input)input.value=String(n);
     var hint=document.getElementById(f.now);
-    if(hint)hint.textContent=f.rule+'当前生效 '+n+' '+f.unit+'。';
+    if(hint)hint.textContent=f.rule;
   });
 }
 function loadFollowupConfig(){
@@ -1203,7 +1235,7 @@ function saveFollowupConfig(){
     var raw=el?String(el.value||'').trim():'';
     var n=Number(raw);
     if(!raw||!isFinite(n)||n<=0){
-      fallbacks.push(el&&el.previousElementSibling?el.previousElementSibling.textContent:f.key);
+      fallbacks.push(f.title||f.key);
       items[f.key]=String(f.def);
       if(el)el.value=String(f.def);
     }else{
