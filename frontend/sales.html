@@ -469,7 +469,6 @@ function showAntibotGuide(opts){
 .mc-status-quoted{background:#F3E8FD;color:#7C3AED}
 .mc-status-won{background:#E6F9F1;color:#0D7B57}
 .mc-status-tag.is-alert{color:#C8102E !important;font-weight:700}
-.fb-badge{display:inline-block;min-width:16px;margin-left:4px;padding:0 5px;border-radius:10px;background:#C8102E;color:#fff;font-size:11px;line-height:16px;text-align:center}
 .fb-row{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;align-items:center}
 .fb-mark{font-size:11px;color:#0D7B57;background:#E6F9F1;border-radius:20px;padding:2px 8px}
 .follow-modal{position:fixed;inset:0;z-index:12000;background:rgba(17,24,39,.48);display:flex;align-items:center;justify-content:center;padding:20px}
@@ -599,13 +598,6 @@ function showAntibotGuide(opts){
     <section class="page active" id="page-signals">
     <div class="page-header">
       <div><h2>商机信号</h2><p>信号库 = 系统自动搜索并打标的待认领客户</p></div>
-      <div class="page-header-actions">
-        <button type="button" class="btn btn-outline btn-sm" id="fb-review-btn" style="display:none" onclick="openFeedbackQueue()">反馈审核 <span id="fb-review-badge" class="fb-badge" style="display:none">0</span></button>
-      </div>
-    </div>
-    <div id="fb-queue-panel" class="card" style="display:none">
-      <div class="card-header"><h3>反馈审核</h3><span class="card-sub" id="fb-queue-sub">待审核</span></div>
-      <div class="card-body" id="fb-queue-body"></div>
     </div>
     <div id="all-leads-slot"></div>
     <div class="card">
@@ -1862,7 +1854,7 @@ function loadCurrentUser(){
     .then(function(r){return r.ok?r.json():{ok:false}})
     .then(function(d){
       if(d&&d.ok){currentUser=d.user}
-      if(currentUser&&currentUser.role==='admin'){ mountAdminSearchCard(); mountAdminAllLeadsCard(); refreshFeedbackBadge(); }
+      if(currentUser&&currentUser.role==='admin'){ mountAdminSearchCard(); mountAdminAllLeadsCard(); }
       return currentUser
     })
     .catch(function(){return null});
@@ -3957,96 +3949,10 @@ function submitLeadFeedback(rid, result, reason){
         patchLeadFeedback(rid, res.data.result, res.data.reason, res.data.time);
         if(typeof renderPublicPool==='function')renderPublicPool();
         showToast('已记录反馈','success');
-        refreshFeedbackBadge();
       }else{
         showToast((res.data&&res.data.message)||'反馈保存失败','error');
       }
     }).catch(function(){showToast('反馈保存失败：网络异常','error');});
-}
-function refreshFeedbackBadge(){
-  var btn=document.getElementById('fb-review-btn');
-  if(!currentUser||currentUser.role!=='admin'){
-    if(btn)btn.style.display='none';
-    return;
-  }
-  if(btn)btn.style.display='inline-flex';
-  fetch('/api/leads/feedback-queue',{headers:authHeaders(),cache:'no-store'})
-    .then(function(r){return r.ok?r.json():null;})
-    .then(function(d){
-      var n=(d&&d.total)||0;
-      var badge=document.getElementById('fb-review-badge');
-      if(!badge)return;
-      badge.textContent=String(n);
-      badge.style.display=n?'inline-block':'none';
-    }).catch(function(){});
-}
-function openFeedbackQueue(){
-  var panel=document.getElementById('fb-queue-panel');
-  if(panel)panel.style.display='block';
-  var body=document.getElementById('fb-queue-body');
-  if(body)body.innerHTML='<div class="loading-state"><div class="spin"></div><div>正在加载待审核反馈…</div></div>';
-  fetch('/api/leads/feedback-queue',{headers:authHeaders(),cache:'no-store'})
-    .then(function(r){return r.json().then(function(d){return {status:r.status,data:d};});})
-    .then(function(res){
-      if(!(res.status===200&&res.data&&res.data.ok)){
-        if(body)body.innerHTML='<div class="empty-state"><div class="es-title">'+esc((res.data&&res.data.message)||'加载失败')+'</div></div>';
-        return;
-      }
-      renderFeedbackQueue(res.data.items||[]);
-    }).catch(function(){
-      if(body)body.innerHTML='<div class="empty-state"><div class="es-title">加载失败</div></div>';
-    });
-}
-function renderFeedbackQueue(items){
-  var body=document.getElementById('fb-queue-body');
-  var sub=document.getElementById('fb-queue-sub');
-  if(sub)sub.textContent='待审核 '+items.length+' 条';
-  refreshFeedbackBadge();
-  if(!body)return;
-  if(!items.length){
-    body.innerHTML='<div class="empty-state"><div class="es-title">没有待审核的反馈</div></div>';
-    return;
-  }
-  body.innerHTML=items.map(function(ld){
-    var n=normalizeLead(ld);
-    var rid=esc(String(n.rid));
-    var site=n.website?'<a href="'+esc(n.website)+'" target="_blank" rel="noopener noreferrer">'+esc(n.website)+'</a>':'—';
-    var reason=n.feedbackReason?esc(n.feedbackReason):'未填原因';
-    return '<div class="nudge-row" id="fq-'+rid+'">'+
-      '<div><strong>'+esc(n.company)+'</strong><div style="margin-top:4px">'+site+'</div>'+
-      '<div style="margin-top:4px">'+esc(n.verdict||'未判型')+' · '+esc(n.feedback||'')+' · '+reason+' · '+esc(n.feedbackAt||'')+'</div></div>'+
-      '<div class="follow-modal-actions">'+
-        '<button type="button" class="btn btn-primary btn-sm" onclick="reviewLeadFeedback(\''+rid+'\',\'确认\')">确认</button>'+
-        '<button type="button" class="btn btn-outline btn-sm" onclick="reviewLeadFeedback(\''+rid+'\',\'改有效\')">改成有效</button>'+
-        '<button type="button" class="btn btn-outline btn-sm" onclick="showReviewReasons(\''+rid+'\')">驳回原因</button>'+
-      '</div></div>';
-  }).join('');
-}
-function showReviewReasons(rid){
-  var row=document.getElementById('fq-'+rid);
-  if(!row)return;
-  var box=row.querySelector('.follow-modal-actions');
-  if(!box)return;
-  box.innerHTML=FOLLOW_REASONS.map(function(reason){
-    return '<button type="button" class="btn btn-outline btn-sm" onclick="reviewLeadFeedback(\''+rid+'\',\'驳回原因\',\''+reason+'\')">'+reason+'</button>';
-  }).join('');
-}
-function reviewLeadFeedback(rid, action, reason){
-  fetch('/api/leads/'+encodeURIComponent(rid)+'/feedback-review',{
-    method:'POST',
-    headers:Object.assign({'Content-Type':'application/json'},authHeaders()),
-    body:JSON.stringify({action:action, reason:reason||''})
-  }).then(function(r){return r.json().then(function(d){return {status:r.status,data:d};});})
-    .then(function(res){
-      if(res.status===200&&res.data&&res.data.ok){
-        showToast('已审核','success');
-        openFeedbackQueue();
-        publicPoolCache=null;
-        loadPublicPool(true);
-      }else{
-        showToast((res.data&&res.data.message)||'审核失败','error');
-      }
-    }).catch(function(){showToast('审核失败：网络异常','error');});
 }
 function maybeShowFollowNudge(){
   if(window._followNudgeShown)return;

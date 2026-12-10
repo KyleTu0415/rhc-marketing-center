@@ -43,6 +43,15 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 .nav-group-label + .nav-item{padding-left:28px}
 .fu-input-line{display:flex;align-items:center;gap:8px}
 .cfg-placeholder{margin:0;min-height:88px;font-size:13px;color:var(--color-text-tertiary);line-height:1.7}
+.empty-state{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:48px 24px;gap:6px}
+.empty-state .es-title{font-size:15px;font-weight:700;color:var(--color-text)}
+.loading-state{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:40px 24px;gap:12px;color:var(--color-text-tertiary);font-size:13px}
+.loading-state .spin{width:28px;height:28px;border:3px solid var(--color-border);border-top-color:var(--color-primary);border-radius:50%;animation:rhc-spin .8s linear infinite}
+@keyframes rhc-spin{to{transform:rotate(360deg)}}
+.fq-row{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:12px 0;border-top:1px solid var(--color-border-light);font-size:13px}
+.fq-row:first-child{border-top:none}
+.fq-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;flex-shrink:0}
+.fq-meta{margin-top:4px;color:var(--color-text-secondary);line-height:1.6;word-break:break-all}
 .sidebar-nav .nav-item{display:flex;align-items:center;gap:8px;padding:7px 16px;color:#6B7280;font-size:13px;font-weight:500;cursor:pointer;transition:all var(--transition-fast);border-left:3px solid transparent;text-decoration:none;position:relative}
 .sidebar-nav a.nav-item:hover{text-decoration:none}
 .sidebar-nav .nav-item:hover{background:var(--color-primary-xlight);color:var(--color-primary)}
@@ -252,6 +261,8 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
     <div class="nav-item" data-page="email" onclick="switchPage('email',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg><span>企业邮箱</span></div>
     <div class="nav-group-label">运行开关</div>
     <div class="nav-item" data-page="switches" onclick="switchPage('switches',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="6"/><circle cx="16" cy="12" r="3"/></svg><span>运行开关</span></div>
+    <div class="nav-group-label">反馈审核</div>
+    <div class="nav-item" data-page="review" onclick="switchPage('review',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg><span>反馈审核</span></div>
     <div class="nav-item" data-page="news" onclick="switchPage('news',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/><path d="M18 14h-8"/><path d="M15 18h-5"/><path d="M10 6h8v4h-8V6z"/></svg><span>新闻偏好</span></div>
     <div class="nav-item" data-page="accounts" onclick="switchPage('accounts',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span>账号管理</span></div>
     <div class="nav-item" id="nav-judge" data-page="judge" onclick="judgeToggleNav()" role="button" tabindex="0" aria-expanded="false">
@@ -537,6 +548,18 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
       </div>
     </section>
 
+    <section class="page" id="page-review">
+      <div class="page-header">
+        <div><h2>反馈审核</h2><p>待审的销售反馈在这里逐条处理。处理后条目离开队列。</p></div>
+      </div>
+      <div class="card">
+        <div class="card-header"><h3>待审列表</h3><span class="card-sub" id="fb-queue-sub">待审核</span></div>
+        <div class="card-body" id="fb-queue-body">
+          <div class="loading-state"><div class="spin"></div><div>正在加载待审核反馈…</div></div>
+        </div>
+      </div>
+    </section>
+
     <section class="page" id="page-switches">
       <div class="page-header">
         <div><h2>运行开关</h2></div>
@@ -764,6 +787,7 @@ function switchPage(name,el){
     el.classList.add('active');
   }
   if(name==='followup'&&typeof loadFollowupConfig==='function') loadFollowupConfig();
+  if(name==='review'&&typeof loadFeedbackQueue==='function') loadFeedbackQueue();
   document.querySelector('.content-area').scrollTop=0;
 }
 function num(id){return parseInt(document.getElementById(id).value,10)||0}
@@ -915,6 +939,86 @@ function escHtml(s){
   return String(s==null?'':s).replace(/[&<>"']/g,function(c){
     return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
   });
+}
+var REVIEW_REASONS=['竞对','制造商','非行业','目录站误收'];
+function reviewPick(ld, keys){
+  for(var i=0;i<keys.length;i++){
+    var v=ld?ld[keys[i]]:'';
+    if(v!=null&&String(v).trim()!=='')return String(v).trim();
+  }
+  return '';
+}
+function reviewJs(s){
+  return String(s||'').replace(/\\/g,'\\\\').replace(/'/g,"\\'");
+}
+function loadFeedbackQueue(){
+  var body=document.getElementById('fb-queue-body');
+  if(body)body.innerHTML='<div class="loading-state"><div class="spin"></div><div>正在加载待审核反馈…</div></div>';
+  fetch('/api/leads/feedback-queue',{headers:accAuthHeaders(),cache:'no-store'})
+    .then(function(r){return r.json().then(function(d){return {status:r.status,data:d};});})
+    .then(function(res){
+      if(!(res.status===200&&res.data&&res.data.ok)){
+        if(body)body.innerHTML='<div class="empty-state"><div class="es-title">'+escHtml((res.data&&res.data.message)||'加载失败')+'</div></div>';
+        var sub=document.getElementById('fb-queue-sub');
+        if(sub)sub.textContent='待审核';
+        return;
+      }
+      renderFeedbackQueue(res.data.items||[]);
+    }).catch(function(){
+      if(body)body.innerHTML='<div class="empty-state"><div class="es-title">加载失败</div></div>';
+    });
+}
+function renderFeedbackQueue(items){
+  var body=document.getElementById('fb-queue-body');
+  var sub=document.getElementById('fb-queue-sub');
+  if(sub)sub.textContent='待审核 '+items.length+' 条';
+  if(!body)return;
+  if(!items.length){
+    body.innerHTML='<div class="empty-state"><div class="es-title">暂无待审核反馈</div></div>';
+    return;
+  }
+  body.innerHTML=items.map(function(ld){
+    var rid=reviewPick(ld,['record_id']);
+    var ridJs=reviewJs(rid);
+    var company=reviewPick(ld,['公司机构','公司/机构','线索标题'])||'（未知公司）';
+    var website=reviewPick(ld,['官网']);
+    var site=website?'<a href="'+escHtml(/^https?:\/\//i.test(website)?website:'https://'+website)+'" target="_blank" rel="noopener noreferrer">'+escHtml(website)+'</a>':'—';
+    var reason=reviewPick(ld,['反馈原因']);
+    var meta=[reviewPick(ld,['判型结果'])||'未判型', reviewPick(ld,['反馈结果']), reason||'未填原因', reviewPick(ld,['反馈时间'])].join(' · ');
+    return '<div class="fq-row" id="fq-'+escHtml(rid)+'">'+
+      '<div><strong>'+escHtml(company)+'</strong><div class="fq-meta">'+site+'</div>'+
+      '<div class="fq-meta">'+escHtml(meta)+'</div></div>'+
+      '<div class="fq-actions">'+
+        '<button type="button" class="btn btn-primary btn-sm" onclick="reviewFeedback(\''+ridJs+'\',\'确认\')">确认</button>'+
+        '<button type="button" class="btn btn-outline btn-sm" onclick="reviewFeedback(\''+ridJs+'\',\'改有效\')">改成有效</button>'+
+        '<button type="button" class="btn btn-outline btn-sm" onclick="showReviewReasons(\''+ridJs+'\')">驳回原因</button>'+
+      '</div></div>';
+  }).join('');
+}
+function showReviewReasons(rid){
+  var row=document.getElementById('fq-'+rid);
+  if(!row)return;
+  var box=row.querySelector('.fq-actions');
+  if(!box)return;
+  var ridJs=reviewJs(rid);
+  box.innerHTML=REVIEW_REASONS.map(function(reason){
+    return '<button type="button" class="btn btn-outline btn-sm" onclick="reviewFeedback(\''+ridJs+'\',\'驳回原因\',\''+reviewJs(reason)+'\')">'+escHtml(reason)+'</button>';
+  }).join('');
+}
+function reviewFeedback(rid, action, reason){
+  fetch('/api/leads/'+encodeURIComponent(rid)+'/feedback-review',{
+    method:'POST',
+    headers:Object.assign({'Content-Type':'application/json'},accAuthHeaders()),
+    body:JSON.stringify({action:action, reason:reason||''})
+  }).then(function(r){return r.json().then(function(d){return {status:r.status,data:d};});})
+    .then(function(res){
+      if(res.status===200&&res.data&&res.data.ok){
+        showToast('已审核','success');
+        loadFeedbackQueue();
+      }else{
+        showToast((res.data&&res.data.message)||'审核失败','error');
+      }
+    }).catch(function(){showToast('审核失败：网络异常','error');});
 }
 function roleTag(role){
   if(role==='admin') return '<span class="tag tag-primary">管理员</span>';
