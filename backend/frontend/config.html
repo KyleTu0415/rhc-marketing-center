@@ -222,12 +222,18 @@ td.col-url{width:200px;max-width:200px;overflow:hidden}
 .judge-table-terms,.judge-table-domains,.judge-table-roles{width:100%;table-layout:fixed}
 .judge-table-terms th,.judge-table-terms td,.judge-table-domains th,.judge-table-domains td,
 .judge-table-roles th,.judge-table-roles td{text-align:center;vertical-align:middle}
-.judge-table-terms .judge-col-term,.judge-table-domains .judge-col-domain{width:45%;max-width:none;white-space:normal;overflow-wrap:anywhere}
-.judge-table-terms .judge-col-note,.judge-table-domains .judge-col-note{width:25%;max-width:none;white-space:normal;overflow-wrap:anywhere}
-.judge-table-terms .judge-col-cat,.judge-table-domains .judge-col-list,
-.judge-table-terms .judge-col-on,.judge-table-domains .judge-col-on,
-.judge-table-terms .judge-col-ops,.judge-table-domains .judge-col-ops{width:10%}
-.judge-table-terms .judge-ops,.judge-table-domains .judge-ops{justify-content:center;flex-wrap:nowrap;white-space:nowrap}
+.judge-table-terms .judge-col-idx{width:56px;white-space:nowrap;text-align:center}
+.judge-table-terms .judge-col-term,.judge-table-domains .judge-col-domain{width:auto;max-width:none;white-space:normal;overflow-wrap:anywhere}
+.judge-table-terms td.judge-col-term,.judge-table-terms td.judge-col-note,
+.judge-table-domains td.judge-col-domain,.judge-table-domains td.judge-col-note{text-align:left}
+.judge-table-terms .judge-col-note,.judge-table-domains .judge-col-note{width:240px;max-width:none;white-space:normal;overflow-wrap:anywhere}
+.judge-table-terms .judge-col-cat{width:96px;white-space:nowrap}
+.judge-table-domains .judge-col-list{width:112px;white-space:nowrap}
+.judge-table-terms .judge-col-on,.judge-table-domains .judge-col-on{width:64px;white-space:nowrap;text-align:center}
+.judge-table-terms .judge-col-ops,.judge-table-domains .judge-col-ops{width:188px}
+.judge-table-terms td.judge-ops,.judge-table-domains td.judge-ops{display:table-cell;vertical-align:middle;text-align:center;white-space:nowrap}
+.judge-table-terms td.judge-ops button,.judge-table-domains td.judge-ops button{vertical-align:middle}
+.judge-table-terms td.judge-ops button+button,.judge-table-domains td.judge-ops button+button{margin-left:8px}
 .judge-table-roles .judge-col-id{width:10%;white-space:nowrap;overflow-wrap:normal;word-break:keep-all}
 .judge-table-roles .judge-col-code{width:22%;white-space:nowrap;overflow-wrap:normal;word-break:keep-all}
 .judge-table-roles .judge-col-role-name{width:9%}
@@ -1713,24 +1719,31 @@ function judgeRenderTable(){
   for(var i=0;i<rows.length;i++) if(judgeMatch(rows[i], q)) shown.push(rows[i]);
   var tableFields = [];
   for(var t=0;t<spec.fields.length;t++) if(spec.fields[t].table!==false) tableFields.push(spec.fields[t]);
+  var showIndex = judgeCurrent==='search_terms';
   var tableCls = 'judge-table';
   if(judgeCurrent==='keywords' || judgeCurrent==='search_terms') tableCls += ' judge-table-terms';
   else if(judgeCurrent==='domains') tableCls += ' judge-table-domains';
   else if(judgeCurrent==='roles') tableCls += ' judge-table-roles';
   else if(judgeCurrent==='rules') tableCls += ' judge-table-rules';
   var html = '<table class="'+tableCls+'"><thead><tr>';
+  if(showIndex) html += '<th class="judge-col-idx">编号</th>';
   for(var c=0;c<tableFields.length;c++){
     var thCls = judgeColClass(tableFields[c].name);
     html += '<th'+(thCls?' class="'+thCls+'"':'')+'>'+escHtml(tableFields[c].name)+'</th>';
   }
   var judgeWrite = canManageConfig();
   html += (judgeWrite?'<th class="judge-col-ops">操作</th>':'')+'</tr></thead><tbody>';
+  var colCount = tableFields.length + (showIndex?1:0) + (judgeWrite?1:0);
   if(!shown.length){
-    html += '<tr><td class="judge-empty" colspan="'+(tableFields.length+(judgeWrite?1:0))+'">没有匹配的记录</td></tr>';
+    html += '<tr><td class="judge-empty" colspan="'+colCount+'">没有匹配的记录</td></tr>';
   }
   for(var r=0;r<shown.length;r++){
     var row = shown[r];
     html += '<tr class="'+(row['启用']?'':'judge-row-off')+'">';
+    if(showIndex){
+      var rowNo = r + 1;
+      html += '<td class="judge-col-idx">'+(rowNo<10?'0'+rowNo:String(rowNo))+'</td>';
+    }
     for(var k=0;k<tableFields.length;k++){
       var f = tableFields[k];
       var val = f.type==='checkbox' ? (row[f.name] ? '是' : '否') : (row[f.name]==null?'':row[f.name]);
