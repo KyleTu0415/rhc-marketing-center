@@ -1620,9 +1620,9 @@ function judgeRenderTable(){
       var f = tableFields[k];
       var val = f.type==='checkbox' ? (row[f.name] ? '是' : '否') : (row[f.name]==null?'':row[f.name]);
       var tdCls = judgeColClass(f.name);
-      var shown = escHtml(val);
-      if(f.name==='域名') shown = '<span class="cell-ellipsis" title="'+escHtml(val)+'">'+shown+'</span>';
-      html += '<td'+(tdCls?' class="'+tdCls+'"':'')+'>'+shown+'</td>';
+      var cellHtml = escHtml(val);
+      if(f.name==='域名') cellHtml = '<span class="cell-ellipsis" title="'+escHtml(val)+'">'+cellHtml+'</span>';
+      html += '<td'+(tdCls?' class="'+tdCls+'"':'')+'>'+cellHtml+'</td>';
     }
     var rid = escHtml(row.record_id);
     var busy = judgeBusyRecord === row.record_id;
