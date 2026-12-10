@@ -212,7 +212,17 @@ td.col-url{width:200px;max-width:200px;overflow:hidden}
 .nav-judge-sub .nav-item{padding-left:40px;font-size:14px;font-weight:500}
 .nav-judge-sub .nav-item::before{content:'';width:4px;height:4px;border-radius:50%;background:currentColor;opacity:.75;flex-shrink:0}
 .nav-group .nav-item{padding-left:28px}
-#nav-judge{margin-top:8px}
+#nav-judge{
+  margin-top:0;
+  padding:12px 16px 2px;
+  border-left:none;
+  background:transparent;
+  color:var(--color-text-tertiary);
+  font-size:11px;
+  font-weight:700;
+  letter-spacing:.4px;
+}
+#nav-judge .nav-icon{display:none}
 .judge-toolbar{display:flex;align-items:center;gap:10px;margin-bottom:12px}
 .judge-toolbar input{width:220px}
 .judge-filter{width:120px;height:34px;padding:0 8px;border-radius:var(--radius-sm)}
@@ -281,7 +291,7 @@ td.col-url{width:200px;max-width:200px;overflow:hidden}
       <div class="nav-group-label">搜索配置</div>
       <div class="nav-item" data-page="judge" data-judge="search_terms" onclick="judgeNavPick('search_terms')" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><span>搜索词表</span></div>
     </div>
-    <div class="nav-item" id="nav-judge" data-page="judge" onclick="judgeToggleNav()" role="button" tabindex="0" aria-expanded="false">
+    <div class="nav-group-label nav-item" id="nav-judge" data-page="judge" onclick="judgeToggleNav()" role="button" tabindex="0" aria-expanded="false">
       <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
         <path d="M9 11l3 3L22 4"/>
         <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>

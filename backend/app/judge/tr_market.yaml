@@ -17,83 +17,42 @@ terms:
   # 角色词组合（土耳其语）：产品词 × 角色词，带不带 veteriner/hayvan 前缀
   role_combo:
     - anestezi cihazları distribütör
-    - anestezi cihazları tedarikçi
     - anestezi cihazı ithalatçı
-    - anestezi cihazı satış
     - veteriner anestezi distribütör
     - veteriner anestezi ithalatçı
     - veteriner anestezi satış
-    - anestezi cihazları medikal
     - anestezi iş istasyonu medikal
-    - veteriner anestezi cihazları
-    - veteriner anestezi cihazı
     - veteriner anestezi sistemleri
-    - veteriner inhalasyon anestezi cihazı
-    - veteriner anestezi cihazı distribütör
     - veteriner anestezi cihazı bayi
-    - veteriner anestezi cihazı ithalatçı
-    - veteriner anestezi cihazı tedarikçi
     - veteriner anestezi cihazı toptancı
-    - veteriner anestezi makinesi distribütör
-    - veteriner anestezi makinesi bayi
-    - veteriner anestezi makinesi ithalatçı
-    - veteriner anestezi makinesi tedarikçi
-    - veteriner anestezi makinesi toptancı
-    - hayvan anestezi cihazı distribütör
     - hayvan anestezi cihazı bayi
-    - hayvan anestezi cihazı ithalatçı
-    - hayvan anestezi cihazı tedarikçi
     - hayvan anestezi cihazı toptancı
-    - veteriner tıbbi cihaz distribütör
     - veteriner ekipman distribütör
     - hayvan sağlığı ürünleri distribütör
-    - veteriner malzeme bayi
-    - veteriner monitör distribütör
-    - veteriner ekipman tedarikçi
 
   # 英语补充：用来捞国际站和土耳其公司的英文页面
   english:
     - Turkey anaesthesia equipment supplier
-    - Turkey anesthesia machine distributor
     - Turkey veterinary anesthesia equipment distributor
     - Veterinary anesthesia machine manufacturer
-    - Anesthesia Vaporizer
-    - Anesthetic equipment
-    - anesthetic product
     - Isuflurane Vaporizer
     - Laboratory anesthesia machine
-    - Sevoflurane Vaporizer
-    - Veterinary anesthesia equipment
-    - Veterinary anesthesia machine
-    - Veterinary anesthesia solution
     - Veterinary Anesthesia Ventilator
-    - Veterinary anesthesia workstation
-    - Veterinary anesthetic ventilator
     - Veterinary gas anesthesia system
-    - veterinary anesthesia distributor Turkey
     - veterinary anesthesia equipment supplier Turkey
-    - veterinary distributor Turkey
     - veterinary equipment importer Turkey
-    - veterinary anesthesia dealer Turkey
-    - veterinary medical device distributor Turkey
 
   # 竞品型号：土耳其市场在卖的麻醉机型号，搜型号能直接找到代理
   competitor_model:
     - AM70 veterinary anesthesia machine
     - ARK7 veterinary anesthesia machine
-    - V5 vet anesthesia machine
     - Venar-25 veterinary anesthesia machine
-    - Veta5 veterinary anesthesia machine
 
   # 动物细分：猫、牛、马，客户按动物分科室
   animal:
     - Animal anesthesia machine
     - Animal Anesthesia Ventilator
-    - Equine anesthesia machine
-    - Large Animal Anesthesia Machine
     - Small Animal Anesthesia Machine
-    - animal health distributor Turkey
-    - equine anesthesia distributor Turkey
     - kedi anestezi cihazı distribütör
     - sığır anestezi cihazı ithalatçı
 
@@ -103,7 +62,48 @@ deprecated_terms:
   - medikal veteriner
   - insan ve hayvan sağlığı
   - beşeri ve veteriner
-deprecated_reason: 22 个独有域名全是新闻、政府、协会、法规站，零客户，已验证无效
+  - anestezi cihazları tedarikçi
+  - anestezi cihazı satış
+  - anestezi cihazları medikal
+  - veteriner anestezi cihazları
+  - veteriner anestezi cihazı
+  - veteriner inhalasyon anestezi cihazı
+  - veteriner anestezi cihazı distribütör
+  - veteriner anestezi cihazı ithalatçı
+  - veteriner anestezi cihazı tedarikçi
+  - veteriner anestezi makinesi distribütör
+  - veteriner anestezi makinesi bayi
+  - veteriner anestezi makinesi ithalatçı
+  - veteriner anestezi makinesi tedarikçi
+  - veteriner anestezi makinesi toptancı
+  - hayvan anestezi cihazı distribütör
+  - hayvan anestezi cihazı ithalatçı
+  - hayvan anestezi cihazı tedarikçi
+  - veteriner tıbbi cihaz distribütör
+  - veteriner malzeme bayi
+  - veteriner monitör distribütör
+  - veteriner ekipman tedarikçi
+  - Turkey anesthesia machine distributor
+  - Anesthesia Vaporizer
+  - Anesthetic equipment
+  - anesthetic product
+  - Sevoflurane Vaporizer
+  - Veterinary anesthesia equipment
+  - Veterinary anesthesia machine
+  - Veterinary anesthesia solution
+  - Veterinary anesthesia workstation
+  - Veterinary anesthetic ventilator
+  - veterinary anesthesia distributor Turkey
+  - veterinary distributor Turkey
+  - veterinary anesthesia dealer Turkey
+  - veterinary medical device distributor Turkey
+  - V5 vet anesthesia machine
+  - Veta5 veterinary anesthesia machine
+  - Equine anesthesia machine
+  - Large Animal Anesthesia Machine
+  - animal health distributor Turkey
+  - equine anesthesia distributor Turkey
+deprecated_reason: 22 个独有域名全是新闻、政府、协会、法规站，零客户，已验证无效；2026-12-02 全量验证 71 词：41 词新线索贡献为 0（10 词无结果、31 词结果全与存量重复），挪入停用；2026-12-08 移出 terms
 
 # ============ 域名判断名单 ============
 # 土耳其本地公司但不用 .tr 的，必须列进来，否则会落到「境外其他」
