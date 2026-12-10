@@ -238,6 +238,17 @@ td.col-url{width:200px;max-width:200px;overflow:hidden}
 .judge-table-roles td.judge-ops{display:table-cell;vertical-align:middle;text-align:center;white-space:nowrap}
 .judge-table-roles td.judge-ops button{vertical-align:middle}
 .judge-table-roles td.judge-ops button+button{margin-left:8px}
+.judge-table-rules{width:100%;table-layout:fixed}
+.judge-table-rules th,.judge-table-rules td{vertical-align:middle}
+.judge-table-rules .judge-col-id{width:100px;white-space:nowrap;overflow-wrap:normal;word-break:keep-all}
+.judge-table-rules .judge-col-rule-name{width:15%}
+.judge-table-rules .judge-col-judge{width:96px;white-space:nowrap;overflow-wrap:normal;word-break:keep-all}
+.judge-table-rules .judge-col-criteria{width:auto;white-space:normal;overflow-wrap:anywhere}
+.judge-table-rules .judge-col-sort,.judge-table-rules .judge-col-on{width:64px;white-space:nowrap;text-align:center}
+.judge-table-rules .judge-col-ops{width:188px}
+.judge-table-rules td.judge-ops{display:table-cell;vertical-align:middle;text-align:center;white-space:nowrap}
+.judge-table-rules td.judge-ops button{vertical-align:middle}
+.judge-table-rules td.judge-ops button+button{margin-left:8px}
 .nav-group .nav-item{padding-left:28px}
 .judge-toolbar{display:flex;align-items:center;gap:10px;margin-bottom:12px}
 .judge-toolbar input{width:220px}
@@ -1707,6 +1718,7 @@ function judgeRenderTable(){
   if(judgeCurrent==='keywords' || judgeCurrent==='search_terms') tableCls += ' judge-table-terms';
   else if(judgeCurrent==='domains') tableCls += ' judge-table-domains';
   else if(judgeCurrent==='roles') tableCls += ' judge-table-roles';
+  else if(judgeCurrent==='rules') tableCls += ' judge-table-rules';
   var html = '<table class="'+tableCls+'"><thead><tr>';
   for(var c=0;c<tableFields.length;c++){
     var thCls = judgeColClass(tableFields[c].name);
