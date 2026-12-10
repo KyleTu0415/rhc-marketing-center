@@ -151,7 +151,7 @@ def _verify_token(token: str) -> Optional[dict]:
         users = _get_users()
         u = users.get(username)
         if u:
-            return {"username": username, "role": u["role"], "name": u["name"]}
+            return _public_user(username, u)
         return None
     except Exception:
         return None
@@ -211,6 +211,41 @@ def _auth_display_name(user_info) -> str:
         return ""
     return (user_info.get("name") or user_info.get("username") or "").strip()
 
+def _mask_mailbox_code(code) -> str:
+    """授权码只回显掩码。短于等于 4 位全掩码，否则保留尾四位。"""
+    text = str(code or "").strip()
+    if not text:
+        return ""
+    if len(text) <= 4:
+        return "********"
+    return "********" + text[-4:]
+
+def _mailbox_code_kept(submitted, stored) -> bool:
+    """空串、纯星号或与当前掩码一致时，保留已存授权码。"""
+    text = str(submitted or "").strip()
+    stored_text = str(stored or "").strip()
+    if not text or set(text) <= {"*"}:
+        return True
+    return bool(stored_text) and text == _mask_mailbox_code(stored_text)
+
+def _mailbox_public(user) -> dict:
+    address = str((user or {}).get("email_address") or "").strip()
+    code = str((user or {}).get("email_auth_code") or "").strip()
+    return {
+        "email_bound": bool(address and code),
+        "email_address": address,
+        "email_auth_masked": _mask_mailbox_code(code),
+    }
+
+def _public_user(username, user) -> dict:
+    info = {
+        "username": username,
+        "role": (user or {}).get("role") or "sales",
+        "name": (user or {}).get("name") or username,
+    }
+    info.update(_mailbox_public(user))
+    return info
+
 class LoginRequest(BaseModel):
     username: str = ""
     password: str = ""
@@ -237,7 +272,7 @@ async def api_auth_login(req: LoginRequest):
     resp = JSONResponse({
         "ok": True,
         "token": token,
-        "user": {"username": username, "role": user["role"], "name": user["name"]},
+        "user": _public_user(username, user),
     })
     # Also set cookie for convenience
     resp.set_cookie(
@@ -477,6 +512,7 @@ ACCOUNT_TABLE_NAME = "系统账号"
 _ACCOUNT_CACHE_TTL = 60  # 账号列表内存缓存秒数，避免每次登录都调飞书 API
 
 _account_table_id = None
+_account_mailbox_ready = False
 _users_cache = {"data": None, "ts": 0.0}
 
 def _feishu_api(method, path, payload=None, timeout=15):
@@ -521,6 +557,8 @@ def _ensure_account_table():
              {"name": "sysadmin"}, {"name": "admin"}, {"name": "sales"}, {"name": "viewer"}]}},
         {"field_name": "启用", "type": 3,     # 单选：是/否
          "property": {"options": [{"name": "是"}, {"name": "否"}]}},
+        {"field_name": "email_address", "type": 1},
+        {"field_name": "email_auth_code", "type": 1},
     ]
     resp = _feishu_api("POST", f"/bitable/v1/apps/{FEISHU_ATK}/tables",
                        {"table": {"name": ACCOUNT_TABLE_NAME,
@@ -529,8 +567,25 @@ def _ensure_account_table():
     _account_table_id = resp.get("data", {}).get("table_id")
     if not _account_table_id:
         raise RuntimeError(f"创建「{ACCOUNT_TABLE_NAME}」表失败: {resp}")
-    print(f"[auth] 已创建飞书账号表「{ACCOUNT_TABLE_NAME}」: {_account_table_id}")
+    print(f"[auth] 已创建飞书账号表「{ACCOUNT_TABLE_NAME}」")
     return _account_table_id
+
+def _ensure_account_mailbox_fields(tid):
+    """账号表补邮箱地址、邮箱授权码。已有则跳过，不改已有字段。"""
+    global _account_mailbox_ready
+    if _account_mailbox_ready:
+        return
+    resp = _feishu_api(
+        "GET", f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/fields?page_size=100")
+    names = {f.get("field_name", "") for f in resp.get("data", {}).get("items", [])}
+    for name in ("email_address", "email_auth_code"):
+        if name in names:
+            continue
+        _feishu_api(
+            "POST", f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/fields",
+            {"field_name": name, "type": 1})
+        print(f"[auth] 账号表补字段 {name}")
+    _account_mailbox_ready = True
 
 def _seed_accounts_if_empty(tid):
     """表为空时写入种子账号（与兜底 USERS 一致：ella / Ella / sysadmin / 启用）。"""
@@ -547,6 +602,7 @@ def _seed_accounts_if_empty(tid):
 def _fetch_users_from_feishu():
     """从飞书「系统账号」表读取全部账号，返回 {username: {password,role,name,enabled}}。"""
     tid = _ensure_account_table()
+    _ensure_account_mailbox_fields(tid)
     _seed_accounts_if_empty(tid)
     users = {}
     page_token = None
@@ -576,6 +632,8 @@ def _fetch_users_from_feishu():
                 "enabled": enabled != "否",
                 # 飞书记录 ID，账号管理改/删使用；内部字段，不参与登录比对
                 "_record_id": it.get("record_id", ""),
+                "email_address": _tv(fl.get("email_address")).strip(),
+                "email_auth_code": _tv(fl.get("email_auth_code")).strip(),
             }
         if not data.get("has_more"):
             break
@@ -3150,8 +3208,8 @@ async def api_mails_confirm(req: MailConfirmRequest, request: Request):
 
 @app.post("/api/mails/sync")
 async def api_mails_sync(request: Request):
-    """IMAP 拉取最近 30 天收件箱邮件落库（按邮箱关联线索/客户，消息ID 去重）。
-    邮箱未配置返回 503。需登录。观察者只读。"""
+    """IMAP 拉取当前登录人绑定邮箱的近 30 天收件。
+    未绑定返回 503，文案为「请先在配置中心绑定邮箱」。需登录。"""
     user_info, err = _business_auth(request)
     if err:
         return err
@@ -3160,7 +3218,12 @@ async def api_mails_sync(request: Request):
         return blocked
     try:
         from app import business
-        result = business.sync_inbox()
+        users = _get_users()
+        me = users.get(user_info.get("username") or "") or {}
+        result = business.sync_inbox(
+            me.get("email_address") or "",
+            me.get("email_auth_code") or "",
+        )
         return {"ok": True, **result}
     except business.EmailNotConfigured as e:
         return JSONResponse(
@@ -3387,10 +3450,94 @@ async def api_followup_settings(request: Request):
         return JSONResponse({"ok": False, "message": f"跟进规则读取失败：{e}"}, status_code=502)
 
 
+class MyMailboxRequest(BaseModel):
+    email_address: str = ""
+    email_auth_code: str = ""
+
+
+@app.put("/api/settings/my-mailbox")
+async def api_my_mailbox(req: MyMailboxRequest, request: Request):
+    """当前登录人读写自己的邮箱绑定。三档都可以。空地址表示解除绑定。"""
+    user_info, err = _business_auth(request)
+    if err:
+        return err
+    username = user_info.get("username") or ""
+    users = _get_users(force_refresh=True)
+    me = users.get(username)
+    if not me or not me.get("_record_id"):
+        return JSONResponse(
+            {"ok": False, "message": "当前账号不在系统账号表中，无法绑定邮箱"},
+            status_code=400)
+    address = (req.email_address or "").strip()
+    stored = str(me.get("email_auth_code") or "").strip()
+    if not address:
+        fields = {"email_address": "", "email_auth_code": ""}
+    else:
+        code = stored if _mailbox_code_kept(req.email_auth_code, stored) else (req.email_auth_code or "").strip()
+        if not code:
+            return JSONResponse({"ok": False, "message": "请填写邮箱授权码"}, status_code=400)
+        fields = {"email_address": address, "email_auth_code": code}
+    try:
+        tid = _ensure_account_table()
+        _feishu_api(
+            "PUT",
+            f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records/{me['_record_id']}",
+            {"fields": fields})
+        _invalidate_users_cache()
+    except Exception as e:
+        print(f"[mailbox] 保存邮箱绑定失败: {e}")
+        return JSONResponse({"ok": False, "message": f"邮箱绑定保存失败：{e}"}, status_code=502)
+    fresh = _get_users().get(username) or {}
+    return {"ok": True, "user": _public_user(username, fresh)}
+
+
+@app.get("/api/settings/mail-servers")
+async def api_mail_servers(request: Request):
+    """全局 SMTP/IMAP 四参数。仅系统管理员。"""
+    user_info, err = _business_auth(request)
+    if err:
+        return err
+    denied = _require_role(user_info, ("sysadmin",), "仅系统管理员可查看服务器参数")
+    if denied:
+        return denied
+    try:
+        from app import business
+        return {"ok": True, "servers": business.get_mail_server_settings()}
+    except Exception as e:
+        print(f"[mailbox] 读取服务器参数失败: {e}")
+        return JSONResponse({"ok": False, "message": f"服务器参数读取失败：{e}"}, status_code=502)
+
+
+@app.get("/api/settings/mailbox-bindings")
+async def api_mailbox_bindings(request: Request):
+    """全员绑定状态。只含用户名、角色、是否已绑，不含邮箱和授权码。仅系统管理员。"""
+    user_info, err = _business_auth(request)
+    if err:
+        return err
+    denied = _require_role(user_info, ("sysadmin",), "仅系统管理员可查看邮箱绑定状态")
+    if denied:
+        return denied
+    try:
+        users = _get_users(force_refresh=True)
+    except Exception as e:
+        print(f"[mailbox] 读取绑定状态失败: {e}")
+        return JSONResponse({"ok": False, "message": f"绑定状态读取失败：{e}"}, status_code=502)
+    items = []
+    for uname, u in users.items():
+        address = str(u.get("email_address") or "").strip()
+        code = str(u.get("email_auth_code") or "").strip()
+        items.append({
+            "username": uname,
+            "role": u.get("role") or "sales",
+            "bound": bool(address and code),
+        })
+    items.sort(key=lambda item: item["username"].lower())
+    return {"ok": True, "items": items}
+
+
 @app.get("/api/config")
 async def api_config_get(request: Request):
-    """系统配置读取。敏感项（邮箱授权码）仅 admin 返回，
-    非 admin 以 ******** 掩码回显（用于判断是否已配置）。需登录。"""
+    """系统配置读取。个人邮箱凭证不在这里下发。需登录，管理员可见。"""
     user_info, err = _business_auth(request)
     if err:
         return err
@@ -3410,7 +3557,7 @@ async def api_config_get(request: Request):
 
 @app.put("/api/config")
 async def api_config_update(req: ConfigUpdateRequest, request: Request):
-    """系统配置写入（仅 admin）。授权码传空串表示不修改（保留原值）。"""
+    """系统配置写入（管理员）。服务器四参数仅系统管理员；全局邮箱两键不再写入。"""
     user_info, err = _business_auth(request)
     if err:
         return err
@@ -3419,13 +3566,19 @@ async def api_config_update(req: ConfigUpdateRequest, request: Request):
     try:
         from app import business
         items = req.items or {}
+        touched_server = any(
+            (k or "").strip() in business.MAIL_SERVER_KEYS for k in items)
+        if touched_server and canonical_role(user_info.get("role")) != "sysadmin":
+            return JSONResponse(
+                {"ok": False, "message": "仅系统管理员可修改服务器参数"},
+                status_code=403)
         # 读取现有明文配置：授权码为掩码/空时保留原值，避免被 ******** 覆盖
         existing = business.get_config(include_sensitive=True)
         saved = []
         fallback = []
         for k, v in items.items():
             k = (k or "").strip()
-            if not k:
+            if not k or k in business.FROZEN_MAILBOX_KEYS:
                 continue
             v = v if isinstance(v, str) else str(v)
             if k in business.SENSITIVE_CONFIG_KEYS and (not v or v == "********"):

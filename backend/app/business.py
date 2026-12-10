@@ -60,6 +60,10 @@ EMAIL_CONFIG_DEFAULTS = {
     "email_auth_code": "",
 }
 SENSITIVE_CONFIG_KEYS = {"email_auth_code"}
+# 个人邮箱凭证在系统账号行。这四个键仍是全员共用的服务器参数。
+MAIL_SERVER_KEYS = ("smtp_host", "smtp_port", "imap_host", "imap_port")
+# 系统配置里的同名键只留作回滚备份，配置接口与收件同步都不再读写。
+FROZEN_MAILBOX_KEYS = ("email_address", "email_auth_code")
 # 跟进规则默认值。配置表缺键、空值、0、负数或非数字时回退到这里。
 FOLLOWUP_CONFIG_DEFAULTS = {
     "followup_reply_hours": "24",
@@ -569,11 +573,16 @@ def get_config(include_sensitive: bool):
     out = dict(EMAIL_CONFIG_DEFAULTS)
     for k, v in rows.items():
         out[k] = v["value"]
+    # 全局邮箱地址/授权码留在表里作回滚备份，配置接口不再下发。
+    for frozen in FROZEN_MAILBOX_KEYS:
+        out.pop(frozen, None)
     if not include_sensitive:
         for k in SENSITIVE_CONFIG_KEYS:
             if out.get(k):
                 out[k] = "********"  # 已配置但不明文回传
-    out["_configured_keys"] = sorted(k for k, v in rows.items() if v.get("value"))
+    out["_configured_keys"] = sorted(
+        k for k, v in rows.items()
+        if v.get("value") and k not in FROZEN_MAILBOX_KEYS)
     return out
 
 
@@ -721,7 +730,8 @@ def save_mail_rules(rules: dict) -> dict:
 
 
 def get_email_settings():
-    """取真实邮箱配置（含授权码明文，仅服务端发信/收信用）。
+    """发信 SMTP 回退仍读系统配置里的全局邮箱（/api/mails/send）。
+    收件同步不再走这里，改读当前登录人的账号行。
     未配置邮箱地址或授权码时返回 None。"""
     try:
         rows = _config_rows()
@@ -732,6 +742,21 @@ def get_email_settings():
         cfg[k] = v["value"]
     if not cfg.get("email_address") or not cfg.get("email_auth_code"):
         return None
+    return cfg
+
+
+def get_mail_server_settings():
+    """SMTP/IMAP 主机与端口。仍读系统配置，空值回退 QQ 邮箱默认。"""
+    try:
+        rows = _config_rows()
+    except Exception:
+        rows = {}
+    cfg = {key: EMAIL_CONFIG_DEFAULTS[key] for key in MAIL_SERVER_KEYS}
+    for key in MAIL_SERVER_KEYS:
+        row = rows.get(key) if isinstance(rows, dict) else None
+        value = (row or {}).get("value") if isinstance(row, dict) else ""
+        if str(value or "").strip():
+            cfg[key] = str(value).strip()
     return cfg
 
 
@@ -896,13 +921,16 @@ def _message_plain_text(msg) -> str:
     return _html_to_text(html_part)
 
 
-def sync_inbox():
+def sync_inbox(email_address: str = "", email_auth_code: str = ""):
     """IMAP 拉取最近 30 天收件箱邮件，落「邮件记录」。
+    凭证来自当前登录人的账号行；服务器参数仍用全局配置。
     按发件人邮箱匹配线索「联系邮箱」/客户「邮箱」自动关联；消息ID 去重。
-    返回 {"synced": n, "skipped": n}。邮箱未配置抛 EmailNotConfigured。"""
-    cfg = get_email_settings()
-    if not cfg:
-        raise EmailNotConfigured("邮箱未配置，请管理员在配置中心填写授权码")
+    返回 {"synced": n, "skipped": n}。未绑定抛 EmailNotConfigured。"""
+    address = (email_address or "").strip()
+    auth_code = (email_auth_code or "").strip()
+    if not address or not auth_code:
+        raise EmailNotConfigured("请先在配置中心绑定邮箱")
+    server = get_mail_server_settings()
     # 同步前确保邮件记录表存在（写路径，允许建表）；读取已有消息ID 集合（去重）
     existing = set()
     try:
@@ -932,10 +960,10 @@ def sync_inbox():
         print(f"[business] 客户索引失败: {e}")
 
     synced = skipped = 0
-    port = int(cfg.get("imap_port") or 993)
-    conn = imaplib.IMAP4_SSL(cfg["imap_host"], port)
+    port = int(server.get("imap_port") or 993)
+    conn = imaplib.IMAP4_SSL(server["imap_host"], port)
     try:
-        conn.login(cfg["email_address"], cfg["email_auth_code"])
+        conn.login(address, auth_code)
         conn.select("INBOX", readonly=True)
         since = (datetime.now(CST) - timedelta(days=30)).strftime("%d-%b-%Y")
         typ, data = conn.search(None, f'(SINCE {since})')
@@ -971,7 +999,7 @@ def sync_inbox():
             fields = {
                 "方向": "收件",
                 "发件人邮箱": frm_addr,
-                "收件人邮箱": to_addr or cfg["email_address"],
+                "收件人邮箱": to_addr or address,
                 "关联线索": lead_id,
                 "关联客户": customer_id,
                 "主题": subject[:200],
