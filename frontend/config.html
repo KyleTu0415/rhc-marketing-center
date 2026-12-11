@@ -218,7 +218,6 @@ td.col-url{width:200px;max-width:200px;overflow:hidden}
 .fq-table th,.fq-table td{text-align:center;vertical-align:middle}
 .fq-table td.fq-actions,.judge-ops{display:flex;justify-content:flex-end;align-items:center;gap:8px;flex-wrap:wrap}
 .fq-table td.fq-actions{justify-content:center}
-#email-bindings-section .data-table th,#email-bindings-section .data-table td{text-align:center;vertical-align:middle}
 .judge-table-terms,.judge-table-domains,.judge-table-roles{width:100%;table-layout:fixed}
 .judge-table-terms th,.judge-table-terms td,.judge-table-domains th,.judge-table-domains td,
 .judge-table-roles th,.judge-table-roles td{text-align:center;vertical-align:middle}
@@ -408,7 +407,6 @@ td.col-url{width:200px;max-width:200px;overflow:hidden}
             </div>
           </div>
           <div class="rule-group" id="email-server-section">
-            <div class="rule-group-title">服务器参数（全局）</div>
             <div class="rule-group-title">SMTP</div>
             <div class="rule-rows">
               <div class="rule-row"><span class="rule-label">SMTP 服务器</span><input class="em-input" type="text" id="em-smtp-host" placeholder="smtp.qq.com"></div>
@@ -424,19 +422,6 @@ td.col-url{width:200px;max-width:200px;overflow:hidden}
             <div class="sb-actions" style="margin-left:auto">
               <button class="btn btn-primary" id="btn-save-email" onclick="saveEmailSettings()">保存设置</button>
             </div>
-          </div>
-        </div>
-      </div>
-      <div id="email-bindings-section" style="display:none">
-        <div class="card">
-          <div class="card-header"><h3>绑定状态</h3><span class="card-sub" id="mailbox-bind-count"></span></div>
-          <div class="card-body acc-wrap">
-            <table class="data-table">
-              <thead>
-                <tr><th>用户名</th><th>角色</th><th>绑定</th></tr>
-              </thead>
-              <tbody id="mailbox-bind-tbody"></tbody>
-            </table>
           </div>
         </div>
       </div>
@@ -559,11 +544,12 @@ td.col-url{width:200px;max-width:200px;overflow:hidden}
               <col style="width:18%">
               <col style="width:16%">
               <col style="width:16%">
-              <col style="width:14%">
-              <col style="width:36%">
+              <col style="width:10%">
+              <col style="width:12%">
+              <col style="width:28%">
             </colgroup>
             <thead>
-              <tr><th class="acc-name">姓名</th><th>用户名</th><th>角色</th><th>状态</th><th>操作</th></tr>
+              <tr><th class="acc-name">姓名</th><th>用户名</th><th>角色</th><th>邮箱绑定</th><th>状态</th><th>操作</th></tr>
             </thead>
             <tbody id="accounts-tbody"></tbody>
           </table>
@@ -1072,29 +1058,52 @@ function initAccounts(){
     .catch(function(){ window.location.href='login.html'; });
 }
 
+var MAILBOX_BINDS = null;
 function loadAccounts(){
   var tbody = document.getElementById('accounts-tbody');
-  tbody.innerHTML = '<tr><td class="cell-empty" colspan="5">正在加载账号…</td></tr>';
-  fetch('/api/admin/accounts',{headers:accAuthHeaders()})
+  tbody.innerHTML = '<tr><td class="cell-empty" colspan="6">正在加载账号…</td></tr>';
+  var accountsP = fetch('/api/admin/accounts',{headers:accAuthHeaders()})
     .then(function(r){return r.json();})
     .then(function(d){
-      if(!d||!d.ok){
-        tbody.innerHTML = '<tr><td class="cell-empty" colspan="5">'+escHtml(d&&d.message?d.message:'账号列表加载失败')+'</td></tr>';
-        return;
-      }
-      ACCOUNT_LIST = d.items||[];
-      renderAccounts();
+      if(!d||!d.ok) return {ok:false, message:(d&&d.message)||'账号列表加载失败'};
+      return {ok:true, items:d.items||[]};
     })
-    .catch(function(e){
-      tbody.innerHTML = '<tr><td class="cell-empty" colspan="5">网络异常，账号列表加载失败</td></tr>';
-    });
+    .catch(function(){ return {ok:false, network:true}; });
+  var bindsP = fetch('/api/settings/mailbox-bindings',{headers:accAuthHeaders(),cache:'no-store'})
+    .then(function(r){return r.json();})
+    .then(function(d){
+      if(!d||!d.ok) return null;
+      var map = {};
+      (d.items||[]).forEach(function(item){
+        if(item && item.username) map[item.username] = !!item.bound;
+      });
+      return map;
+    })
+    .catch(function(){ return null; });
+  Promise.all([accountsP, bindsP]).then(function(res){
+    var accounts = res[0];
+    if(!accounts.ok){
+      var msg = accounts.network ? '网络异常，账号列表加载失败' : (accounts.message||'账号列表加载失败');
+      tbody.innerHTML = '<tr><td class="cell-empty" colspan="6">'+escHtml(msg)+'</td></tr>';
+      return;
+    }
+    ACCOUNT_LIST = accounts.items;
+    MAILBOX_BINDS = res[1];
+    renderAccounts();
+  });
+}
+function accountBindCell(username){
+  if(!MAILBOX_BINDS || !Object.prototype.hasOwnProperty.call(MAILBOX_BINDS, username)) return '—';
+  return MAILBOX_BINDS[username]
+    ? '<span class="tag tag-success">已绑</span>'
+    : '<span class="tag tag-gray">未绑</span>';
 }
 
 function renderAccounts(){
   var writeAcc = canWriteAccounts();
   var tbody = document.getElementById('accounts-tbody');
   if(!ACCOUNT_LIST.length){
-    tbody.innerHTML = '<tr><td class="cell-empty" colspan="5">暂无账号</td></tr>';
+    tbody.innerHTML = '<tr><td class="cell-empty" colspan="6">暂无账号</td></tr>';
     return;
   }
   var html='';
@@ -1121,6 +1130,7 @@ function renderAccounts(){
       + '<td class="acc-name">'+nameCell+'</td>'
       + '<td>'+escHtml(a.username)+'</td>'
       + '<td class="col-mid">'+roleTag(a.role)+'</td>'
+      + '<td class="col-mid">'+accountBindCell(a.username)+'</td>'
       + '<td class="col-mid">'+statusTag+'</td>'
       + '<td class="col-ops">'+actions+'</td>'
       + '</tr>';
@@ -1234,15 +1244,13 @@ function deleteAccount(recordId){
 }
 
 /* ============================================================
- * 邮箱管理：绑定与服务器参数同一张卡片。服务器参数三档可见，
- * 仅系统管理员可改；绑定总览仍仅系统管理员。
+ * 邮箱管理：我的邮箱与服务器参数同一张卡片。服务器参数三档可见，
+ * 仅系统管理员可改。
  * ============================================================ */
 var MAILBOX_MASK = '';
 function setEmailVal(id, v){ var el=document.getElementById(id); if(el) el.value=v||''; }
 function applyMailboxSections(){
   var sys = !!(CURRENT_USER && CURRENT_USER.role==='sysadmin');
-  var binds = document.getElementById('email-bindings-section');
-  if(binds) binds.style.display = sys ? '' : 'none';
   ['em-smtp-host','em-smtp-port','em-imap-host','em-imap-port'].forEach(function(id){
     var el=document.getElementById(id);
     if(el) el.disabled=!sys;
@@ -1270,7 +1278,6 @@ function loadEmailConfig(){
       if(hint) hint.style.display=u.email_bound ? 'none' : '';
       applyMailboxSections();
       loadMailServers();
-      if(u.role==='sysadmin') loadMailboxBindings();
     })
     .catch(function(){});
 }
@@ -1346,35 +1353,6 @@ function loadMailServers(){
     })
     .catch(function(){});
 }
-function loadMailboxBindings(){
-  var tbody=document.getElementById('mailbox-bind-tbody');
-  if(!tbody) return;
-  fetch('/api/settings/mailbox-bindings',{headers:accAuthHeaders(),cache:'no-store'})
-    .then(function(r){return r.json();})
-    .then(function(d){
-      if(!d||!d.ok){
-        tbody.innerHTML='<tr><td class="cell-empty" colspan="3">'+escHtml(d&&d.message?d.message:'绑定状态加载失败')+'</td></tr>';
-        return;
-      }
-      var items=d.items||[];
-      var count=document.getElementById('mailbox-bind-count');
-      if(count) count.textContent='共 '+items.length+' 个账号';
-      if(!items.length){
-        tbody.innerHTML='<tr><td class="cell-empty" colspan="3">暂无账号</td></tr>';
-        return;
-      }
-      tbody.innerHTML=items.map(function(item){
-        var bound=item.bound
-          ? '<span class="tag tag-success">已绑</span>'
-          : '<span class="tag tag-gray">未绑</span>';
-        return '<tr><td>'+escHtml(item.username||'')+'</td><td>'+roleTag(item.role)+'</td><td>'+bound+'</td></tr>';
-      }).join('');
-    })
-    .catch(function(){
-      tbody.innerHTML='<tr><td class="cell-empty" colspan="3">网络异常，绑定状态加载失败</td></tr>';
-    });
-}
-
 var FOLLOWUP_FIELDS=[
   {id:'fu-reply-hours', key:'followup_reply_hours', title:'客户邮件未回提醒', def:24, now:'fu-reply-now',
    rule:'收到客户邮件后，超过该小时数仍未再发信，跟进状态标红，在销售页弹出追踪提醒。'},
