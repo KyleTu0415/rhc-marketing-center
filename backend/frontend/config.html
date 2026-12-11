@@ -223,10 +223,14 @@ td.col-url{width:200px;max-width:200px;overflow:hidden}
 .judge-table-terms th,.judge-table-terms td,.judge-table-domains th,.judge-table-domains td,
 .judge-table-roles th,.judge-table-roles td{text-align:center;vertical-align:middle}
 .judge-table-terms .judge-col-idx{width:56px;white-space:nowrap;text-align:center}
-.judge-table-terms .judge-col-term,.judge-table-domains .judge-col-domain{width:auto;max-width:none;white-space:normal;overflow-wrap:anywhere}
+.judge-table-terms .judge-col-term{width:auto;max-width:none;white-space:normal;overflow-wrap:anywhere}
+.judge-table-domains .judge-col-domain{width:auto;max-width:none;white-space:normal;overflow-wrap:anywhere}
 .judge-table-terms td.judge-col-term,.judge-table-terms td.judge-col-note,
 .judge-table-domains td.judge-col-domain,.judge-table-domains td.judge-col-note{text-align:left}
-.judge-table-terms .judge-col-note,.judge-table-domains .judge-col-note{width:240px;max-width:none;white-space:normal;overflow-wrap:anywhere}
+.judge-table-terms .judge-col-note{width:240px;max-width:none;white-space:normal;overflow-wrap:anywhere}
+.judge-table-domains .judge-col-note{width:240px;max-width:none;white-space:normal;overflow-wrap:anywhere}
+.judge-table-search .judge-col-term{width:520px;max-width:520px;white-space:normal;overflow-wrap:anywhere}
+.judge-table-search .judge-col-note{width:auto;max-width:none;white-space:normal;overflow-wrap:anywhere}
 .judge-table-terms .judge-col-cat{width:96px;white-space:nowrap}
 .judge-table-domains .judge-col-list{width:112px;white-space:nowrap}
 .judge-table-terms .judge-col-on,.judge-table-domains .judge-col-on{width:64px;white-space:nowrap;text-align:center}
@@ -1722,6 +1726,7 @@ function judgeRenderTable(){
   var showIndex = judgeCurrent==='search_terms';
   var tableCls = 'judge-table';
   if(judgeCurrent==='keywords' || judgeCurrent==='search_terms') tableCls += ' judge-table-terms';
+  if(judgeCurrent==='search_terms') tableCls += ' judge-table-search';
   else if(judgeCurrent==='domains') tableCls += ' judge-table-domains';
   else if(judgeCurrent==='roles') tableCls += ' judge-table-roles';
   else if(judgeCurrent==='rules') tableCls += ' judge-table-rules';
