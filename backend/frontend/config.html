@@ -315,8 +315,8 @@ td.col-url{width:200px;max-width:200px;overflow:hidden}
     <div class="nav-section">规则配置中心</div>
     <div class="nav-group" data-nav-group="rules">
       <div class="nav-group-label">业务规则</div>
-      <div class="nav-item" data-page="followup" onclick="switchPage('followup',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg><span>跟进提醒规则</span></div>
-      <div class="nav-item active" data-page="mail" onclick="switchPage('mail',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg><span>邮件内容生成规则</span></div>
+      <div class="nav-item active" data-page="followup" onclick="switchPage('followup',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg><span>跟进提醒规则</span></div>
+      <div class="nav-item" data-page="mail" onclick="switchPage('mail',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg><span>邮件内容生成规则</span></div>
       <div class="nav-item" data-page="judge" data-judge="rules" onclick="judgeNavPick('rules')" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg><span>判型规则</span></div>
     </div>
     <div class="nav-group" data-nav-group="search">
@@ -348,7 +348,7 @@ td.col-url{width:200px;max-width:200px;overflow:hidden}
 <div class="main-area">
     <main class="content-area">
 
-    <section class="page active" id="page-mail">
+    <section class="page" id="page-mail">
       <div class="page-header">
         <div><h2>邮件内容生成规则</h2><p>约束 AI 生成开发信的内容要求，保存后全员生效</p></div>
       </div>
@@ -426,7 +426,7 @@ td.col-url{width:200px;max-width:200px;overflow:hidden}
       </div>
     </section>
 
-    <section class="page" id="page-followup">
+    <section class="page active" id="page-followup">
       <div class="page-header">
         <div><h2>跟进提醒规则</h2><p>设定跟进各阶段的时间阈值，驱动红字标记与追踪提醒</p></div>
       </div>
@@ -853,7 +853,7 @@ function saveSwitches(){
       loadSwitches();
     });
 }
-loadMailRules();
+loadFollowupConfig();
 
 /* ============================================================
  * 账号管理（数据源：飞书「系统账号」表，经 /api/admin/accounts 读写）
@@ -1033,8 +1033,8 @@ function applyConfigAccess(){
     var active = document.querySelector('.page.active');
     var allowed = active && (active.id==='page-mail' || active.id==='page-followup' || active.id==='page-judge' || active.id==='page-email');
     if(!allowed){
-      var mail = document.querySelector('.nav-item[data-page="mail"]');
-      if(mail) switchPage('mail', mail);
+      var followup = document.querySelector('.nav-item[data-page="followup"]');
+      if(followup) switchPage('followup', followup);
     }
   }
 }
@@ -1438,7 +1438,6 @@ function saveFollowupConfig(){
 
 initAccounts();
 loadEmailConfig();
-loadFollowupConfig();
 loadFeedbackQueue();
 
 // ============ 判型配置 ============
