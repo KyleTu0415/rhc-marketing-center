@@ -1,0 +1,120 @@
+{
+  "timestamp": "20261213_065404",
+  "exported_at": "2026-12-13 06:54:04",
+  "table": "商机线索",
+  "filter": "判型结果=不相关",
+  "total": 4,
+  "domains": [
+    "foxvet.com.tr",
+    "durvet.com.tr",
+    "emis.com",
+    "vetiaanimalhealth.com"
+  ],
+  "records": [
+    {
+      "fields": {
+        "买家类型": "unknown",
+        "入池时间": "2026-12-02 10:32:24",
+        "公司/机构": "Foxvet",
+        "判型结果": "不相关",
+        "判型角色": "医疗机构",
+        "判型证据": "标题与分类名显示是诊疗机构：kliniği、kliniğimiz",
+        "原文链接": "https://www.foxvet.com.tr/veteriner-anestezi.html",
+        "发布日期": "2026-12-02",
+        "商机类型": "渠道动态",
+        "地区": "Turkey",
+        "地区置信": "高",
+        "官网": "https://www.foxvet.com.tr/veteriner-anestezi.html",
+        "摘要": "可先通过LinkedIn或展会了解Kozyatağı Veteriner业务详情，再定向推荐兽用医疗设备产品",
+        "来源": "SerpAPI: veteriner anestezi satış -site:mindrayanimal.com -site:kruus",
+        "状态": "跟进中",
+        "线索标题": "Kozyatağı Veteriner（Turkey）",
+        "联系邮箱": "info@foxvet.com.tr",
+        "补搜状态": "已轻补",
+        "认领状态": "未认领",
+        "邮箱来源": "判型顺带提取",
+        "页面类型": "company"
+      },
+      "id": "reczz28gW3hX3MmG",
+      "record_id": "reczz28gW3hX3MmG"
+    },
+    {
+      "fields": {
+        "买家类型": "unknown",
+        "入池时间": "2026-12-02 16:16:34",
+        "公司/机构": "Durvet",
+        "判型结果": "不相关",
+        "判型角色": "非兽用设备商",
+        "判型证据": "页面未见兽用医疗设备词，设备词命中 0 次，兽用标志 13 次",
+        "原文链接": "https://www.durvet.com.tr/",
+        "发布日期": "2026-12-02",
+        "商机类型": "渠道动态",
+        "地区": "Turkey",
+        "地区置信": "高",
+        "官网": "https://www.durvet.com.tr/",
+        "摘要": "可先通过LinkedIn或展会了解Durvet业务详情，再定向推荐兽用医疗设备产品",
+        "来源": "SerpAPI: veterinary distributor Turkey -site:mindrayanimal.com -site:",
+        "状态": "跟进中",
+        "线索标题": "Durvet（Turkey）",
+        "联系邮箱": "enderileri@durvet.com.tr",
+        "补搜状态": "已轻补",
+        "认领状态": "未认领",
+        "邮箱来源": "判型顺带提取",
+        "页面类型": "company"
+      },
+      "id": "reczz28gbxwj2GrA",
+      "record_id": "reczz28gbxwj2GrA"
+    },
+    {
+      "fields": {
+        "买家类型": "unknown",
+        "入池时间": "2026-12-02 16:16:34",
+        "公司/机构": "Emis",
+        "判型结果": "不相关",
+        "判型角色": "平台与目录站",
+        "判型证据": "域名类型为目录站，不需要看官网内容",
+        "原文链接": "https://www.emis.com/php/company-profile/TR/Okyanus_Veteriner_Ecza_Deposu_San_Ve_Tic_Ltd_Sti_en_13362949.html",
+        "发布日期": "2026-12-02",
+        "商机类型": "渠道动态",
+        "地区": "其他 - 未知",
+        "地区置信": "低",
+        "官网": "https://www.emis.com/php/company-profile/TR/Okyanus_Veteriner_Ecza_Deposu_San_Ve_Tic_Ltd_Sti_en_13362949.html",
+        "摘要": "可先通过LinkedIn或展会了解Okyanus Veteriner Ecza Deposu San. Ve Tic. Ltd. Sti. (Turkiye)业务详情，再定向推荐兽用医疗设备产品",
+        "来源": "SerpAPI: veterinary anesthesia dealer Turkey -site:mindrayanimal.com ",
+        "状态": "跟进中",
+        "系统排除": "rule:directory",
+        "线索标题": "Okyanus Veteriner Ecza Deposu San. Ve Tic. Ltd. Sti. (Turkiye)（未知）",
+        "补搜状态": "已轻补",
+        "认领状态": "未认领",
+        "页面类型": "company"
+      },
+      "id": "reczz28gby5yF0AI",
+      "record_id": "reczz28gby5yF0AI"
+    },
+    {
+      "fields": {
+        "买家类型": "unknown",
+        "入池时间": "2026-12-08 09:55:10",
+        "公司/机构": "Vetia Animal Health",
+        "判型结果": "不相关",
+        "判型角色": "非兽用设备商",
+        "判型证据": "页面未见兽用医疗设备词，设备词命中 0 次，兽用标志 49 次",
+        "原文链接": "https://vetiaanimalhealth.com/company/",
+        "发布日期": "2026-12-08",
+        "商机类型": "渠道动态",
+        "地区": "UK",
+        "地区置信": "低",
+        "官网": "https://vetiaanimalhealth.com/",
+        "摘要": "可先通过LinkedIn或展会了解Vetiaanimalhealth业务详情，再定向推荐兽用医疗设备产品",
+        "来源": "SerpAPI: animal health products distributor Spain -site:mindrayanimal",
+        "状态": "跟进中",
+        "线索标题": "Vetiaanimalhealth（未知）",
+        "补搜状态": "未补搜",
+        "认领状态": "未认领",
+        "页面类型": "company"
+      },
+      "id": "reczz28isgFmU7yR",
+      "record_id": "reczz28isgFmU7yR"
+    }
+  ]
+}

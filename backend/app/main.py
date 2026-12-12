@@ -4610,6 +4610,9 @@ _TLD_COUNTRY_MAP = {
     ".com.ng": "Nigeria", ".co.in": "India", ".jp": "Japan", ".kr": "South Korea",
     ".cl": "Chile", ".com.co": "Colombia", ".com.pe": "Peru", ".com.ec": "Ecuador",
     ".com.uy": "Uruguay", ".com.py": "Paraguay", ".com.bo": "Bolivia",
+    ".cz": "Czech Republic", ".dk": "Denmark", ".no": "Norway",
+    ".se": "Sweden", ".fi": "Finland", ".il": "Israel",
+    ".eu": "欧洲",
 }
 
 

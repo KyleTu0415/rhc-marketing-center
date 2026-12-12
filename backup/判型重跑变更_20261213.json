@@ -1,0 +1,1471 @@
+{
+  "exported_at": "2026-12-13 06:41:45",
+  "total": 215,
+  "unchanged": 142,
+  "relevance_up": 0,
+  "relevance_down": 19,
+  "unknown_to_known": 1,
+  "known_to_unknown": 0,
+  "changes": [
+    {
+      "record_id": "reczz28gW2cThgf6",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "兽用设备经销商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gW2niKVO5",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "非兽用设备商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gW3hX3MmG",
+      "domain": "foxvet.com.tr",
+      "相关性": {
+        "old": "待确认",
+        "new": "不相关"
+      },
+      "角色": {
+        "old": "医疗机构",
+        "new": "医疗机构"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "高"
+      }
+    },
+    {
+      "record_id": "reczz28gW455LqAe",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "兽用设备制造商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gW5zckz6i",
+      "domain": "",
+      "相关性": {
+        "old": "直接相关",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "兽用设备经销商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gWltn91yg",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "非兽用设备商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gWm7B24BF",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "非兽用设备商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gWmWyFOQq",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "境外厂商站",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gWmam5D5N",
+      "domain": "",
+      "相关性": {
+        "old": "直接相关",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "兽用设备制造商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gWmeZEIKR",
+      "domain": "",
+      "相关性": {
+        "old": "直接相关",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "兽用设备制造商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gWmtzR2CC",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "非兽用设备商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gWn1fFpCz",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "兽用设备制造商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gWo5bNZDy",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "药品商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gWowIh7HK",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "平台与目录站",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Canada",
+        "new": "Canada"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gWweMflS8",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "平台与目录站",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gWwvtHnYc",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "非兽用设备商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gWxYJ16WA",
+      "domain": "",
+      "相关性": {
+        "old": "直接相关",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "兽用设备经销商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gWz0moMY3",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "境外厂商站",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Australia",
+        "new": "Australia"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gWzw0vY7t",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "非兽用设备商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gX005UO62",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "非兽用设备商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gbEMALz76",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "非兽用设备商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gbEWJ85nw",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "医疗机构",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gbEyRm7Sb",
+      "domain": "",
+      "相关性": {
+        "old": "直接相关",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "兽用设备经销商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gbF6XRguv",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "平台与目录站",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gbbmWKR9J",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "非兽用设备商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gbbu8c4HZ",
+      "domain": "",
+      "相关性": {
+        "old": "直接相关",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "兽用设备经销商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gbcNqOyJO",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "非兽用设备商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "India",
+        "new": "India"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gbxwj2GrA",
+      "domain": "durvet.com.tr",
+      "相关性": {
+        "old": "待确认",
+        "new": "不相关"
+      },
+      "角色": {
+        "old": "非兽用设备商",
+        "new": "非兽用设备商"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "高"
+      }
+    },
+    {
+      "record_id": "reczz28gby5yF0AI",
+      "domain": "emis.com",
+      "相关性": {
+        "old": "待确认",
+        "new": "不相关"
+      },
+      "角色": {
+        "old": "平台与目录站",
+        "new": "平台与目录站"
+      },
+      "地区": {
+        "old": "其他 - 未知",
+        "new": "其他 - 未知"
+      },
+      "置信": {
+        "old": "",
+        "new": "低"
+      }
+    },
+    {
+      "record_id": "reczz28gbySzKSyN",
+      "domain": "vantall.com.cn",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "境外厂商站",
+        "new": "境外厂商站"
+      },
+      "地区": {
+        "old": "其他 - 未知",
+        "new": "Egypt"
+      },
+      "置信": {
+        "old": "",
+        "new": "中"
+      }
+    },
+    {
+      "record_id": "reczz28gbyawjIyI",
+      "domain": "avimedix.com",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "境外厂商站",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "其他 - 未知",
+        "new": "其他 - 未知"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gbzqadSqG",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "非兽用设备商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gbzviSbFU",
+      "domain": "aehealthgroup.com",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "境外厂商站",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "UK",
+        "new": "UK"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gdY4GkQ6D",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "非兽用设备商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gdYEYsMfB",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "境外厂商站",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gdkheexIT",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "中国厂商海外站",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "UK",
+        "new": "UK"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gdwL6cHPg",
+      "domain": "",
+      "相关性": {
+        "old": "直接相关",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "兽用设备经销商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Malaysia",
+        "new": "Malaysia"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gdwOEsTmu",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "非兽用设备商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "UK",
+        "new": "UK"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gdwlUlPCK",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "非兽用设备商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gdwscGxGK",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "非兽用设备商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gyXQJj84B",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "非兽用设备商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "UK",
+        "new": "UK"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gyXcGBWib",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "兽用设备制造商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gyXft4mMH",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "非兽用设备商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gyYdUPz5g",
+      "domain": "",
+      "相关性": {
+        "old": "直接相关",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "兽用设备经销商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gyYoaSyAw",
+      "domain": "",
+      "相关性": {
+        "old": "直接相关",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "兽用设备经销商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gyYwrOdTR",
+      "domain": "",
+      "相关性": {
+        "old": "直接相关",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "兽用设备制造商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gycRF0Nuj",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "兽用设备制造商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "UK",
+        "new": "UK"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gycZ6CEnK",
+      "domain": "",
+      "相关性": {
+        "old": "直接相关",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "兽用设备经销商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gydHIvoYj",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "非兽用设备商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gyisXS4XM",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "非兽用设备商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gyjKyvS4r",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "药品商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28gykih3lXl",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "兽用设备制造商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28h1AnqJBDt",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "UK",
+        "new": "UK"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28h1AviVWhk",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "非兽用设备商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28h1BMSqt2q",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28h1BXhrCFr",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28h1BfmWraf",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28h1BnxvwSZ",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "非兽用设备商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28h1BrUQcZH",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "非兽用设备商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28h1FBeB4vK",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "UK",
+        "new": "UK"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28h1IwKv4Ps",
+      "domain": "",
+      "相关性": {
+        "old": "直接相关",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "兽用设备经销商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28h1Izv4QQs",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Poland",
+        "new": "Poland"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28iZ04ala7O",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "兽用设备经销商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "South Africa",
+        "new": "South Africa"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28iZ0YzYYZe",
+      "domain": "",
+      "相关性": {
+        "old": "直接相关",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "兽用设备经销商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Italy",
+        "new": "Italy"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28iZ0vUmQt7",
+      "domain": "ivetmedical.com",
+      "相关性": {
+        "old": "直接相关",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "兽用设备经销商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Argentina",
+        "new": "Argentina"
+      },
+      "置信": {
+        "old": "",
+        "new": "低"
+      }
+    },
+    {
+      "record_id": "reczz28iZ1A9Rqge",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "境外厂商站",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Australia",
+        "new": "Australia"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28iZ9bGHwry",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "境外厂商站",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Argentina",
+        "new": "Argentina"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28iZ9jlAh0G",
+      "domain": "",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "境外厂商站",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Egypt",
+        "new": "Egypt"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28iZAwVjt0N",
+      "domain": "lowercolumbiaveterinaryclinic.com",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "境外厂商站",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "其他 - 未知",
+        "new": "其他 - 未知"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28isfirO2Nn",
+      "domain": "primescientificltd.com",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "境外厂商站",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Tanzania",
+        "new": "Tanzania"
+      },
+      "置信": {
+        "old": "",
+        "new": "无"
+      }
+    },
+    {
+      "record_id": "reczz28isgFmU7yR",
+      "domain": "vetiaanimalhealth.com",
+      "相关性": {
+        "old": "待确认",
+        "new": "不相关"
+      },
+      "角色": {
+        "old": "无法辨析",
+        "new": "非兽用设备商"
+      },
+      "地区": {
+        "old": "UK",
+        "new": "UK"
+      },
+      "置信": {
+        "old": "",
+        "new": "低"
+      }
+    },
+    {
+      "record_id": "reczz28iv53UEYyZ",
+      "domain": "gsmedimaging.com",
+      "相关性": {
+        "old": "待确认",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "境外厂商站",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Colombia",
+        "new": "Colombia"
+      },
+      "置信": {
+        "old": "",
+        "new": "低"
+      }
+    },
+    {
+      "record_id": "reczz28izCFe0JUN",
+      "domain": "selalemedikal.com.tr",
+      "相关性": {
+        "old": "直接相关",
+        "new": "待确认"
+      },
+      "角色": {
+        "old": "兽用设备经销商",
+        "new": "无法辨析"
+      },
+      "地区": {
+        "old": "Turkey",
+        "new": "Turkey"
+      },
+      "置信": {
+        "old": "",
+        "new": "高"
+      }
+    }
+  ]
+}
