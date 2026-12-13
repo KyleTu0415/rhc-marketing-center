@@ -2297,9 +2297,9 @@ function saveLead(rid,btn){
 function jsStrQ(s){
   return "'"+String(s==null?'':s).replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/\r/g,'').replace(/\n/g,'\\n')+"'";
 }
-/* 释放客户（退回公海）：POST /api/leads/release/{record_id}
+/* 释放客户：POST /api/leads/release/{record_id}
    rid/companyName 可省略：在客户详情弹窗中调用时取当前打开的客户。
-   释放后跟进状态、发信历史、评分均保留，客户回到公海可被他人认领。 */
+   释放后清掉认领和认领时写下的「有效」，信号回到可重新判断。跟进备注、开发信、已补联系方式保留。 */
 function releaseLead(rid,companyName){
   if(rid==null&&currentDetailLead){rid=currentDetailLead.rid;}
   if(companyName==null&&currentDetailLead){companyName=currentDetailLead.company;}

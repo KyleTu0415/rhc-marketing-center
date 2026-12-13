@@ -10006,8 +10006,8 @@ class ReleaseByRecordRequest(BaseModel):
 
 @app.post("/api/leads/release/{record_id}")
 async def api_leads_release_by_record(record_id: str, req: ReleaseByRecordRequest, request: Request):
-    """释放已认领线索，退回公海池。释放人取登录用户姓名，忽略请求体 releaser 与 X-Sales-Id。
-    仅当前认领人本人可释放；跟进状态与开发信历史保留。需JWT认证。观察者只读。"""
+    """释放已认领线索，退回信号池。释放人取登录用户姓名，忽略请求体 releaser 与 X-Sales-Id。
+    仅当前认领人本人可释放。认领信息，以及认领时写入的反馈结果（有效）、反馈原因、反馈时间、反馈销售一并清空，销售可重新判断。跟进备注、开发信与已补联系方式保留。需JWT认证。观察者只读。"""
     token = _get_token_from_request(request)
     user_info = _verify_token(token) if token else None
     if not user_info:
@@ -10029,11 +10029,19 @@ async def api_leads_release_by_record(record_id: str, req: ReleaseByRecordReques
             return JSONResponse({"ok": False, "message": "该线索当前未被认领，无需释放"}, status_code=400)
         if releaser and current_claimer.strip() != releaser:
             return JSONResponse({"ok": False, "message": f"仅认领人（{current_claimer}）可释放该客户"}, status_code=403)
-        # 释放：清空认领状态/认领人/认领时间；跟进状态、发件历史、评分等全部保留
+        # 释放回到认领前：清认领，并清掉认领时写下的「有效」。跟进备注、开发信、已补联系方式保留。
         _feishu_api(
             "PUT",
             f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records/{record_id}",
-            {"fields": {"认领状态": "未认领", "认领人": "", "认领时间": ""}})
+            {"fields": {
+                "认领状态": "未认领",
+                "认领人": "",
+                "认领时间": "",
+                "反馈结果": "",
+                "反馈原因": "",
+                "反馈时间": "",
+                "反馈销售": "",
+            }})
         _invalidate_leads_cache()
         return {"ok": True, "message": "已释放回信号池"}
     except Exception as e:
