@@ -177,6 +177,8 @@ def _require_login(request: Request):
 # 账号三档。viewer 是存量观察者行，表内不改，登录后按 admin 档验收。
 # 其余认不出的角色值按 sales。
 MANAGER_ROLES = ("sysadmin", "admin")
+# 审核台默认落地。当前只有一个审核员，先按用户名白名单；人多了再改成角色字段。
+REVIEWER_LANDING_USERNAMES = ("Ella",)
 ACCOUNT_ROLES = ("sysadmin", "admin", "sales")
 
 def canonical_role(raw) -> str:
@@ -242,6 +244,9 @@ def _public_user(username, user) -> dict:
         "username": username,
         "role": (user or {}).get("role") or "sales",
         "name": (user or {}).get("name") or username,
+        "review_desk": (username or "").casefold() in {
+            item.casefold() for item in REVIEWER_LANDING_USERNAMES
+        },
     }
     info.update(_mailbox_public(user))
     return info
@@ -881,6 +886,7 @@ async def api_admin_account_delete(record_id: str, request: Request):
 # 不配环境变量时按表名找生产表。配了 FEISHU_LEADS_TABLE_ID 就用那张表，不再按名字找、也不新建。
 LEADS_TABLE_NAME = os.getenv("FEISHU_LEADS_TABLE_NAME", "商机线索")
 LEADS_TABLE_ID = os.getenv("FEISHU_LEADS_TABLE_ID", "").strip()
+REGION_CONFIDENCE_OPTIONS = ("高", "中", "低", "无", "人工确认")
 LEADS_FIELD_MAP = {
     "标题": "线索标题",
     "商机类型": "商机类型",
@@ -927,6 +933,12 @@ LEADS_FIELD_MAP = {
     "审核动作": "审核动作",
     "审核人": "审核人",
     "审核时间": "审核时间",
+    "反馈销售": "反馈销售",
+    "驳回原因": "驳回原因",
+    "地区对照": "地区对照",
+    "地区置信": "地区置信",
+    "人工确认时间": "人工确认时间",
+    "确认人": "确认人",
 }
 LEAD_ACTIVE_STATUS = ("跟进中", "已转客户")
 LEAD_STATUS_OPTIONS = ("跟进中", "已转客户", "已释放")
@@ -944,8 +956,6 @@ LEAD_FOLLOW_STATUS_OPTIONS = (
 )
 FOLLOW_STATUS_RENAME = {"开发信已发": "已发开发信"}
 FOLLOW_FEEDBACK_RESULTS = ("有效", "无效", "存疑")
-FOLLOW_FEEDBACK_REASONS = ("竞对", "制造商", "非行业", "目录站误收")
-FOLLOW_EXCLUSION_REASONS = ("竞对", "制造商")
 
 _leads_table_id = None
 _leads_cache = {"data": None, "ts": 0.0}
@@ -1016,6 +1026,8 @@ def _ensure_leads_table():
         {"field_name": "最近发信时间", "type": 1},  # 文本
         {"field_name": "发信次数", "type": 2},   # 数字
         {"field_name": "入池时间", "type": 1},   # 文本（ISO 时间，线索进入公海池的时间戳）
+        {"field_name": "地区置信", "type": 3,
+         "property": {"options": [{"name": n} for n in REGION_CONFIDENCE_OPTIONS]}},
         {"field_name": "反馈结果", "type": 1},
         {"field_name": "反馈原因", "type": 1},
         {"field_name": "反馈时间", "type": 1},
@@ -1023,6 +1035,11 @@ def _ensure_leads_table():
         {"field_name": "审核动作", "type": 1},
         {"field_name": "审核人", "type": 1},
         {"field_name": "审核时间", "type": 1},
+        {"field_name": "反馈销售", "type": 1},
+        {"field_name": "驳回原因", "type": 1},
+        {"field_name": "地区对照", "type": 1},
+        {"field_name": "人工确认时间", "type": 1},
+        {"field_name": "确认人", "type": 1},
     ]
     resp = _feishu_api("POST", f"/bitable/v1/apps/{FEISHU_ATK}/tables",
                        {"table": {"name": LEADS_TABLE_NAME,
@@ -1078,6 +1095,8 @@ LEADS_FIELDS_SCHEMA = [
     {"field_name": "最近发信时间", "type": 1},
     {"field_name": "发信次数", "type": 2},
     {"field_name": "入池时间", "type": 1},
+    {"field_name": "地区置信", "type": 3,
+     "property": {"options": [{"name": n} for n in REGION_CONFIDENCE_OPTIONS]}},
     {"field_name": "页面类型", "type": 1},   # 文本：company/directory/b2b_platform/news_report/navigation/competitor/unknown
     {"field_name": "买家类型", "type": 1},   # 文本：importer/distributor/wholesaler/dealer/hospital/clinic/manufacturer/unknown（用文本避免单选枚举置空）
     {"field_name": "系统排除", "type": 1},   # 文本：AI/规则判定非买家时写排除原因（如 ai:not_company），公海池过滤；留空=正常。只标记不删除，可回滚
@@ -1092,6 +1111,11 @@ LEADS_FIELDS_SCHEMA = [
     {"field_name": "审核动作", "type": 1},   # 文本：确认/改有效/驳回原因
     {"field_name": "审核人", "type": 1},
     {"field_name": "审核时间", "type": 1},
+    {"field_name": "反馈销售", "type": 1},   # 文本：提交无效/存疑的销售
+    {"field_name": "驳回原因", "type": 1},   # 文本：审核侧驳回说明，认领时清空
+    {"field_name": "地区对照", "type": 1},   # 文本：审核所选国家 vs 系统原判地区
+    {"field_name": "人工确认时间", "type": 1},  # 文本：补判地区确认时间
+    {"field_name": "确认人", "type": 1},     # 文本：补判地区确认人
 ]
 
 
@@ -9073,7 +9097,7 @@ class ClaimByRecordRequest(BaseModel):
 
 
 def _filter_public_leads(all_leads, verdict_filter: str = "all") -> list:
-    """信号库：未认领、未被系统排除、入池 30 天内，再按判型筛选。"""
+    """信号库：未认领、未被系统排除，再按判型筛选。入池 30 天闸门已停用。"""
     mode = (verdict_filter or "all").strip().lower()
     if mode not in ("all", "qualified", "pending", "excluded"):
         mode = "all"
@@ -9086,7 +9110,8 @@ def _filter_public_leads(all_leads, verdict_filter: str = "all") -> list:
         if (ld.get("认领状态") or "").strip() != "未认领":
             continue
         pool_time = (ld.get("入池时间") or "").strip()
-        if not pool_time or pool_time < cutoff:
+        # 分配制后冷却闸门退役，待反馈页上线后移除
+        if False and (not pool_time or pool_time < cutoff):
             continue
         verdict = (ld.get("判型结果") or "").strip()
         if mode == "qualified" and verdict != "直接相关":
@@ -9159,6 +9184,7 @@ class LeadFeedbackRequest(BaseModel):
 
 class LeadReviewRequest(BaseModel):
     action: str = ""
+    country: str = ""
     reason: str = ""
 
 
@@ -9178,27 +9204,33 @@ async def api_lead_feedback(record_id: str, req: LeadFeedbackRequest, request: R
     if blocked:
         return blocked
     result = (req.result or "").strip()
-    reason = (req.reason or "").strip()
-    if result not in FOLLOW_FEEDBACK_RESULTS:
+    if result == "有效":
+        return JSONResponse({"ok": False, "message": "有效请通过认领提交"}, status_code=400)
+    if result not in ("无效", "存疑"):
         return JSONResponse({"ok": False, "message": "反馈结果无效"}, status_code=400)
-    if reason and reason not in FOLLOW_FEEDBACK_REASONS:
-        return JSONResponse({"ok": False, "message": "反馈原因无效"}, status_code=400)
-    if result != "无效":
-        reason = ""
     fields = _load_lead_fields(record_id)
     if fields is None:
         return JSONResponse({"ok": False, "message": "线索不存在"}, status_code=404)
     if str(_tv(fields.get("反馈结果")) or "").strip():
         return JSONResponse({"ok": False, "message": "该线索已反馈"}, status_code=409)
+    if str(_tv(fields.get("认领状态")) or "").strip() == "已认领":
+        return JSONResponse({"ok": False, "message": "已认领线索不再反馈"}, status_code=409)
     now = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M")
+    sales = _auth_display_name(user_info)
     ok = _update_leads_record(record_id, {
         "反馈结果": result,
-        "反馈原因": reason,
+        "反馈原因": "",
         "反馈时间": now,
+        "反馈销售": sales,
+        "审核状态": "",
+        "审核动作": "",
+        "审核人": "",
+        "审核时间": "",
+        "驳回原因": "",
     })
     if not ok:
         return JSONResponse({"ok": False, "message": "反馈保存失败"}, status_code=502)
-    return {"ok": True, "result": result, "reason": reason, "time": now}
+    return {"ok": True, "result": result, "reason": "", "time": now}
 
 
 def _pending_feedback_rows(leads):
@@ -9211,7 +9243,7 @@ def _pending_feedback_rows(leads):
         if str(ld.get("审核状态") or "").strip():
             continue
         items.append(ld)
-    items.sort(key=lambda x: x.get("认领时间") or "", reverse=True)
+        items.sort(key=lambda x: x.get("反馈时间") or "", reverse=True)
     return items
 
 
@@ -9275,9 +9307,385 @@ async def api_feedback_queue(request: Request):
     return {"ok": True, "items": items, "total": len(items), "elapsed_ms": elapsed_ms, "source": source}
 
 
+INVALID_POOL_TABLE = "无效沉淀池"
+MACHINE_POOL_TABLE = "系统排除池"
+INVALID_POOL_FIELDS = [
+    {"field_name": "来源", "type": 1},
+    {"field_name": "原文链接", "type": 1},
+    {"field_name": "域名", "type": 1},
+    {"field_name": "判型", "type": 1},
+    {"field_name": "地区", "type": 1},
+    {"field_name": "地区置信", "type": 1},
+    {"field_name": "反馈销售", "type": 1},
+    {"field_name": "驳回原因", "type": 1},
+    {"field_name": "反馈时间", "type": 1},
+    {"field_name": "入池时间", "type": 1},
+]
+MACHINE_POOL_FIELDS = [
+    {"field_name": "来源", "type": 1},
+    {"field_name": "排除原因", "type": 1},
+    {"field_name": "原文链接", "type": 1},
+    {"field_name": "域名", "type": 1},
+    {"field_name": "判型", "type": 1},
+    {"field_name": "地区", "type": 1},
+    {"field_name": "入池时间", "type": 1},
+]
+REVIEW_COUNTRY_OPTIONS = (
+    ("Turkey", "土耳其"), ("UK", "英国"), ("Germany", "德国"), ("France", "法国"),
+    ("Italy", "意大利"), ("Spain", "西班牙"), ("Netherlands", "荷兰"), ("Poland", "波兰"),
+    ("Czech Republic", "捷克"), ("Denmark", "丹麦"), ("Sweden", "瑞典"), ("Norway", "挪威"),
+    ("Finland", "芬兰"), ("Russia", "俄罗斯"), ("Egypt", "埃及"),
+    ("Saudi Arabia", "沙特"), ("United Arab Emirates", "阿联酋"), ("Israel", "以色列"),
+    ("South Africa", "南非"), ("Kenya", "肯尼亚"), ("Tanzania", "坦桑尼亚"),
+    ("Nigeria", "尼日利亚"), ("India", "印度"), ("Indonesia", "印尼"),
+    ("Malaysia", "马来西亚"), ("Thailand", "泰国"), ("Vietnam", "越南"),
+    ("Philippines", "菲律宾"), ("Japan", "日本"), ("South Korea", "韩国"),
+    ("Canada", "加拿大"), ("United States", "美国"), ("Mexico", "墨西哥"),
+    ("Brazil", "巴西"), ("Argentina", "阿根廷"), ("Chile", "智利"),
+    ("Colombia", "哥伦比亚"), ("Australia", "澳大利亚"), ("New Zealand", "新西兰"),
+)
+_named_table_ids = {}
+
+
+def _review_countries():
+    return [{"value": en, "label": zh} for en, zh in REVIEW_COUNTRY_OPTIONS]
+
+
+def _review_country_value(raw: str) -> str:
+    text = (raw or "").strip()
+    if not text:
+        return ""
+    for en, zh in REVIEW_COUNTRY_OPTIONS:
+        if text == en or text == zh:
+            return en
+    return ""
+
+
+def _ensure_named_table(name: str, schema: list) -> str:
+    cached = _named_table_ids.get(name)
+    if cached:
+        return cached
+    resp = _feishu_api("GET", f"/bitable/v1/apps/{FEISHU_ATK}/tables?page_size=100")
+    tid = ""
+    for table in resp.get("data", {}).get("items", []):
+        if table.get("name") == name:
+            tid = table.get("table_id") or ""
+            break
+    if not tid:
+        created = _feishu_api(
+            "POST", f"/bitable/v1/apps/{FEISHU_ATK}/tables",
+            {"table": {"name": name, "default_view_name": "列表", "fields": schema}})
+        tid = (created.get("data") or {}).get("table_id") or ""
+        if created.get("code") not in (0, None) or not tid:
+            raise RuntimeError(created.get("msg") or f"创建{name}失败")
+    else:
+        _ensure_table_text_fields(tid, schema)
+    _named_table_ids[name] = tid
+    return tid
+
+
+def _ensure_table_text_fields(tid: str, schema: list):
+    resp = _feishu_api("GET", f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/fields?page_size=100")
+    existing = {item.get("field_name", "") for item in resp.get("data", {}).get("items", [])}
+    for fdef in schema:
+        if fdef["field_name"] in existing:
+            continue
+        _feishu_api("POST", f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/fields", fdef)
+
+
+def _append_named_record(name: str, schema: list, fields: dict) -> str:
+    tid = _ensure_named_table(name, schema)
+    resp = _feishu_api(
+        "POST", f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records",
+        {"fields": fields})
+    rec = ((resp.get("data") or {}).get("record") or {}).get("record_id") or ""
+    if resp.get("code") not in (0, None) or not rec:
+        raise RuntimeError(resp.get("msg") or f"写入{name}失败")
+    return rec
+
+
+def _delete_lead_record(record_id: str, tid: str = "") -> bool:
+    tid = tid or _ensure_leads_table()
+    resp = _feishu_api(
+        "POST",
+        f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records/batch_delete",
+        {"records": [record_id]})
+    if resp.get("code") not in (0, None):
+        return False
+    _invalidate_leads_cache()
+    return True
+
+
+def _lead_domain(fields: dict) -> str:
+    website = str(_tv(fields.get("官网")) or "").strip()
+    source = str(_tv(fields.get("原文链接")) or "").strip()
+    return _registrable_domain(website) or _registrable_domain(source)
+
+
+def _pending_review_or_error(fields):
+    if fields is None:
+        return JSONResponse({"ok": False, "message": "线索不存在"}, status_code=404)
+    result = str(_tv(fields.get("反馈结果")) or "").strip()
+    if result not in ("无效", "存疑"):
+        return JSONResponse({"ok": False, "message": "该线索不在待审"}, status_code=400)
+    if str(_tv(fields.get("审核状态")) or "").strip():
+        return JSONResponse({"ok": False, "message": "该反馈已审核"}, status_code=409)
+    return None
+
+
+def _confirm_invalid_lead(record_id: str, fields: dict, user_info, tid: str) -> dict:
+    domain = _lead_domain(fields)
+    company = str(_tv(fields.get("公司/机构")) or "").strip()
+    source = str(_tv(fields.get("原文链接")) or "").strip()
+    website = str(_tv(fields.get("官网")) or "").strip()
+    now = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M")
+    _append_named_record(INVALID_POOL_TABLE, INVALID_POOL_FIELDS, {
+        "来源": "人工确认",
+        "原文链接": source or website,
+        "域名": domain,
+        "判型": str(_tv(fields.get("判型结果")) or "").strip(),
+        "地区": str(_tv(fields.get("地区")) or "").strip(),
+        "地区置信": str(_tv(fields.get("地区置信")) or "").strip(),
+        "反馈销售": str(_tv(fields.get("反馈销售")) or "").strip() or _auth_display_name(user_info),
+        "驳回原因": str(_tv(fields.get("驳回原因")) or "").strip() or str(_tv(fields.get("反馈原因")) or "").strip(),
+        "反馈时间": str(_tv(fields.get("反馈时间")) or "").strip() or now,
+        "入池时间": str(_tv(fields.get("入池时间")) or "").strip(),
+    })
+    if company or domain:
+        from app import business
+        business.add_exclusion(company, domain, "人工确认")
+    if not _delete_lead_record(record_id, tid):
+        raise RuntimeError("主表删除失败")
+    return {"ok": True, "action": "确认无效", "domain": domain, "blacklisted": bool(company or domain)}
+
+
+def _restore_valid_lead(record_id: str, fields: dict, user_info, country: str):
+    region = str(_tv(fields.get("地区")) or "").strip()
+    if _region_needs_country(region):
+        chosen = _review_country_value(country)
+        if not chosen:
+            return JSONResponse({
+                "ok": False,
+                "needs_country": True,
+                "region": region or "其他 - 未知",
+                "countries": _review_countries(),
+                "message": "请选择国家后再回池",
+            })
+    else:
+        chosen = ""
+    now = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M")
+    updates = {
+        "认领状态": "未认领",
+        "认领人": "",
+        "认领时间": "",
+        "反馈结果": "",
+        "反馈原因": "",
+        "反馈时间": "",
+        "审核状态": "打回有效",
+        "审核动作": "打回有效",
+        "审核人": _auth_display_name(user_info),
+        "审核时间": now,
+        "驳回原因": "",
+    }
+    if chosen:
+        stored = _format_lead_region(chosen)
+        original = region or "其他 - 未知"
+        updates["地区"] = stored
+        updates["地区对照"] = f"{stored} vs {original}"
+    if not _update_leads_record(record_id, updates):
+        return JSONResponse({"ok": False, "message": "打回有效失败"}, status_code=502)
+    return {"ok": True, "action": "打回有效", "region": updates.get("地区", region), "compare": updates.get("地区对照", "")}
+
+
+_prod_leads_table_id = None
+_prod_lead_fields_ready = False
+_CONFIDENCE_SORT = {"中": 0, "低": 1, "无": 2}
+
+
+def _production_leads_table_id() -> str:
+    """只认表名恰好是「商机线索」的那张。暂存表和其他表不算。"""
+    global _prod_leads_table_id
+    if _prod_leads_table_id:
+        return _prod_leads_table_id
+    resp = _feishu_api("GET", f"/bitable/v1/apps/{FEISHU_ATK}/tables?page_size=100")
+    found = ""
+    for table in resp.get("data", {}).get("items", []):
+        if table.get("name") != "商机线索":
+            continue
+        if found:
+            raise RuntimeError("商机线索表名重复")
+        found = table.get("table_id") or ""
+    if not found:
+        raise RuntimeError("没有名为商机线索的表")
+    _prod_leads_table_id = found
+    return found
+
+
+def _ensure_production_lead_fields() -> str:
+    global _prod_lead_fields_ready
+    tid = _production_leads_table_id()
+    if not _prod_lead_fields_ready:
+        _ensure_leads_fields(tid)
+        _prod_lead_fields_ready = True
+    return tid
+
+
+def _read_lead_on(tid: str, record_id: str):
+    try:
+        resp = _feishu_api(
+            "GET", f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records/{record_id}")
+    except Exception:
+        return None
+    record = ((resp.get("data") or {}).get("record") or {})
+    if not record.get("record_id"):
+        return None
+    return record.get("fields") or {}
+
+
+def _write_lead_on(tid: str, record_id: str, fields: dict) -> bool:
+    try:
+        resp = _feishu_api(
+            "PUT", f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records/{record_id}",
+            {"fields": fields})
+    except Exception as exc:
+        print(f"[leads] 写入商机线索失败 {record_id}: {exc}")
+        return False
+    if resp.get("code") not in (0, None):
+        return False
+    _invalidate_leads_cache()
+    return True
+
+
+def _fetch_table_leads(tid: str) -> list:
+    items = []
+    page_token = None
+    while True:
+        path = f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records?page_size=500"
+        if page_token:
+            path += f"&page_token={page_token}"
+        resp = _feishu_api("GET", path, timeout=20)
+        data = resp.get("data") or {}
+        for item in data.get("items") or []:
+            items.append(_norm_lead_record(item))
+        if not data.get("has_more"):
+            break
+        page_token = data.get("page_token")
+        if not page_token:
+            break
+    return items
+
+
+def _confidence_rank(value: str) -> int:
+    text = (value or "").strip()
+    if not text:
+        text = "无"
+    return _CONFIDENCE_SORT.get(text, 3)
+
+
+def _production_lead_or_reject(record_id: str):
+    try:
+        tid = _ensure_production_lead_fields()
+    except Exception as exc:
+        return "", None, JSONResponse(
+            {"ok": False, "message": f"商机线索表不可用：{exc}"}, status_code=502)
+    fields = _read_lead_on(tid, record_id)
+    if fields is None:
+        return tid, None, JSONResponse(
+            {"ok": False, "message": "记录不在商机线索表，已拒绝"}, status_code=403)
+    return tid, fields, None
+
+
+class RegionConfirmRequest(BaseModel):
+    country: str = ""
+
+
+@app.get("/api/leads/region-queue")
+async def api_region_queue(request: Request):
+    """地区未知的补判队列。中置信优先，同档按入池时间倒序。仅管理员。"""
+    token = _get_token_from_request(request)
+    user_info = _verify_token(token) if token else None
+    if not user_info:
+        return JSONResponse({"ok": False, "message": "未登录或登录已过期"}, status_code=401)
+    blocked = _reviewer_or_403(user_info)
+    if blocked:
+        return blocked
+    try:
+        tid = _ensure_production_lead_fields()
+        leads = _fetch_table_leads(tid)
+    except Exception as exc:
+        return JSONResponse({"ok": False, "message": f"读取补判队列失败：{exc}"}, status_code=502)
+    unknown = [ld for ld in leads if _region_needs_country(ld.get("地区"))]
+    unknown.sort(key=lambda ld: (ld.get("入池时间") or "0000"), reverse=True)
+    unknown.sort(key=lambda ld: _confidence_rank(ld.get("地区置信")))
+    today = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
+    done_today = 0
+    for ld in leads:
+        stamp = str(ld.get("人工确认时间") or "").strip()
+        if stamp.startswith(today):
+            done_today += 1
+    items = []
+    for ld in unknown:
+        website = str(ld.get("官网") or "").strip()
+        source = str(ld.get("原文链接") or "").strip()
+        confidence = str(ld.get("地区置信") or "").strip() or "无"
+        items.append({
+            "record_id": ld.get("record_id") or "",
+            "域名": _registrable_domain(website) or _registrable_domain(source),
+            "判型结果": ld.get("判型结果") or "",
+            "地区置信": confidence,
+            "原文链接": source or website,
+            "官网": website,
+            "入池时间": ld.get("入池时间") or "",
+            "地区": ld.get("地区") or "",
+        })
+    return {
+        "ok": True,
+        "items": items,
+        "remaining": len(items),
+        "today_done": done_today,
+        "countries": _review_countries(),
+    }
+
+
+@app.post("/api/leads/{record_id}/region-confirm")
+async def api_region_confirm(record_id: str, req: RegionConfirmRequest, request: Request):
+    """补判地区：只接受当前仍未知的商机线索。写入国家、人工确认和回池。"""
+    token = _get_token_from_request(request)
+    user_info = _verify_token(token) if token else None
+    if not user_info:
+        return JSONResponse({"ok": False, "message": "未登录或登录已过期"}, status_code=401)
+    blocked = _reviewer_or_403(user_info)
+    if blocked:
+        return blocked
+    chosen = _review_country_value(req.country or "")
+    if not chosen:
+        return JSONResponse({"ok": False, "message": "请选择国家"}, status_code=400)
+    tid, fields, rejected = _production_lead_or_reject(record_id)
+    if rejected:
+        return rejected
+    region = str(_tv(fields.get("地区")) or "").strip()
+    if not _region_needs_country(region):
+        return JSONResponse({"ok": False, "message": "该线索地区已有结论"}, status_code=409)
+    now = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M")
+    stored = _format_lead_region(chosen)
+    updates = {
+        "地区": stored,
+        "地区置信": "人工确认",
+        "人工确认时间": now,
+        "确认人": _auth_display_name(user_info),
+        "认领状态": "未认领",
+        "认领人": "",
+        "认领时间": "",
+    }
+    if not _write_lead_on(tid, record_id, updates):
+        return JSONResponse({"ok": False, "message": "补判地区失败"}, status_code=502)
+    return {"ok": True, "region": stored, "confidence": "人工确认", "time": now}
+
+
 @app.post("/api/leads/{record_id}/feedback-review")
 async def api_lead_feedback_review(record_id: str, req: LeadReviewRequest, request: Request):
-    """确认 / 改有效 / 驳回原因。确认且原因为竞对或制造商时写入排除名单。"""
+    """确认无效：写入无效沉淀池、域名进排除名单、从商机线索表删除。
+    打回有效：认领状态改回未认领。地区未知时必须先选定国家，并写下地区对照。"""
     token = _get_token_from_request(request)
     user_info = _verify_token(token) if token else None
     if not user_info:
@@ -9286,42 +9694,25 @@ async def api_lead_feedback_review(record_id: str, req: LeadReviewRequest, reque
     if blocked:
         return blocked
     action = (req.action or "").strip()
-    if action not in ("确认", "改有效", "驳回原因"):
+    if action not in ("确认无效", "打回有效"):
         return JSONResponse({"ok": False, "message": "审核动作无效"}, status_code=400)
-    fields = _load_lead_fields(record_id)
-    if fields is None:
-        return JSONResponse({"ok": False, "message": "线索不存在"}, status_code=404)
-    if not str(_tv(fields.get("反馈结果")) or "").strip():
-        return JSONResponse({"ok": False, "message": "该线索没有反馈"}, status_code=400)
-    if str(_tv(fields.get("审核状态")) or "").strip():
-        return JSONResponse({"ok": False, "message": "该反馈已审核"}, status_code=409)
-    reason = str(_tv(fields.get("反馈原因")) or "").strip()
-    updates = {}
-    if action == "驳回原因":
-        reason = (req.reason or "").strip()
-        if reason not in FOLLOW_FEEDBACK_REASONS:
-            return JSONResponse({"ok": False, "message": "请选择反馈原因"}, status_code=400)
-        updates["反馈原因"] = reason
-    if action == "确认" and reason in FOLLOW_EXCLUSION_REASONS:
-        company = str(_tv(fields.get("公司/机构")) or "").strip()
-        website = str(_tv(fields.get("官网")) or "").strip()
-        domain = _registrable_domain(website) or ""
-        try:
-            from app import business
-            business.add_exclusion(company, domain, reason)
-        except Exception as e:
-            print(f"[follow] 写入排除名单失败: {e}")
-            return JSONResponse({"ok": False, "message": "排除名单写入失败"}, status_code=502)
-    now = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M")
-    updates.update({
-        "审核状态": "已审核",
-        "审核动作": action,
-        "审核人": _auth_display_name(user_info),
-        "审核时间": now,
-    })
-    if not _update_leads_record(record_id, updates):
-        return JSONResponse({"ok": False, "message": "审核保存失败"}, status_code=502)
-    return {"ok": True, "action": action, "reason": reason, "time": now}
+    prod_tid = ""
+    if action == "确认无效":
+        prod_tid, fields, rejected = _production_lead_or_reject(record_id)
+        if rejected:
+            return rejected
+    else:
+        fields = _load_lead_fields(record_id)
+    pending = _pending_review_or_error(fields)
+    if pending:
+        return pending
+    try:
+        if action == "确认无效":
+            return _confirm_invalid_lead(record_id, fields, user_info, prod_tid)
+        return _restore_valid_lead(record_id, fields, user_info, req.country or "")
+    except Exception as e:
+        print(f"[review] {action} 失败: {e}")
+        return JSONResponse({"ok": False, "message": f"{action}失败：{e}"}, status_code=502)
 
 
 _claim_locks_guard = threading.Lock()
@@ -9356,7 +9747,20 @@ def _claim_lead_if_free(record_id: str, claimer: str) -> dict:
         _feishu_api(
             "PUT",
             f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records/{record_id}",
-            {"fields": {"认领状态": "已认领", "认领人": claimer, "认领时间": now_iso}})
+            {"fields": {
+                "认领状态": "已认领",
+                "认领人": claimer,
+                "认领时间": now_iso,
+                "反馈结果": "有效",
+                "反馈原因": "",
+                "反馈时间": now_iso[:16],
+                "反馈销售": claimer,
+                "审核状态": "",
+                "审核动作": "",
+                "审核人": "",
+                "审核时间": "",
+                "驳回原因": "",
+            }})
         check = _feishu_api("GET", f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records/{record_id}")
         got = _tv(((check.get("data") or {}).get("record") or {}).get("fields", {}).get("认领人")).strip()
         if got != claimer:

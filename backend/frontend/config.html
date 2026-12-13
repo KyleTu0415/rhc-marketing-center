@@ -213,6 +213,11 @@ td.col-url{width:200px;max-width:200px;overflow:hidden}
 .sw-switch input:checked + .sw-track{background:var(--color-primary)}
 .sw-switch input:checked + .sw-track .sw-knob{transform:translateX(20px)}
 .sw-switch input:disabled + .sw-track{opacity:.55}
+.review-tabs{display:flex;gap:8px;margin:0 0 14px}
+.review-tab{border:1px solid #d9d9d9;background:#fff;color:#555;border-radius:16px;padding:6px 14px;cursor:pointer;font-size:13px}
+.review-tab.active{border-color:#c0392b;background:#fdeceb;color:#c0392b;font-weight:700}
+.review-badge{display:inline-block;min-width:18px;margin-left:6px;padding:0 6px;border-radius:10px;background:rgba(0,0,0,.06);font-size:12px;line-height:18px}
+.review-tab.active .review-badge{background:rgba(192,57,43,.12)}
 .fq-site{margin-top:4px;font-size:12px;color:var(--color-text-secondary);line-height:1.5}
 .fq-table th,.fq-table td{text-align:center;vertical-align:middle}
 .fq-table td.fq-actions,.judge-ops{display:flex;justify-content:flex-end;align-items:center;gap:8px;flex-wrap:wrap}
@@ -484,12 +489,26 @@ td.col-url{width:200px;max-width:200px;overflow:hidden}
 
     <section class="page" id="page-review">
       <div class="page-header">
-        <div><h2>商机信号质量反馈</h2><p>审核销售标记的信号质量反馈，无效确认可入排除名单</p></div>
+        <div><h2>商机信号质量反馈</h2><p>补判地区优先。审核反馈仍是确认无效与打回有效两键；地区未知时打回有效才选国家。</p></div>
       </div>
-      <div class="card">
-        <div class="card-header"><h3>待审列表</h3><span class="card-sub" id="fb-queue-sub">待审核</span></div>
-        <div class="card-body" id="fb-queue-body">
-          <div class="loading-state"><div class="spin"></div><div>正在加载商机信号质量反馈…</div></div>
+      <div class="review-tabs">
+        <button type="button" class="review-tab active" id="tab-region" onclick="switchReviewTab('region')">补判地区 <span class="review-badge" id="badge-region">…</span></button>
+        <button type="button" class="review-tab" id="tab-feedback" onclick="switchReviewTab('feedback')">审核反馈 <span class="review-badge" id="badge-feedback">…</span></button>
+      </div>
+      <div id="review-pane-region">
+        <div class="card">
+          <div class="card-header"><h3>补判地区</h3><span class="card-sub" id="region-stats">剩余 … | 今日已处理 …</span></div>
+          <div class="card-body" id="region-queue-body">
+            <div class="loading-state"><div class="spin"></div><div>正在加载补判地区…</div></div>
+          </div>
+        </div>
+      </div>
+      <div id="review-pane-feedback" style="display:none">
+        <div class="card">
+          <div class="card-header"><h3>审核反馈</h3><span class="card-sub" id="fb-queue-sub">待审核</span></div>
+          <div class="card-body" id="fb-queue-body">
+            <div class="loading-state"><div class="spin"></div><div>正在加载商机信号质量反馈…</div></div>
+          </div>
         </div>
       </div>
     </section>
@@ -665,7 +684,7 @@ function switchPage(name,el){
   if(name==='email'&&typeof loadEmailConfig==='function') loadEmailConfig();
   if(name==='followup'&&typeof loadFollowupConfig==='function') loadFollowupConfig();
   if(name==='switches'&&typeof loadSwitches==='function') loadSwitches();
-  if(name==='review'&&typeof ensureFeedbackQueue==='function') ensureFeedbackQueue();
+  if(name==='review'&&typeof openReviewDesk==='function') openReviewDesk();
   document.querySelector('.content-area').scrollTop=0;
 }
 var MAIL_RULE_FIELDS=[
@@ -871,7 +890,6 @@ function escHtml(s){
     return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
   });
 }
-var REVIEW_REASONS=['竞对','制造商','非行业','目录站误收'];
 function reviewPick(ld, keys){
   for(var i=0;i<keys.length;i++){
     var v=ld?ld[keys[i]]:'';
@@ -907,6 +925,7 @@ function loadFeedbackQueue(){
       var body=document.getElementById('fb-queue-body');
       if(!(res.status===200&&res.data&&res.data.ok)){
         feedbackQueueItems=null;
+        setReviewBadge('badge-feedback','!');
         if(body)body.innerHTML='<div class="empty-state"><div class="es-title">'+escHtml((res.data&&res.data.message)||'加载失败')+'</div></div>';
         var sub=document.getElementById('fb-queue-sub');
         if(sub)sub.textContent='待审核';
@@ -927,18 +946,105 @@ function reviewLink(url){
   var href=/^https?:\/\//i.test(raw)?raw:'https://'+raw;
   return '<a class="cell-ellipsis" title="'+escHtml(raw)+'" href="'+escHtml(href)+'" target="_blank" rel="noopener noreferrer">'+escHtml(raw)+'</a>';
 }
+function setReviewBadge(id, count){
+  var el=document.getElementById(id);
+  if(el) el.textContent=count==null?'…':String(count);
+}
+function switchReviewTab(name){
+  var region=name!=='feedback';
+  var paneRegion=document.getElementById('review-pane-region');
+  var paneFeedback=document.getElementById('review-pane-feedback');
+  if(paneRegion) paneRegion.style.display=region?'':'none';
+  if(paneFeedback) paneFeedback.style.display=region?'none':'';
+  var tabRegion=document.getElementById('tab-region');
+  var tabFeedback=document.getElementById('tab-feedback');
+  if(tabRegion) tabRegion.classList.toggle('active', region);
+  if(tabFeedback) tabFeedback.classList.toggle('active', !region);
+}
+function openReviewDesk(){
+  switchReviewTab('region');
+  loadRegionQueue();
+  loadFeedbackQueue();
+}
+var regionQueueItems=null;
+var regionCountries=[];
+function loadRegionQueue(){
+  var body=document.getElementById('region-queue-body');
+  if(body) body.innerHTML='<div class="loading-state"><div class="spin"></div><div>正在加载补判地区…</div></div>';
+  return fetch('/api/leads/region-queue',{headers:accAuthHeaders(),cache:'no-store'})
+    .then(function(r){return r.json().then(function(d){return {status:r.status,data:d};});})
+    .then(function(res){
+      if(!(res.status===200&&res.data&&res.data.ok)){
+        setReviewBadge('badge-region','!');
+        if(body) body.innerHTML='<div class="empty-state"><div class="es-title">'+escHtml((res.data&&res.data.message)||'加载失败')+'</div></div>';
+        return;
+      }
+      regionQueueItems=res.data.items||[];
+      regionCountries=res.data.countries||[];
+      setReviewBadge('badge-region', res.data.remaining);
+      var stats=document.getElementById('region-stats');
+      if(stats) stats.textContent='剩余 '+(res.data.remaining||0)+' 条 | 今日已处理 '+(res.data.today_done||0)+' 条';
+      renderRegionQueue(regionQueueItems);
+    }).catch(function(){
+      setReviewBadge('badge-region','!');
+      if(body) body.innerHTML='<div class="empty-state"><div class="es-title">加载失败</div></div>';
+    });
+}
+function renderRegionQueue(items){
+  var body=document.getElementById('region-queue-body');
+  if(!body)return;
+  var head='<table class="data-table fq-table"><thead><tr>'+
+    '<th>域名</th><th>判型</th><th>置信档</th><th>原文链接</th><th>操作</th>'+
+    '</tr></thead><tbody>';
+  if(!items.length){
+    body.innerHTML=head+'<tr><td class="cell-empty" colspan="5">没有待补判的未知地区</td></tr></tbody></table>';
+    return;
+  }
+  body.innerHTML=head+items.map(function(ld){
+    var rid=reviewPick(ld,['record_id']);
+    var ridJs=reviewJs(rid);
+    var link=reviewPick(ld,['原文链接','官网']);
+    return '<tr id="rq-'+escHtml(rid)+'">'+
+      '<td>'+escHtml(reviewPick(ld,['域名'])||'—')+'</td>'+
+      '<td class="col-mid">'+escHtml(reviewPick(ld,['判型结果'])||'未判型')+'</td>'+
+      '<td class="col-mid">'+escHtml(reviewPick(ld,['地区置信'])||'无')+'</td>'+
+      '<td class="col-url">'+(reviewLink(link)||'—')+'</td>'+
+      '<td class="col-ops fq-actions" id="rq-act-'+escHtml(rid)+'">'+
+        '<button type="button" class="btn btn-primary btn-sm" onclick="showCountryPick(\''+ridJs+'\',\'其他 - 未知\',regionCountries,\'region\')">补判</button>'+
+      '</td></tr>';
+  }).join('')+'</tbody></table>';
+}
+function submitRegionConfirm(rid){
+  var sel=document.getElementById('fq-country-'+rid);
+  var country=sel?sel.value:'';
+  if(!country){ showToast('请选择国家','error'); return; }
+  fetch('/api/leads/'+encodeURIComponent(rid)+'/region-confirm',{
+    method:'POST',
+    headers:Object.assign({'Content-Type':'application/json'},accAuthHeaders()),
+    body:JSON.stringify({country:country})
+  }).then(function(r){return r.json().then(function(d){return {status:r.status,data:d};});})
+    .then(function(res){
+      if(res.status===200&&res.data&&res.data.ok){
+        showToast('已补判并回到信号库','success');
+        loadRegionQueue();
+      }else{
+        showToast((res.data&&res.data.message)||'补判失败','error');
+      }
+    }).catch(function(){showToast('补判失败：网络异常','error');});
+}
 function renderFeedbackQueue(items){
   var body=document.getElementById('fb-queue-body');
   var sub=document.getElementById('fb-queue-sub');
+  setReviewBadge('badge-feedback', items.length);
   if(sub)sub.textContent='待审核 '+items.length+' 条';
   if(!body)return;
   var head='<table class="data-table fq-table"><colgroup>'+
-    '<col><col style="width:200px"><col style="width:96px"><col><col style="width:88px"><col style="width:140px"><col style="width:260px">'+
+    '<col><col style="width:180px"><col style="width:88px"><col style="width:120px"><col style="width:72px"><col><col style="width:88px"><col style="width:140px"><col style="width:220px">'+
     '</colgroup><thead><tr>'+
-    '<th>公司名</th><th>官网</th><th>机器首判</th><th>人工判定</th><th>判定人</th><th>判定时间</th><th>操作</th>'+
+    '<th>公司名</th><th>官网</th><th>机器首判</th><th>地区</th><th>置信档</th><th>人工判定</th><th>判定人</th><th>判定时间</th><th>操作</th>'+
     '</tr></thead><tbody>';
   if(!items.length){
-    body.innerHTML=head+'<tr><td class="cell-empty" colspan="7">暂无待审核反馈</td></tr></tbody></table>';
+    body.innerHTML=head+'<tr><td class="cell-empty" colspan="9">暂无待审核反馈</td></tr></tbody></table>';
     return;
   }
   body.innerHTML=head+items.map(function(ld){
@@ -947,42 +1053,65 @@ function renderFeedbackQueue(items){
     var company=reviewPick(ld,['公司机构','公司/机构','线索标题'])||'（未知公司）';
     var website=reviewPick(ld,['官网']);
     var site=reviewLink(website)||'—';
-    var reason=reviewPick(ld,['反馈原因']);
-    var human=(reviewPick(ld,['反馈结果'])||'—')+' · '+(reason||'未填原因');
-    var person=reviewPick(ld,['认领人'])||'—';
+    var human=reviewPick(ld,['反馈结果'])||'—';
+    var person=reviewPick(ld,['反馈销售','认领人'])||'—';
+    var region=reviewPick(ld,['地区'])||'—';
+    var confidence=reviewPick(ld,['地区置信'])||'无';
     return '<tr id="fq-'+escHtml(rid)+'">'+
       '<td>'+escHtml(company)+'</td>'+
       '<td class="col-url">'+site+'</td>'+
       '<td class="col-mid">'+escHtml(reviewPick(ld,['判型结果'])||'未判型')+'</td>'+
+      '<td>'+escHtml(region)+'</td>'+
+      '<td class="col-mid">'+escHtml(confidence)+'</td>'+
       '<td>'+escHtml(human)+'</td>'+
       '<td>'+escHtml(person)+'</td>'+
       '<td class="col-mid">'+escHtml(reviewPick(ld,['反馈时间'])||'—')+'</td>'+
-      '<td class="col-ops fq-actions">'+
-        '<button type="button" class="btn btn-primary btn-sm" onclick="reviewFeedback(\''+ridJs+'\',\'确认\')">确认</button>'+
-        '<button type="button" class="btn btn-outline btn-sm" onclick="reviewFeedback(\''+ridJs+'\',\'改有效\')">改成有效</button>'+
-        '<button type="button" class="btn btn-outline btn-sm" onclick="showReviewReasons(\''+ridJs+'\')">驳回原因</button>'+
+      '<td class="col-ops fq-actions" id="fq-act-'+escHtml(rid)+'">'+
+        '<button type="button" class="btn btn-outline btn-sm" onclick="reviewFeedback(\''+ridJs+'\',\'确认无效\')">确认无效</button>'+
+        '<button type="button" class="btn btn-primary btn-sm" onclick="reviewFeedback(\''+ridJs+'\',\'打回有效\')">打回有效</button>'+
       '</td></tr>';
   }).join('')+'</tbody></table>';
 }
-function showReviewReasons(rid){
-  var row=document.getElementById('fq-'+rid);
-  if(!row)return;
-  var box=row.querySelector('.fq-actions');
+function showCountryPick(rid, region, countries, mode){
+  var box=document.getElementById((mode==='region'?'rq-act-':'fq-act-')+rid);
   if(!box)return;
   var ridJs=reviewJs(rid);
-  box.innerHTML=REVIEW_REASONS.map(function(reason){
-    return '<button type="button" class="btn btn-outline btn-sm" onclick="reviewFeedback(\''+ridJs+'\',\'驳回原因\',\''+reviewJs(reason)+'\')">'+escHtml(reason)+'</button>';
+  var opts=(countries||[]).map(function(item){
+    var value=item.value||item;
+    var label=item.label||value;
+    return '<option value="'+escHtml(value)+'">'+escHtml(label)+'</option>';
   }).join('');
+  var confirmFn=mode==='region'
+    ? 'submitRegionConfirm(\''+ridJs+'\')'
+    : 'submitCountryRestore(\''+ridJs+'\')';
+  var cancelFn=mode==='region' ? 'loadRegionQueue()' : 'loadFeedbackQueue()';
+  box.innerHTML=
+    '<select id="fq-country-'+escHtml(rid)+'" aria-label="选择国家" style="max-width:140px;height:28px;border:1px solid #d9d9d9;border-radius:6px;font-size:12px">'+
+      '<option value="">选择国家</option>'+opts+
+    '</select>'+
+    '<button type="button" class="btn btn-primary btn-sm" onclick="'+confirmFn+'">'+(mode==='region'?'确认':'回池')+'</button>'+
+    '<button type="button" class="btn btn-outline btn-sm" onclick="'+cancelFn+'">取消</button>'+
+    '<div style="flex-basis:100%;font-size:12px;color:#888">当前地区 '+escHtml(region||'未知')+'</div>';
 }
-function reviewFeedback(rid, action, reason){
+function submitCountryRestore(rid){
+  var sel=document.getElementById('fq-country-'+rid);
+  var country=sel?sel.value:'';
+  if(!country){ showToast('请选择国家','error'); return; }
+  reviewFeedback(rid, '打回有效', country);
+}
+function reviewFeedback(rid, action, country){
   fetch('/api/leads/'+encodeURIComponent(rid)+'/feedback-review',{
     method:'POST',
     headers:Object.assign({'Content-Type':'application/json'},accAuthHeaders()),
-    body:JSON.stringify({action:action, reason:reason||''})
+    body:JSON.stringify({action:action, country:country||''})
   }).then(function(r){return r.json().then(function(d){return {status:r.status,data:d};});})
     .then(function(res){
+      if(res.data&&res.data.needs_country){
+        showCountryPick(rid, res.data.region, res.data.countries);
+        return;
+      }
       if(res.status===200&&res.data&&res.data.ok){
-        showToast('已审核','success');
+        showToast(action==='确认无效'?'已确认无效并移出线索表':'已打回信号库','success');
         loadFeedbackQueue();
       }else{
         showToast((res.data&&res.data.message)||'审核失败','error');
@@ -1051,6 +1180,10 @@ function initAccounts(){
       if(wanted === 'email'){
         var emailNav = document.querySelector('.nav-item[data-page="email"]');
         if(emailNav) switchPage('email', emailNav);
+      }
+      if(wanted === 'review'){
+        var reviewNav = document.querySelector('.nav-item[data-page="review"]');
+        if(reviewNav) switchPage('review', reviewNav);
       }
       if(CURRENT_USER.role==='sysadmin' || CURRENT_USER.role==='admin') loadAccounts();
     })

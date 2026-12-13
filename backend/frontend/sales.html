@@ -3184,7 +3184,6 @@ function loadFollowupSettings(){
     .then(function(d){if(d&&d.ok)applyFollowupSettings(d.settings);})
     .catch(function(){});
 }
-var FOLLOW_REASONS=['竞对','制造商','非行业','目录站误收'];
 function followCanon(status){
   var s=String(status||'待开发');
   if(s==='开发信已发')return '已发开发信';
@@ -3813,24 +3812,14 @@ function claimLead(rid,btn){
 function feedbackButtonsHtml(n){
   var rid=esc(String(n.rid||''));
   if(!rid)return '';
+  if(n.isClaimed)return '';
   if(n.feedback){
-    var extra=n.feedbackReason?(' · '+esc(n.feedbackReason)):'';
-    return '<div class="fb-row"><span class="fb-mark">已反馈 · '+esc(n.feedback)+extra+'</span></div>';
+    return '<div class="fb-row"><span class="fb-mark">已反馈 · '+esc(n.feedback)+'</span></div>';
   }
   return '<div class="fb-row" id="fb-'+rid+'">'+
-    '<button type="button" class="btn btn-outline btn-sm" onclick="submitLeadFeedback(\''+rid+'\',\'有效\')">👍 有效</button>'+
-    '<button type="button" class="btn btn-outline btn-sm" onclick="showInvalidReasons(\''+rid+'\')">👎 无效</button>'+
-    '<button type="button" class="btn btn-outline btn-sm" onclick="submitLeadFeedback(\''+rid+'\',\'存疑\')">❓ 存疑</button>'+
+    '<button type="button" class="btn btn-outline btn-sm" onclick="submitLeadFeedback(\''+rid+'\',\'无效\')">无效</button>'+
+    '<button type="button" class="btn btn-outline btn-sm" onclick="submitLeadFeedback(\''+rid+'\',\'存疑\')">存疑</button>'+
   '</div>';
-}
-function showInvalidReasons(rid){
-  var box=document.getElementById('fb-'+rid);
-  if(!box)return;
-  var html=FOLLOW_REASONS.map(function(reason){
-    return '<button type="button" class="btn btn-outline btn-sm" onclick="submitLeadFeedback(\''+rid+'\',\'无效\',\''+reason+'\')">'+reason+'</button>';
-  }).join('');
-  html+='<button type="button" class="btn btn-outline btn-sm" onclick="submitLeadFeedback(\''+rid+'\',\'无效\',\'\')">跳过</button>';
-  box.innerHTML=html;
 }
 function patchLeadFeedback(rid, result, reason, time){
   function touch(list){

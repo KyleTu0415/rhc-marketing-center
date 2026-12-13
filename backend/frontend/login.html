@@ -629,7 +629,8 @@ function handleLogin(e) {
         localStorage.setItem('rhc_user_info', JSON.stringify(data.user));
       }
       showToast('登录成功，正在跳转...', 'success');
-      window.location.href = 'panel.html';
+      var desk = data.user && data.user.review_desk;
+      window.location.href = desk ? 'config.html?page=review' : 'panel.html';
     } else {
       showToast(data.message || '用户名或密码错误', 'error');
       btn.disabled = false;
