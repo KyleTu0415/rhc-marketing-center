@@ -1499,6 +1499,7 @@ def _invalidate_leads_cache():
     with _leads_fetch_lock:
         _leads_cache["data"] = None
         _leads_cache["ts"] = 0.0
+    _invalidate_table_leads_cache()
 
 
 def _find_active_lead_by_url(leads: list, url: str):
@@ -9247,39 +9248,6 @@ def _pending_feedback_rows(leads):
     return items
 
 
-def _fetch_pending_feedback():
-    """只拉反馈结果非空、审核状态为空的记录，不翻整张线索表。"""
-    import urllib.parse
-    tid = _ensure_leads_table()
-    items = []
-    page_token = None
-    payload = {
-        "filter": {
-            "conjunction": "and",
-            "conditions": [
-                {"field_name": "反馈结果", "operator": "isNotEmpty", "value": []},
-                {"field_name": "审核状态", "operator": "isEmpty", "value": []},
-            ],
-        }
-    }
-    while True:
-        path = f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records/search?page_size=500"
-        if page_token:
-            path += "&page_token=" + urllib.parse.quote(page_token)
-        resp = _feishu_api("POST", path, payload, timeout=20)
-        if resp.get("code") not in (0, None):
-            raise RuntimeError(f"feishu search code {resp.get('code')}: {resp.get('msg')}")
-        data = resp.get("data") or {}
-        for it in data.get("items") or []:
-            items.append(_norm_lead_record(it))
-        if not data.get("has_more"):
-            break
-        page_token = data.get("page_token")
-        if not page_token:
-            break
-    return _pending_feedback_rows(items)
-
-
 @app.get("/api/leads/feedback-queue")
 async def api_feedback_queue(request: Request):
     """未审核的无效/存疑。有效不进队列。管理员可见。"""
@@ -9291,16 +9259,13 @@ async def api_feedback_queue(request: Request):
     if blocked:
         return blocked
     started = time.perf_counter()
-    source = "filter"
+    source = "scan"
     try:
-        try:
-            items = _fetch_pending_feedback()
-        except Exception as filter_err:
-            detail = str(filter_err)
-            msg = detail.split('"msg":"', 1)[1].split('"', 1)[0] if '"msg":"' in detail else type(filter_err).__name__
-            print(f"[review] 待审子集查询失败，回退全表: {msg}")
-            source = "scan"
-            items = _pending_feedback_rows(_fetch_leads())
+        # 与 _fetch_leads 同源（环境变量指定的线索表）。60 秒内复用全表缓存。
+        leads, from_cache = _cached_table_leads(_ensure_leads_table())
+        if from_cache:
+            source = "cache"
+        items = _pending_feedback_rows(leads)
     except Exception as e:
         return JSONResponse({"ok": False, "message": f"读取审核队列失败：{e}"}, status_code=502)
     elapsed_ms = int((time.perf_counter() - started) * 1000)
@@ -9556,6 +9521,30 @@ def _write_lead_on(tid: str, record_id: str, fields: dict) -> bool:
     return True
 
 
+_TABLE_LEADS_CACHE_TTL = 60
+_table_leads_cache = {}
+_table_leads_lock = threading.Lock()
+
+
+def _invalidate_table_leads_cache():
+    """审核台全表读缓存只放内存。写成功后立刻清空，下次读重新拉。"""
+    with _table_leads_lock:
+        _table_leads_cache.clear()
+
+
+def _cached_table_leads(tid: str):
+    """返回 (records, from_cache)。过期或不存在时重新拉全表并落缓存。
+    拉表期间占着锁，同时进来的请求等这一轮写进缓存，避免进页双请求各打一遍飞书。"""
+    with _table_leads_lock:
+        now = time.time()
+        entry = _table_leads_cache.get(tid)
+        if entry and now - entry["ts"] < _TABLE_LEADS_CACHE_TTL:
+            return list(entry["data"]), True
+        rows = _fetch_table_leads(tid)
+        _table_leads_cache[tid] = {"data": rows, "ts": time.time()}
+        return list(rows), False
+
+
 def _fetch_table_leads(tid: str) -> list:
     items = []
     page_token = None
@@ -9609,9 +9598,10 @@ async def api_region_queue(request: Request):
     blocked = _reviewer_or_403(user_info)
     if blocked:
         return blocked
+    started = time.perf_counter()
     try:
         tid = _ensure_production_lead_fields()
-        leads = _fetch_table_leads(tid)
+        leads, _from_cache = _cached_table_leads(tid)
     except Exception as exc:
         return JSONResponse({"ok": False, "message": f"读取补判队列失败：{exc}"}, status_code=502)
     unknown = [ld for ld in leads if _region_needs_country(ld.get("地区"))]
@@ -9644,6 +9634,7 @@ async def api_region_queue(request: Request):
         "remaining": len(items),
         "today_done": done_today,
         "countries": _review_countries(),
+        "elapsed_ms": int((time.perf_counter() - started) * 1000),
     }
 
 
