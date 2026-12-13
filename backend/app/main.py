@@ -177,8 +177,6 @@ def _require_login(request: Request):
 # 账号三档。viewer 是存量观察者行，表内不改，登录后按 admin 档验收。
 # 其余认不出的角色值按 sales。
 MANAGER_ROLES = ("sysadmin", "admin")
-# 审核台默认落地。当前只有一个审核员，先按用户名白名单；人多了再改成角色字段。
-REVIEWER_LANDING_USERNAMES = ("Ella",)
 ACCOUNT_ROLES = ("sysadmin", "admin", "sales")
 
 def canonical_role(raw) -> str:
@@ -244,9 +242,6 @@ def _public_user(username, user) -> dict:
         "username": username,
         "role": (user or {}).get("role") or "sales",
         "name": (user or {}).get("name") or username,
-        "review_desk": (username or "").casefold() in {
-            item.casefold() for item in REVIEWER_LANDING_USERNAMES
-        },
     }
     info.update(_mailbox_public(user))
     return info
@@ -3130,15 +3125,38 @@ async def api_customers_update(record_id: str, req: CustomerUpsertRequest, reque
         return JSONResponse({"ok": False, "message": f"客户档案更新失败：{e}"}, status_code=502)
 
 
+def _login_account(user_info) -> dict:
+    """系统账号表里当前登录人的那一行。与收件同步同一读取路径。"""
+    users = _get_users()
+    return users.get((user_info or {}).get("username") or "") or {}
+
+
+def _mail_visible_to_address(mail: dict, address: str) -> bool:
+    """本人可见：收件人列表含本人邮箱，或发件人就是本人邮箱。"""
+    mine = (address or "").strip().lower()
+    if not mine:
+        return False
+    sender = str((mail or {}).get("from") or "").strip().lower()
+    if sender == mine:
+        return True
+    raw = str((mail or {}).get("to") or "").replace("，", ",")
+    return any(part.strip().lower() == mine for part in raw.split(","))
+
+
 @app.get("/api/mails")
 async def api_mails_list(request: Request, lead_id: str = ""):
-    """邮件记录列表（复用飞书「邮件记录」表）。可按 ?lead_id= 筛选。需登录。"""
+    """邮件记录列表（复用飞书「邮件记录」表）。可按 ?lead_id= 筛选。需登录。
+    只返回当前登录人绑定邮箱的往来：未绑定则空列表。"""
     user_info, err = _business_auth(request)
     if err:
         return err
+    address = str(_login_account(user_info).get("email_address") or "").strip()
+    if not address:
+        return {"ok": True, "items": [], "total": 0}
     try:
         from app import business
         items = business.fetch_mails(force_refresh=True, lead_id=lead_id or None)
+        items = [m for m in items if _mail_visible_to_address(m, address)]
         items.sort(key=lambda m: m.get("time") or "", reverse=True)
         return {"ok": True, "items": items, "total": len(items)}
     except Exception as e:
@@ -3243,8 +3261,7 @@ async def api_mails_sync(request: Request):
         return blocked
     try:
         from app import business
-        users = _get_users()
-        me = users.get(user_info.get("username") or "") or {}
+        me = _login_account(user_info)
         result = business.sync_inbox(
             me.get("email_address") or "",
             me.get("email_auth_code") or "",
@@ -9295,7 +9312,7 @@ MACHINE_POOL_FIELDS = [
     {"field_name": "地区", "type": 1},
     {"field_name": "入池时间", "type": 1},
 ]
-REVIEW_COUNTRY_OPTIONS = (
+REVIEW_COUNTRY_COMMON = (
     ("Turkey", "土耳其"), ("UK", "英国"), ("Germany", "德国"), ("France", "法国"),
     ("Italy", "意大利"), ("Spain", "西班牙"), ("Netherlands", "荷兰"), ("Poland", "波兰"),
     ("Czech Republic", "捷克"), ("Denmark", "丹麦"), ("Sweden", "瑞典"), ("Norway", "挪威"),
@@ -9308,12 +9325,76 @@ REVIEW_COUNTRY_OPTIONS = (
     ("Canada", "加拿大"), ("United States", "美国"), ("Mexico", "墨西哥"),
     ("Brazil", "巴西"), ("Argentina", "阿根廷"), ("Chile", "智利"),
     ("Colombia", "哥伦比亚"), ("Australia", "澳大利亚"), ("New Zealand", "新西兰"),
+    ("Belgium", "比利时"), ("China", "中国"),
+)
+REVIEW_COUNTRY_REST = (
+    ("Afghanistan", "阿富汗"), ("Albania", "阿尔巴尼亚"), ("Algeria", "阿尔及利亚"),
+    ("Andorra", "安道尔"), ("Angola", "安哥拉"), ("Antigua and Barbuda", "安提瓜和巴布达"),
+    ("Armenia", "亚美尼亚"), ("Austria", "奥地利"), ("Azerbaijan", "阿塞拜疆"),
+    ("Bahamas", "巴哈马"), ("Bahrain", "巴林"), ("Bangladesh", "孟加拉国"),
+    ("Barbados", "巴巴多斯"), ("Belarus", "白俄罗斯"), ("Belize", "伯利兹"),
+    ("Benin", "贝宁"), ("Bhutan", "不丹"), ("Bolivia", "玻利维亚"),
+    ("Bosnia and Herzegovina", "波黑"), ("Botswana", "博茨瓦纳"),
+    ("Brunei Darussalam", "文莱"), ("Bulgaria", "保加利亚"), ("Burkina Faso", "布基纳法索"),
+    ("Burundi", "布隆迪"), ("Cabo Verde", "佛得角"), ("Cambodia", "柬埔寨"),
+    ("Cameroon", "喀麦隆"), ("Central African Republic", "中非"), ("Chad", "乍得"),
+    ("Comoros", "科摩罗"), ("Congo", "刚果（布）"), ("Costa Rica", "哥斯达黎加"),
+    ("Cote d'Ivoire", "科特迪瓦"), ("Croatia", "克罗地亚"), ("Cuba", "古巴"),
+    ("Cyprus", "塞浦路斯"), ("Democratic Republic of the Congo", "刚果（金）"),
+    ("Djibouti", "吉布提"), ("Dominica", "多米尼克"), ("Dominican Republic", "多米尼加"),
+    ("Ecuador", "厄瓜多尔"), ("El Salvador", "萨尔瓦多尔"), ("Equatorial Guinea", "赤道几内亚"),
+    ("Eritrea", "厄立特里亚"), ("Estonia", "爱沙尼亚"), ("Eswatini", "斯威士兰"),
+    ("Ethiopia", "埃塞俄比亚"), ("Fiji", "斐济"), ("Gabon", "加蓬"),
+    ("Gambia", "冈比亚"), ("Georgia", "格鲁吉亚"), ("Ghana", "加纳"),
+    ("Greece", "希腊"), ("Grenada", "格林纳达"), ("Guatemala", "危地马拉"),
+    ("Guinea", "几内亚"), ("Guinea-Bissau", "几内亚比绍"), ("Guyana", "圭亚那"),
+    ("Haiti", "海地"), ("Honduras", "洪都拉斯"), ("Hungary", "匈牙利"),
+    ("Iceland", "冰岛"), ("Iran", "伊朗"), ("Iraq", "伊拉克"),
+    ("Ireland", "爱尔兰"), ("Jamaica", "牙买加"), ("Jordan", "约旦"),
+    ("Kazakhstan", "哈萨克斯坦"), ("Kiribati", "基里巴斯"), ("Kuwait", "科威特"),
+    ("Kyrgyzstan", "吉尔吉斯斯坦"), ("Laos", "老挝"), ("Latvia", "拉脱维亚"),
+    ("Lebanon", "黎巴嫩"), ("Lesotho", "莱索托"), ("Liberia", "利比里亚"),
+    ("Libya", "利比亚"), ("Liechtenstein", "列支敦士登"), ("Lithuania", "立陶宛"),
+    ("Luxembourg", "卢森堡"), ("Madagascar", "马达加斯加"), ("Malawi", "马拉维"),
+    ("Maldives", "马尔代夫"), ("Mali", "马里"), ("Malta", "马耳他"),
+    ("Marshall Islands", "马绍尔群岛"), ("Mauritania", "毛里塔尼亚"), ("Mauritius", "毛里求斯"),
+    ("Micronesia", "密克罗尼西亚"), ("Moldova", "摩尔多瓦"), ("Monaco", "摩纳哥"),
+    ("Mongolia", "蒙古"), ("Montenegro", "黑山"), ("Morocco", "摩洛哥"),
+    ("Mozambique", "莫桑比克"), ("Myanmar", "缅甸"), ("Namibia", "纳米比亚"),
+    ("Nauru", "瑙鲁"), ("Nepal", "尼泊尔"), ("Nicaragua", "尼加拉瓜"),
+    ("Niger", "尼日尔"), ("North Korea", "朝鲜"), ("North Macedonia", "北马其顿"),
+    ("Oman", "阿曼"), ("Pakistan", "巴基斯坦"), ("Palau", "帕劳"),
+    ("Panama", "巴拿马"), ("Papua New Guinea", "巴布亚新几内亚"), ("Paraguay", "巴拉圭"),
+    ("Peru", "秘鲁"), ("Portugal", "葡萄牙"), ("Qatar", "卡塔尔"),
+    ("Romania", "罗马尼亚"), ("Rwanda", "卢旺达"),
+    ("Saint Kitts and Nevis", "圣基茨和尼维斯"), ("Saint Lucia", "圣卢西亚"),
+    ("Saint Vincent and the Grenadines", "圣文森特和格林纳丁斯"),
+    ("Samoa", "萨摩亚"), ("San Marino", "圣马力诺"),
+    ("Sao Tome and Principe", "圣多美和普林西比"), ("Senegal", "塞内加尔"),
+    ("Serbia", "塞尔维亚"), ("Seychelles", "塞舌尔"), ("Sierra Leone", "塞拉利昂"),
+    ("Singapore", "新加坡"), ("Slovakia", "斯洛伐克"), ("Slovenia", "斯洛文尼亚"),
+    ("Solomon Islands", "所罗门群岛"), ("Somalia", "索马里"), ("South Sudan", "南苏丹"),
+    ("Sri Lanka", "斯里兰卡"), ("Sudan", "苏丹"), ("Suriname", "苏里南"),
+    ("Switzerland", "瑞士"), ("Syria", "叙利亚"), ("Tajikistan", "塔吉克斯坦"),
+    ("Timor-Leste", "东帝汶"), ("Togo", "多哥"), ("Tonga", "汤加"),
+    ("Trinidad and Tobago", "特立尼达和多巴哥"), ("Tunisia", "突尼斯"),
+    ("Turkmenistan", "土库曼斯坦"), ("Tuvalu", "图瓦卢"), ("Uganda", "乌干达"),
+    ("Ukraine", "乌克兰"), ("Uruguay", "乌拉圭"), ("Uzbekistan", "乌兹别克斯坦"),
+    ("Vanuatu", "瓦努阿图"), ("Venezuela", "委内瑞拉"), ("Yemen", "也门"),
+    ("Zambia", "赞比亚"), ("Zimbabwe", "津巴布韦"),
+)
+REVIEW_COUNTRY_OPTIONS = REVIEW_COUNTRY_COMMON + tuple(
+    sorted(REVIEW_COUNTRY_REST, key=lambda row: row[0].lower())
 )
 _named_table_ids = {}
 
 
 def _review_countries():
-    return [{"value": en, "label": zh} for en, zh in REVIEW_COUNTRY_OPTIONS]
+    common = {en for en, _zh in REVIEW_COUNTRY_COMMON}
+    return [
+        {"value": en, "label": zh, "group": "common" if en in common else "all"}
+        for en, zh in REVIEW_COUNTRY_OPTIONS
+    ]
 
 
 def _review_country_value(raw: str) -> str:
@@ -9521,7 +9602,7 @@ def _write_lead_on(tid: str, record_id: str, fields: dict) -> bool:
     return True
 
 
-_TABLE_LEADS_CACHE_TTL = 60
+_TABLE_LEADS_CACHE_TTL = 600
 _table_leads_cache = {}
 _table_leads_lock = threading.Lock()
 
@@ -9671,6 +9752,37 @@ async def api_region_confirm(record_id: str, req: RegionConfirmRequest, request:
     if not _write_lead_on(tid, record_id, updates):
         return JSONResponse({"ok": False, "message": "补判地区失败"}, status_code=502)
     return {"ok": True, "region": stored, "confidence": "人工确认", "time": now}
+
+
+@app.post("/api/leads/{record_id}/region-undo")
+async def api_region_undo(record_id: str, request: Request):
+    """撤销补判：只接受商机线索表里已有人工确认时间、且地区已不再未知的记录。"""
+    token = _get_token_from_request(request)
+    user_info = _verify_token(token) if token else None
+    if not user_info:
+        return JSONResponse({"ok": False, "message": "未登录或登录已过期"}, status_code=401)
+    blocked = _reviewer_or_403(user_info)
+    if blocked:
+        return blocked
+    tid, fields, rejected = _production_lead_or_reject(record_id)
+    if rejected:
+        return rejected
+    confirmed_at = str(_tv(fields.get("人工确认时间")) or "").strip()
+    region = str(_tv(fields.get("地区")) or "").strip()
+    if not confirmed_at or _region_needs_country(region):
+        return JSONResponse({"ok": False, "message": "该线索没有可撤销的补判"}, status_code=409)
+    updates = {
+        "地区": "其他 - 未知",
+        "地区置信": "无",
+        "人工确认时间": "",
+        "确认人": "",
+        "认领状态": "未认领",
+        "认领人": "",
+        "认领时间": "",
+    }
+    if not _write_lead_on(tid, record_id, updates):
+        return JSONResponse({"ok": False, "message": "撤销补判失败"}, status_code=502)
+    return {"ok": True, "region": "其他 - 未知"}
 
 
 @app.post("/api/leads/{record_id}/feedback-review")

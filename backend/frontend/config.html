@@ -162,8 +162,19 @@ td.col-url{width:200px;max-width:200px;overflow:hidden}
 #review-pane-region .rq-table td.rq-site{max-width:none;width:auto;text-align:justify}
 #review-pane-region .rq-pick{display:inline-flex;align-items:center;justify-content:center;flex-wrap:nowrap;gap:6px;white-space:nowrap;max-width:100%}
 #review-pane-region .rq-pick select{width:120px;min-width:120px;max-width:120px;height:28px;flex:0 0 120px;border:1px solid #d9d9d9;border-radius:6px;font-size:12px}
+.rq-country{position:relative;display:inline-block;width:120px;flex:0 0 120px;vertical-align:middle}
+.rq-country-btn{width:120px;height:28px;padding:0 8px;border:1px solid #d9d9d9;border-radius:6px;background:#fff;font-size:12px;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rq-country-panel{display:none;position:absolute;z-index:40;top:32px;left:0;width:220px;max-height:260px;overflow:auto;background:#fff;border:1px solid #e5e7eb;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.12);padding:6px}
+.rq-country-search{width:100%;box-sizing:border-box;height:28px;border:1px solid #d9d9d9;border-radius:6px;padding:0 8px;font-size:12px;margin-bottom:6px}
+.rq-country-label{font-size:11px;color:#98a2b3;padding:4px 6px}
+.rq-country-item{display:block;width:100%;text-align:left;border:0;background:transparent;padding:5px 6px;font-size:12px;cursor:pointer;border-radius:4px}
+.rq-country-item:hover{background:#f3f4f6}
+.rq-country-empty{font-size:12px;color:#98a2b3;padding:8px 6px}
+.fq-table td.col-ops,.rq-table td.col-ops{overflow:visible}
 #review-pane-region .rq-pick .btn{flex:0 0 auto;padding:4px 10px}
 #review-pane-region .rq-pick-note{flex-basis:100%;font-size:12px;color:#888;line-height:1.4}
+#review-pane-region .rq-done{display:inline-flex;align-items:center;justify-content:center;gap:6px;flex-wrap:nowrap}
+.btn-settled{opacity:.55;cursor:not-allowed;color:#8b95a5;background:#f3f4f6;border-color:#e5e7eb}
 .cell-ellipsis{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #page-accounts .acc-wrap{padding:0}
 .acc-table{width:100%}
@@ -911,6 +922,16 @@ function reviewJs(s){
 }
 var feedbackQueueItems=null;
 var feedbackQueueReq=null;
+var feedbackEpoch=0;
+var regionEpoch=0;
+var REGION_LOCAL_KEY='rhc_region_queue_v1';
+var FEEDBACK_LOCAL_KEY='rhc_feedback_queue_v1';
+function readLocalCache(key){
+  try{ var raw=localStorage.getItem(key); return raw?JSON.parse(raw):null; }catch(e){ return null; }
+}
+function writeLocalCache(key, data){
+  try{ localStorage.setItem(key, JSON.stringify(data)); }catch(e){}
+}
 function paintFeedbackLoading(){
   var body=document.getElementById('fb-queue-body');
   if(body)body.innerHTML='<div class="loading-state"><div class="spin"></div><div>正在加载商机信号质量反馈…</div></div>';
@@ -926,13 +947,25 @@ function ensureFeedbackQueue(){
 }
 function loadFeedbackQueue(){
   if(feedbackQueueReq) return feedbackQueueReq;
-  feedbackQueueItems=null;
-  paintFeedbackLoading();
+  var showed=false;
+  if(!feedbackQueueItems){
+    var storedFb=readLocalCache(FEEDBACK_LOCAL_KEY);
+    if(storedFb&&Array.isArray(storedFb.items)) feedbackQueueItems=storedFb.items;
+  }
+  if(feedbackQueueItems){
+    renderFeedbackQueue(feedbackQueueItems);
+    showed=true;
+  }else{
+    paintFeedbackLoading();
+  }
+  var epoch=feedbackEpoch;
   feedbackQueueReq=fetch('/api/leads/feedback-queue',{headers:accAuthHeaders(),cache:'no-store'})
     .then(function(r){return r.json().then(function(d){return {status:r.status,data:d};});})
     .then(function(res){
+      if(epoch!==feedbackEpoch)return;
       var body=document.getElementById('fb-queue-body');
       if(!(res.status===200&&res.data&&res.data.ok)){
+        if(showed)return;
         feedbackQueueItems=null;
         setReviewBadge('badge-feedback','!');
         if(body)body.innerHTML='<div class="empty-state"><div class="es-title">'+escHtml((res.data&&res.data.message)||'加载失败')+'</div></div>';
@@ -940,9 +973,13 @@ function loadFeedbackQueue(){
         if(sub)sub.textContent='待审核';
         return;
       }
-      feedbackQueueItems=res.data.items||[];
-      renderFeedbackQueue(feedbackQueueItems);
+      var items=res.data.items||[];
+      var same=JSON.stringify(feedbackQueueItems||[])===JSON.stringify(items);
+      feedbackQueueItems=items;
+      writeLocalCache(FEEDBACK_LOCAL_KEY, {items:items});
+      if(!same)renderFeedbackQueue(feedbackQueueItems);
     }).catch(function(){
+      if(epoch!==feedbackEpoch||showed)return;
       feedbackQueueItems=null;
       var body=document.getElementById('fb-queue-body');
       if(body)body.innerHTML='<div class="empty-state"><div class="es-title">加载失败</div></div>';
@@ -977,24 +1014,49 @@ function openReviewDesk(){
 }
 var regionQueueItems=null;
 var regionCountries=[];
+function paintRegionMeta(remaining, todayDone){
+  if(remaining!=null)setReviewBadge('badge-region', remaining);
+  var stats=document.getElementById('region-stats');
+  if(stats&&remaining!=null) stats.textContent='剩余 '+(remaining||0)+' 条 | 今日已处理 '+(todayDone||0)+' 条';
+}
 function loadRegionQueue(){
   var body=document.getElementById('region-queue-body');
-  if(body) body.innerHTML='<div class="loading-state"><div class="spin"></div><div>正在加载补判地区…</div></div>';
+  var showed=false;
+  if(!regionQueueItems){
+    var storedRq=readLocalCache(REGION_LOCAL_KEY);
+    if(storedRq&&Array.isArray(storedRq.items)){
+      regionQueueItems=storedRq.items;
+      if(storedRq.countries)regionCountries=storedRq.countries;
+      renderRegionQueue(regionQueueItems);
+      paintRegionMeta(storedRq.remaining, storedRq.today_done);
+      showed=true;
+    }
+  }else{
+    renderRegionQueue(regionQueueItems);
+    showed=true;
+  }
+  if(!showed&&body) body.innerHTML='<div class="loading-state"><div class="spin"></div><div>正在加载补判地区…</div></div>';
+  var epoch=regionEpoch;
+  var snapshot=JSON.stringify(regionQueueItems||[]);
   return fetch('/api/leads/region-queue',{headers:accAuthHeaders(),cache:'no-store'})
     .then(function(r){return r.json().then(function(d){return {status:r.status,data:d};});})
     .then(function(res){
+      if(epoch!==regionEpoch)return;
       if(!(res.status===200&&res.data&&res.data.ok)){
+        if(showed)return;
         setReviewBadge('badge-region','!');
         if(body) body.innerHTML='<div class="empty-state"><div class="es-title">'+escHtml((res.data&&res.data.message)||'加载失败')+'</div></div>';
         return;
       }
-      regionQueueItems=res.data.items||[];
+      var items=res.data.items||[];
       regionCountries=res.data.countries||[];
-      setReviewBadge('badge-region', res.data.remaining);
-      var stats=document.getElementById('region-stats');
-      if(stats) stats.textContent='剩余 '+(res.data.remaining||0)+' 条 | 今日已处理 '+(res.data.today_done||0)+' 条';
-      renderRegionQueue(regionQueueItems);
+      var same=snapshot===JSON.stringify(items);
+      regionQueueItems=items;
+      writeLocalCache(REGION_LOCAL_KEY, {items:items, countries:regionCountries, remaining:res.data.remaining, today_done:res.data.today_done});
+      paintRegionMeta(res.data.remaining, res.data.today_done);
+      if(!same)renderRegionQueue(regionQueueItems);
     }).catch(function(){
+      if(epoch!==regionEpoch||showed)return;
       setReviewBadge('badge-region','!');
       if(body) body.innerHTML='<div class="empty-state"><div class="es-title">加载失败</div></div>';
     });
@@ -1026,10 +1088,38 @@ function renderRegionQueue(items){
       '</td></tr>';
   }).join('')+'</tbody></table>';
 }
+function regionPickButton(rid){
+  var ridJs=reviewJs(rid);
+  return '<button type="button" class="btn btn-primary btn-sm" onclick="showCountryPick(\''+ridJs+'\',\'其他 - 未知\',regionCountries,\'region\')">补判</button>';
+}
+function regionDoneHtml(rid){
+  var ridJs=reviewJs(rid);
+  return '<span class="rq-done">'+
+    '<button type="button" class="btn btn-primary btn-sm btn-settled" disabled>已补判</button>'+
+    '<button type="button" class="btn btn-primary btn-sm" onclick="undoRegionConfirm(\''+ridJs+'\')">撤销</button>'+
+  '</span>';
+}
+function shiftRegionRemaining(delta){
+  var badge=document.getElementById('badge-region');
+  var n=badge?parseInt(badge.textContent,10):NaN;
+  if(isNaN(n))return;
+  var next=Math.max(0, n+delta);
+  setReviewBadge('badge-region', next);
+  var stats=document.getElementById('region-stats');
+  if(stats) stats.textContent=stats.textContent.replace(/剩余\s+\d+\s+条/, '剩余 '+next+' 条');
+}
 function submitRegionConfirm(rid){
   var sel=document.getElementById('fq-country-'+rid);
   var country=sel?sel.value:'';
   if(!country){ showToast('请选择国家','error'); return; }
+  var box=document.getElementById('rq-act-'+rid);
+  if(box&&box.getAttribute('data-pending')==='1')return;
+  regionEpoch++;
+  var prev=box?box.innerHTML:'';
+  if(box){
+    box.setAttribute('data-pending','1');
+    box.innerHTML=regionDoneHtml(rid);
+  }
   fetch('/api/leads/'+encodeURIComponent(rid)+'/region-confirm',{
     method:'POST',
     headers:Object.assign({'Content-Type':'application/json'},accAuthHeaders()),
@@ -1037,12 +1127,44 @@ function submitRegionConfirm(rid){
   }).then(function(r){return r.json().then(function(d){return {status:r.status,data:d};});})
     .then(function(res){
       if(res.status===200&&res.data&&res.data.ok){
+        if(box)box.removeAttribute('data-pending');
+        shiftRegionRemaining(-1);
         showToast('已补判并回到信号库','success');
-        loadRegionQueue();
-      }else{
-        showToast((res.data&&res.data.message)||'补判失败','error');
+        return;
       }
-    }).catch(function(){showToast('补判失败：网络异常','error');});
+      if(box){ box.innerHTML=prev; box.removeAttribute('data-pending'); }
+      showToast((res.data&&res.data.message)||'补判失败','error');
+    }).catch(function(){
+      if(box){ box.innerHTML=prev; box.removeAttribute('data-pending'); }
+      showToast('补判失败：网络异常','error');
+    });
+}
+function undoRegionConfirm(rid){
+  var box=document.getElementById('rq-act-'+rid);
+  if(box&&box.getAttribute('data-pending')==='1')return;
+  regionEpoch++;
+  var prev=box?box.innerHTML:'';
+  if(box){
+    box.setAttribute('data-pending','1');
+    box.innerHTML=regionPickButton(rid);
+  }
+  fetch('/api/leads/'+encodeURIComponent(rid)+'/region-undo',{
+    method:'POST',
+    headers:Object.assign({'Content-Type':'application/json'},accAuthHeaders()),
+    body:'{}'
+  }).then(function(r){return r.json().then(function(d){return {status:r.status,data:d};});})
+    .then(function(res){
+      if(res.status===200&&res.data&&res.data.ok){
+        if(box)box.removeAttribute('data-pending');
+        shiftRegionRemaining(1);
+        return;
+      }
+      if(box){ box.innerHTML=prev; box.removeAttribute('data-pending'); }
+      showToast((res.data&&res.data.message)||'撤销失败','error');
+    }).catch(function(){
+      if(box){ box.innerHTML=prev; box.removeAttribute('data-pending'); }
+      showToast('撤销失败：网络异常','error');
+    });
 }
 function renderFeedbackQueue(items){
   var body=document.getElementById('fb-queue-body');
@@ -1085,23 +1207,78 @@ function renderFeedbackQueue(items){
       '</td></tr>';
   }).join('')+'</tbody></table>';
 }
+var countryMenuData={};
+function closeCountryMenus(){
+  var nodes=document.querySelectorAll('.rq-country-panel');
+  for(var i=0;i<nodes.length;i++) nodes[i].style.display='none';
+}
+function toggleCountryMenu(rid, ev){
+  if(ev&&ev.stopPropagation) ev.stopPropagation();
+  var panel=document.getElementById('fq-country-panel-'+rid);
+  if(!panel)return;
+  var wasOpen=panel.style.display==='block';
+  closeCountryMenus();
+  if(wasOpen)return;
+  panel.style.display='block';
+  var search=panel.querySelector('.rq-country-search');
+  if(search){ search.value=''; search.focus(); }
+  filterCountryMenu(rid, '');
+}
+function filterCountryMenu(rid, raw){
+  var list=document.getElementById('fq-country-list-'+rid);
+  if(!list)return;
+  var q=String(raw||'').trim().toLowerCase();
+  var data=countryMenuData[rid]||[];
+  function hit(row){
+    if(!q)return true;
+    return row.label.toLowerCase().indexOf(q)>=0 || row.value.toLowerCase().indexOf(q)>=0;
+  }
+  var common=data.filter(function(row){return row.group!=='all'&&hit(row);});
+  var all=data.filter(function(row){return row.group==='all'&&hit(row);});
+  if(!common.length&&!all.length){
+    list.innerHTML='<div class="rq-country-empty">无匹配国家</div>';
+    return;
+  }
+  function block(title, rows){
+    if(!rows.length)return '';
+    return '<div class="rq-country-label">'+title+'</div>'+rows.map(function(row){
+      return '<button type="button" class="rq-country-item" onclick="pickReviewCountry(\''+reviewJs(rid)+'\',\''+reviewJs(row.value)+'\',\''+reviewJs(row.label)+'\')">'+escHtml(row.label)+'</button>';
+    }).join('');
+  }
+  list.innerHTML=block('常用', common)+block('全部', all);
+}
+function pickReviewCountry(rid, value, label){
+  var input=document.getElementById('fq-country-'+rid);
+  var btn=document.getElementById('fq-country-btn-'+rid);
+  if(input)input.value=value;
+  if(btn){ btn.textContent=label; btn.title=label; }
+  closeCountryMenus();
+}
+document.addEventListener('click', function(ev){
+  if(ev.target&&ev.target.closest&&ev.target.closest('.rq-country'))return;
+  closeCountryMenus();
+});
 function showCountryPick(rid, region, countries, mode){
   var box=document.getElementById((mode==='region'?'rq-act-':'fq-act-')+rid);
   if(!box)return;
   var ridJs=reviewJs(rid);
-  var opts=(countries||[]).map(function(item){
+  countryMenuData[rid]=(countries||[]).map(function(item){
     var value=item.value||item;
-    var label=item.label||value;
-    return '<option value="'+escHtml(value)+'">'+escHtml(label)+'</option>';
-  }).join('');
+    return {value:value, label:item.label||value, group:item.group||'common'};
+  });
   var confirmFn=mode==='region'
     ? 'submitRegionConfirm(\''+ridJs+'\')'
     : 'submitCountryRestore(\''+ridJs+'\')';
   var cancelFn=mode==='region' ? 'loadRegionQueue()' : 'loadFeedbackQueue()';
   var controls=
-    '<select id="fq-country-'+escHtml(rid)+'" aria-label="选择国家" style="'+(mode==='region'?'':'max-width:140px;height:28px;border:1px solid #d9d9d9;border-radius:6px;font-size:12px')+'">'+
-      '<option value="">选择国家</option>'+opts+
-    '</select>'+
+    '<span class="rq-country">'+
+      '<input type="hidden" id="fq-country-'+escHtml(rid)+'" value="">'+
+      '<button type="button" class="rq-country-btn" id="fq-country-btn-'+escHtml(rid)+'" onclick="toggleCountryMenu(\''+ridJs+'\', event)">选择国家</button>'+
+      '<div class="rq-country-panel" id="fq-country-panel-'+escHtml(rid)+'">'+
+        '<input class="rq-country-search" placeholder="搜索国家" aria-label="搜索国家" oninput="filterCountryMenu(\''+ridJs+'\', this.value)" onclick="event.stopPropagation()">'+
+        '<div id="fq-country-list-'+escHtml(rid)+'"></div>'+
+      '</div>'+
+    '</span>'+
     '<button type="button" class="btn btn-primary btn-sm" onclick="'+confirmFn+'">'+(mode==='region'?'确认':'回池')+'</button>'+
     '<button type="button" class="btn btn-outline btn-sm" onclick="'+cancelFn+'">取消</button>';
   var regionText='当前地区 '+escHtml(region||'未知');
@@ -1116,7 +1293,50 @@ function submitCountryRestore(rid){
   if(!country){ showToast('请选择国家','error'); return; }
   reviewFeedback(rid, '打回有效', country);
 }
+function reviewRowNeedsCountry(row){
+  var cell=row&&row.children?row.children[3]:null;
+  var text=(cell&&cell.textContent||'').trim();
+  var low=text.toLowerCase();
+  if(!text||text==='—'||low==='未知'||low==='其他'||low==='unknown'||low==='n/a'||low==='-')return true;
+  var parts=text.split(/\s*-\s*/);
+  if(parts.length>1){
+    var country=parts[parts.length-1].trim().toLowerCase();
+    if(!country||country==='未知'||country==='其他'||country==='unknown'||country==='n/a'||country==='-')return true;
+  }
+  return false;
+}
+function fadeReviewRow(row){
+  if(!row)return;
+  row.setAttribute('data-pending','1');
+  row.style.transition='opacity .2s ease';
+  row.style.opacity='0';
+  row.style.pointerEvents='none';
+}
+function restoreReviewRow(row){
+  if(!row)return;
+  row.removeAttribute('data-pending');
+  row.style.opacity='1';
+  row.style.pointerEvents='';
+}
+function dropReviewRow(row){
+  if(!row||!row.parentNode)return;
+  row.parentNode.removeChild(row);
+  var body=document.getElementById('fb-queue-body');
+  var left=body?body.querySelectorAll('tbody tr[id^="fq-"]').length:0;
+  setReviewBadge('badge-feedback', left);
+  var sub=document.getElementById('fb-queue-sub');
+  if(sub)sub.textContent='待审核 '+left+' 条';
+  if(!left&&body){
+    var tbody=body.querySelector('tbody');
+    if(tbody)tbody.innerHTML='<tr><td class="cell-empty" colspan="9">暂无待审核反馈</td></tr>';
+  }
+}
 function reviewFeedback(rid, action, country){
+  var row=document.getElementById('fq-'+rid);
+  if(row&&row.getAttribute('data-pending')==='1')return;
+  feedbackEpoch++;
+  var holdForCountry=action==='打回有效'&&!country&&reviewRowNeedsCountry(row);
+  if(row&&!holdForCountry)fadeReviewRow(row);
   fetch('/api/leads/'+encodeURIComponent(rid)+'/feedback-review',{
     method:'POST',
     headers:Object.assign({'Content-Type':'application/json'},accAuthHeaders()),
@@ -1124,16 +1344,22 @@ function reviewFeedback(rid, action, country){
   }).then(function(r){return r.json().then(function(d){return {status:r.status,data:d};});})
     .then(function(res){
       if(res.data&&res.data.needs_country){
+        restoreReviewRow(row);
         showCountryPick(rid, res.data.region, res.data.countries);
         return;
       }
       if(res.status===200&&res.data&&res.data.ok){
+        if(row&&row.getAttribute('data-pending')!=='1')fadeReviewRow(row);
+        dropReviewRow(row);
         showToast(action==='确认无效'?'已确认无效并移出线索表':'已打回信号库','success');
-        loadFeedbackQueue();
-      }else{
-        showToast((res.data&&res.data.message)||'审核失败','error');
+        return;
       }
-    }).catch(function(){showToast('审核失败：网络异常','error');});
+      restoreReviewRow(row);
+      showToast((res.data&&res.data.message)||'审核失败','error');
+    }).catch(function(){
+      restoreReviewRow(row);
+      showToast('审核失败：网络异常','error');
+    });
 }
 function roleTag(role){
   if(role==='sysadmin') return '<span class="tag tag-primary">系统管理员</span>';

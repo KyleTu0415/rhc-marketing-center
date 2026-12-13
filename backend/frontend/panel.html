@@ -408,6 +408,15 @@ button{font-family:var(--font-sans);cursor:pointer;border:none;background:none;f
   transform:none;
   border-color:var(--color-border);
 }
+.portal-soon{
+  position:absolute;top:12px;left:12px;
+  font-size:11px;line-height:1.4;color:#8b95a5;background:#f3f4f6;
+  border:1px solid #e5e7eb;border-radius:999px;padding:2px 8px;
+}
+.assistant-card.portal-closed{cursor:default}
+.assistant-card.portal-closed:hover{
+  box-shadow:var(--shadow-sm);transform:none;border-color:var(--color-border);
+}
 
 .assistant-icon{
   width:40px;height:40px;border-radius:var(--radius-md);
@@ -591,7 +600,7 @@ button{font-family:var(--font-sans);cursor:pointer;border:none;background:none;f
 
   <div class="assistant-grid">
     <!-- 经营仪表盘 -->
-    <div class="assistant-card" id="portal-dashboard" onclick="enterModule('dashboard.html')" role="button" tabindex="0" onkeydown="if(event.key==='Enter')enterModule('dashboard.html')">
+    <div class="assistant-card" id="portal-dashboard" data-sales-closed="1" onclick="enterModule('dashboard.html')" role="button" tabindex="0" onkeydown="if(event.key==='Enter')enterModule('dashboard.html')">
       <svg class="card-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M5 12h14M12 5l7 7-7 7"/>
       </svg>
@@ -624,7 +633,7 @@ button{font-family:var(--font-sans);cursor:pointer;border:none;background:none;f
     </div>
 
     <!-- 营销中心 -->
-    <div class="assistant-card" onclick="enterMarketing()" role="button" tabindex="0" onkeydown="if(event.key==='Enter')enterMarketing()">
+    <div class="assistant-card" data-sales-closed="1" onclick="enterMarketing()" role="button" tabindex="0" onkeydown="if(event.key==='Enter')enterMarketing()">
       <svg class="card-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M5 12h14M12 5l7 7-7 7"/>
       </svg>
@@ -639,7 +648,7 @@ button{font-family:var(--font-sans);cursor:pointer;border:none;background:none;f
     </div>
 
     <!-- 客户管理系统 -->
-    <div class="assistant-card" onclick="enterModule('customers.html')" role="button" tabindex="0" onkeydown="if(event.key==='Enter')enterModule('customers.html')">
+    <div class="assistant-card" data-sales-closed="1" onclick="enterModule('customers.html')" role="button" tabindex="0" onkeydown="if(event.key==='Enter')enterModule('customers.html')">
       <svg class="card-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M5 12h14M12 5l7 7-7 7"/>
       </svg>
@@ -657,7 +666,7 @@ button{font-family:var(--font-sans);cursor:pointer;border:none;background:none;f
     </div>
 
     <!-- 订单履约中心 -->
-    <div class="assistant-card" onclick="enterModule('orders.html')" role="button" tabindex="0" onkeydown="if(event.key==='Enter')enterModule('orders.html')">
+    <div class="assistant-card" data-sales-closed="1" onclick="enterModule('orders.html')" role="button" tabindex="0" onkeydown="if(event.key==='Enter')enterModule('orders.html')">
       <svg class="card-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M5 12h14M12 5l7 7-7 7"/>
       </svg>
@@ -673,7 +682,7 @@ button{font-family:var(--font-sans);cursor:pointer;border:none;background:none;f
     </div>
 
     <!-- 售后中心 -->
-    <div class="assistant-card" onclick="enterModule('aftersales.html')" role="button" tabindex="0" onkeydown="if(event.key==='Enter')enterModule('aftersales.html')">
+    <div class="assistant-card" data-sales-closed="1" onclick="enterModule('aftersales.html')" role="button" tabindex="0" onkeydown="if(event.key==='Enter')enterModule('aftersales.html')">
       <svg class="card-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M5 12h14M12 5l7 7-7 7"/>
       </svg>
@@ -1345,14 +1354,27 @@ document.addEventListener('DOMContentLoaded', function() {
   // 动态加载用户信息
   try {
     var info = JSON.parse(localStorage.getItem('rhc_user_info') || '{}');
+    if (info.role==='sales') {
+      var closed = document.querySelectorAll('[data-sales-closed]');
+      for (var c = 0; c < closed.length; c++) {
+        var card = closed[c];
+        card.classList.add('portal-closed');
+        var badge = document.createElement('span');
+        badge.className = 'portal-soon';
+        badge.textContent = '暂未开放';
+        card.appendChild(badge);
+        card.onclick = function(ev){ ev.preventDefault(); showToast('该板块暂未开放','error'); };
+        card.onkeydown = function(ev){
+          if(ev.key==='Enter'){ ev.preventDefault(); showToast('该板块暂未开放','error'); }
+        };
+      }
+    }
     if (info.name) {
       var nameEls = document.querySelectorAll('.user-name');
       for (var i = 0; i < nameEls.length; i++) nameEls[i].textContent = info.name;
       var roleEls = document.querySelectorAll('.user-role');
       var roleMap = {sysadmin:'系统管理员', admin:'管理员', sales:'业务员', viewer:'管理员'};
       for (var j = 0; j < roleEls.length; j++) roleEls[j].textContent = roleMap[info.role] || '业务员';
-      var dashCard = document.getElementById('portal-dashboard');
-      if (dashCard && info.role==='sales') dashCard.style.display = 'none';
       var avatarEls = document.querySelectorAll('.user-avatar');
       for (var k = 0; k < avatarEls.length; k++) avatarEls[k].textContent = info.name.charAt(0);
       // 欢迎语

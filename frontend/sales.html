@@ -477,6 +477,7 @@ function showAntibotGuide(opts){
 .mc-status-tag.is-alert{color:#C8102E !important;font-weight:700}
 .fb-row{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;align-items:center}
 .fb-mark{font-size:11px;color:#0D7B57;background:#E6F9F1;border-radius:20px;padding:2px 8px}
+.btn-settled{opacity:.55;cursor:not-allowed;color:#8b95a5;background:#f3f4f6;border-color:#e5e7eb}
 .follow-modal{position:fixed;inset:0;z-index:12000;background:rgba(17,24,39,.48);display:flex;align-items:center;justify-content:center;padding:20px}
 .follow-modal-card{background:#fff;border-radius:12px;padding:22px;width:min(520px,100%);box-shadow:0 12px 40px rgba(0,0,0,.18)}
 .follow-modal-card p{margin:0 0 14px;line-height:1.65;font-size:14px;color:#1F2937}
@@ -716,7 +717,7 @@ function showAntibotGuide(opts){
                 暂无收藏素材。在首页「市场洞察」中收藏感兴趣的新闻，即可在此处选用。
               </div>
             </div>
-            <button class="btn btn-primary" onclick="generateMail()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg> 生成英文邮件</button>
+            <button class="btn btn-primary" id="btn-generate-mail" onclick="generateMail()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg> 生成英文邮件</button>
           </div>
           <div>
             <div class="mail-preview" id="mail-preview">
@@ -1639,9 +1640,27 @@ function confirmMailSent(){
     showToast('留痕失败：网络异常，请稍后重试','error');
   });
 }
+var mailGenerateLabel='';
+function setMailGenerating(on){
+  var btn=document.getElementById('btn-generate-mail');
+  if(!btn)return;
+  if(on){
+    mailGenerateLabel=btn.innerHTML;
+    btn.disabled=true;
+    btn.classList.add('btn-settled');
+    btn.textContent='生成中…';
+    return;
+  }
+  btn.disabled=false;
+  btn.classList.remove('btn-settled');
+  if(mailGenerateLabel) btn.innerHTML=mailGenerateLabel;
+}
 function generateMail(){
   var ctx0=getMailCustomer();
   if(!ctx0.name){showToast('请先选择或输入客户','error');return}
+  var btn=document.getElementById('btn-generate-mail');
+  if(btn&&btn.disabled)return;
+  setMailGenerating(true);
   pullMailRules().then(function(){ generateMailNow(ctx0); });
 }
 function generateMailNow(ctx0){
@@ -1677,9 +1696,11 @@ function generateMailNow(ctx0){
       var text=d.reply||d.message||d.response||d.answer||d.text||(d.data&&(d.data.reply||d.data.message))||'';
       if(!text||!/^subject\s*:/im.test(String(text).trim()))throw new Error('invalid mail reply');
       renderMail(String(text).trim(),'英文邮件已生成（AI接口）');
+      setMailGenerating(false);
     })
     .catch(function(){
-      setTimeout(function(){renderMail(buildFallbackMail(ctx),'英文邮件已生成（本地模板兜底）')},200);
+      setMailGenerating(false);
+      showToast('英文邮件生成失败','error');
     });
 }
 function fallbackCopy(text){
@@ -3041,6 +3062,15 @@ var publicPoolLoaded=false;
 var myCustomersLoaded=false;
 /* ===== 公海池缓存 & 补搜轮询 ===== */
 var publicPoolCache=null;  // {items: [...], timestamp: Date}
+var poolEpoch=0;
+var POOL_LOCAL_KEY='rhc_public_pool_v1';
+var MC_LOCAL_KEY='rhc_my_customers_v1';
+function readLocalCache(key){
+  try{ var raw=localStorage.getItem(key); return raw?JSON.parse(raw):null; }catch(e){ return null; }
+}
+function writeLocalCache(key, data){
+  try{ localStorage.setItem(key, JSON.stringify(data)); }catch(e){}
+}
 var publicPoolPollTimer=null;  // 补搜轮询定时器
 var enrichmentPollGraceUntil=0; // 手动搜索后的补搜观察宽限截止时间戳（ms）
 /* 优化4：补全操作30秒锁定（防多人同时补全同一条） */
@@ -3074,22 +3104,29 @@ function loadPublicPool(forceRefresh, _retryAttempt, opts){
   var el=document.getElementById('public-pool-list');
   var stats=document.getElementById('public-pool-stats');
   var renderOpt=opts.scrollMode?{scrollMode:opts.scrollMode}:null;
-  // 缓存命中且未过期：直接渲染，零等待
-  if(!forceRefresh&&publicPoolCache&&publicPoolCache.verdict===(poolFilter.verdict||'all')&&(Date.now()-publicPoolCache.timestamp<PUBLIC_POOL_CACHE_TTL)){
+  var verdict=poolFilter.verdict||'all';
+  if(!publicPoolCache){
+    var storedPool=readLocalCache(POOL_LOCAL_KEY);
+    if(storedPool&&storedPool.verdict===verdict&&Array.isArray(storedPool.items)){
+      publicPoolCache={items:storedPool.items,timestamp:storedPool.timestamp||0,verdict:verdict};
+    }
+  }
+  var hasPoolCache=!!(publicPoolCache&&publicPoolCache.verdict===verdict&&Array.isArray(publicPoolCache.items));
+  if(hasPoolCache){
     publicPoolLeads=publicPoolCache.items;
     publicPoolLoaded=true;
     renderPublicPool(renderOpt);
     startEnrichmentPolling();
-    return;
   }
   var seq=++publicPoolLoadSeq;
+  var epoch=poolEpoch;
   /* 筛选切换保留当前列表，只在数据返回后替换列表区域 */
-  if(!opts.keepVisible){
+  if(!hasPoolCache&&!opts.keepVisible){
     if(el)el.innerHTML='<div class="loading-state"><div class="spin"></div><div>'
       +(_retryAttempt>0?('服务重启中，正在自动重连（'+_retryAttempt+'/'+MAX_RETRY+'）…'):'正在加载信号库…')
       +'</div></div>';
   }
-  if(stats)stats.textContent='加载中…';
+  if(stats&&!hasPoolCache)stats.textContent='加载中…';
   fetch(publicPoolUrl(),{headers:authHeaders(),cache:'no-store'})
     .then(function(r){
       if(r.status===401)throw new Error('UNAUTHORIZED');
@@ -3097,18 +3134,20 @@ function loadPublicPool(forceRefresh, _retryAttempt, opts){
       return r.json();
     })
     .then(function(d){
-      if(seq!==publicPoolLoadSeq)return;
+      if(seq!==publicPoolLoadSeq||epoch!==poolEpoch)return;
       if(!d||d.ok===false)throw new Error('bad payload');
-      publicPoolLeads=Array.isArray(d.items)?d.items:(Array.isArray(d)?d:[]);
+      var items=Array.isArray(d.items)?d.items:(Array.isArray(d)?d:[]);
+      var same=hasPoolCache&&JSON.stringify(publicPoolCache.items)===JSON.stringify(items);
+      publicPoolLeads=items;
       publicPoolLoaded=true;
-      // 写入缓存
-      publicPoolCache={items:publicPoolLeads.slice(),timestamp:Date.now(),verdict:poolFilter.verdict||'all'};
-      renderPublicPool(renderOpt);
-      // 启动补搜轮询
+      publicPoolCache={items:publicPoolLeads.slice(),timestamp:Date.now(),verdict:verdict};
+      writeLocalCache(POOL_LOCAL_KEY, publicPoolCache);
+      if(!same)renderPublicPool(renderOpt);
       startEnrichmentPolling();
     })
     .catch(function(e){
-      if(seq!==publicPoolLoadSeq)return;
+      if(seq!==publicPoolLoadSeq||epoch!==poolEpoch)return;
+      if(hasPoolCache&&String(e&&e.message)!=='UNAUTHORIZED')return;
       publicPoolLoaded=false;
       // 网络/服务暂不可用（含部署重启窗口）：自动静默重试，不立刻弹失败
       var msg=String(e&&e.message||'');
@@ -3594,7 +3633,7 @@ function renderCompactPoolCard(ld,claimerName){
   h+=manualReviewHtml(n);
   h+='</div>';
   h+='<div class="lpc-compact-row3">';
-  h+='<div class="lpc-row3-actions">';
+  h+='<div class="lpc-row3-actions" id="lpc-act-'+ridAttr+'">';
   if(!n.isClaimed){
     h+='<button type="button" class="btn btn-primary btn-sm" onclick="claimLead(\''+ridAttr+'\',this)">认领</button>';
     if(n.feedback){
@@ -3778,10 +3817,59 @@ function watchClaimEnrich(){
     loadMyCustomers(true);
   },1500);
 }
+function syncPoolStats(){
+  var stats=document.getElementById('public-pool-stats');
+  if(!stats||typeof applyPoolFilters!=='function')return;
+  var filtered=applyPoolFilters(publicPoolLeads);
+  stats.textContent=(!publicPoolLeads.length?'0':String(filtered.length))+' 条';
+}
+function takePoolLead(rid){
+  var removed=null;
+  publicPoolLeads=publicPoolLeads.filter(function(ld){
+    if(String(normalizeLead(ld).rid)===String(rid)){ removed=ld; return false; }
+    return true;
+  });
+  if(publicPoolCache&&publicPoolCache.items){
+    publicPoolCache.items=publicPoolCache.items.filter(function(ld){
+      return String(normalizeLead(ld).rid)!==String(rid);
+    });
+    publicPoolCache.timestamp=Date.now();
+  }
+  return removed;
+}
+function putPoolLeadBack(ld){
+  if(!ld)return;
+  publicPoolLeads.unshift(ld);
+  if(publicPoolCache&&publicPoolCache.items){
+    publicPoolCache.items.unshift(ld);
+    publicPoolCache.timestamp=Date.now();
+  }
+}
 function claimLead(rid,btn){
   var claimerName=getClaimerName();
   if(!claimerName){showToast('请先登录后再认领','error');return}
-  if(btn){btn.disabled=true;btn.textContent='认领中…'}
+  var card=document.getElementById('lpc-card-'+rid);
+  if(card&&card.getAttribute('data-pending')==='1')return;
+  if(card)card.setAttribute('data-pending','1');
+  poolEpoch++;
+  var removed=takePoolLead(rid);
+  if(card){
+    card.style.transition='opacity .2s ease';
+    card.style.opacity='0';
+    card.style.pointerEvents='none';
+  }
+  syncPoolStats();
+  showToast('已认领','success');
+  function rollback(msg){
+    putPoolLeadBack(removed);
+    syncPoolStats();
+    if(card){
+      card.style.opacity='1';
+      card.style.pointerEvents='';
+      card.removeAttribute('data-pending');
+    }
+    showToast(msg,'error');
+  }
   fetch('/api/leads/claim/'+encodeURIComponent(rid),{
     method:'POST',
     headers:Object.assign({'Content-Type':'application/json'},authHeaders()),
@@ -3790,32 +3878,13 @@ function claimLead(rid,btn){
     return r.json().then(function(d){return {status:r.status,data:d}});
   }).then(function(res){
     if(res.status===200&&res.data&&res.data.ok){
-      showToast('认领成功，已进入「我的客户」','success');
-      publicPoolLeads=publicPoolLeads.filter(function(ld){
-        return String(normalizeLead(ld).rid)!==String(rid);
-      });
-      if(publicPoolCache){
-        publicPoolCache.items=publicPoolLeads.slice();
-        publicPoolCache.timestamp=Date.now();
-      }
-      renderPublicPool();
+      if(card&&card.parentNode)card.parentNode.removeChild(card);
       myCustomersCache=null;
-      loadMyCustomers(true);
-      watchClaimEnrich();
-      updateMcBadge();
-    }else if(res.status===409){
-      showToast((res.data&&res.data.message)||'该信号已被认领','error');
-      publicPoolCache=null;
-      loadPublicPool(true);
-    }else if(res.status===401){
-      showToast('请先登录后再认领','error');
-    }else{
-      if(btn){btn.disabled=false;btn.textContent='认领'}
-      showToast((res.data&&(res.data.message||res.data.detail))||'认领失败，请稍后重试','error');
+      return;
     }
-  }).catch(function(e){
-    if(btn){btn.disabled=false;btn.textContent='认领'}
-    showToast('网络异常，认领失败','error');
+    rollback((res.data&&(res.data.message||res.data.detail))||'认领失败，请稍后重试');
+  }).catch(function(){
+    rollback('网络异常，认领失败');
   });
 }
 
@@ -3852,7 +3921,19 @@ function patchLeadFeedback(rid, result, reason, time){
   touch(myCustomersList);
   touch(leadsAll);
 }
+function settledFeedbackHtml(){
+  return '<button type="button" class="btn btn-outline btn-sm btn-settled" disabled>已反馈</button>';
+}
 function submitLeadFeedback(rid, result, reason){
+  var box=document.getElementById('lpc-act-'+rid);
+  if(box&&box.getAttribute('data-pending')==='1')return;
+  poolEpoch++;
+  var prev=box?box.innerHTML:'';
+  if(box){
+    box.setAttribute('data-pending','1');
+    var claim=box.querySelector('button.btn-primary');
+    box.innerHTML=(claim?claim.outerHTML:'')+settledFeedbackHtml();
+  }
   fetch('/api/leads/'+encodeURIComponent(rid)+'/feedback',{
     method:'POST',
     headers:Object.assign({'Content-Type':'application/json'},authHeaders()),
@@ -3861,12 +3942,15 @@ function submitLeadFeedback(rid, result, reason){
     .then(function(res){
       if(res.status===200&&res.data&&res.data.ok){
         patchLeadFeedback(rid, res.data.result, res.data.reason, res.data.time);
-        if(typeof renderPublicPool==='function')renderPublicPool();
-        showToast('已记录反馈','success');
-      }else{
-        showToast((res.data&&res.data.message)||'反馈保存失败','error');
+        if(box)box.removeAttribute('data-pending');
+        return;
       }
-    }).catch(function(){showToast('反馈保存失败：网络异常','error');});
+      if(box){ box.innerHTML=prev; box.removeAttribute('data-pending'); }
+      showToast((res.data&&res.data.message)||'反馈保存失败','error');
+    }).catch(function(){
+      if(box){ box.innerHTML=prev; box.removeAttribute('data-pending'); }
+      showToast('反馈保存失败：网络异常','error');
+    });
 }
 function maybeShowFollowNudge(){
   if(window._followNudgeShown)return;
@@ -3906,8 +3990,14 @@ function goNudgeMail(rid){
 function loadMyCustomers(forceRefresh){
   var el=document.getElementById('mc-list');
   var stats=document.getElementById('mc-stats');
-  // 缓存命中且未过期：直接渲染，零等待（仿公海池，v2.1）
-  if(!forceRefresh&&myCustomersCache&&(Date.now()-myCustomersCache.timestamp<MY_CUSTOMERS_CACHE_TTL)){
+  if(!myCustomersCache){
+    var storedMine=readLocalCache(MC_LOCAL_KEY);
+    if(storedMine&&Array.isArray(storedMine.items)){
+      myCustomersCache={items:storedMine.items,timestamp:storedMine.timestamp||0};
+    }
+  }
+  var hasMineCache=!!(myCustomersCache&&Array.isArray(myCustomersCache.items));
+  if(hasMineCache){
     myCustomersList=myCustomersCache.items;
     myCustomersLoaded=true;
     leadsAll=myCustomersList.slice();
@@ -3916,10 +4006,10 @@ function loadMyCustomers(forceRefresh){
     updateMcBadge();
     renderMailCustomerOptions();
     maybeShowFollowNudge();
-    return;
+  }else{
+    if(el)el.innerHTML='<div class="loading-state"><div class="spin"></div><div>正在加载我的客户…</div></div>';
+    if(stats)stats.textContent='加载中…';
   }
-  if(el)el.innerHTML='<div class="loading-state"><div class="spin"></div><div>正在加载我的客户…</div></div>';
-  if(stats)stats.textContent='加载中…';
   var myReqHeaders=authHeaders();
   fetch('/api/leads/my',{headers:myReqHeaders,cache:'no-store'})
     .then(function(r){
@@ -3929,24 +4019,25 @@ function loadMyCustomers(forceRefresh){
     })
     .then(function(d){
       if(!d||d.ok===false)throw new Error('bad payload');
-      myCustomersList=Array.isArray(d.items)?d.items:(Array.isArray(d)?d:[]);
-      // Sort by claim time descending
-      myCustomersList.sort(function(a,b){
+      var mineItems=Array.isArray(d.items)?d.items:(Array.isArray(d)?d:[]);
+      mineItems.sort(function(a,b){
         var na=normalizeLead(a),nb=normalizeLead(b);
         return String(nb.claimedAt).localeCompare(String(na.claimedAt));
       });
+      var mineSame=hasMineCache&&JSON.stringify(myCustomersCache.items)===JSON.stringify(mineItems);
+      myCustomersList=mineItems;
       myCustomersLoaded=true;
-      // 写入缓存
       myCustomersCache={items:myCustomersList.slice(),timestamp:Date.now()};
-      // Sync to leadsAll for backward compatibility with mail system
+      writeLocalCache(MC_LOCAL_KEY, myCustomersCache);
       leadsAll=myCustomersList.slice();
       leadsLoaded=true;
-      renderMyCustomers();
+      if(!mineSame)renderMyCustomers();
       updateMcBadge();
       renderMailCustomerOptions();
       maybeShowFollowNudge();
     })
     .catch(function(e){
+      if(hasMineCache&&String(e&&e.message)!=='UNAUTHORIZED')return;
       myCustomersLoaded=false;
       if(el){
         if(String(e&&e.message)==='UNAUTHORIZED'){
@@ -4149,8 +4240,7 @@ function fillMcDrawer(rid){
       buildEnrichButtonHtml(n.rid,n.enrichStatus,true)+
       '<button type="button" class="btn btn-primary btn-sm" id="mc-mail-btn">发开发信</button>'+
       '<button type="button" class="btn btn-outline-danger btn-sm" id="mc-release-btn">释放客户</button>'+
-    '</div></div>'+
-    (n.sourceUrl?'<div class="lpc-source-row">'+sourceLinkHtml(n.sourceUrl)+'</div>':'');
+    '</div></div>';
   document.getElementById('mc-drawer-title').textContent=n.company;
   var noteSaveSeq=0;
   document.getElementById('mc-note').onchange=function(){
