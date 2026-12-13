@@ -1055,7 +1055,7 @@ function showAntibotGuide(opts){
       </div>
     </div>
     <div class="cd-modal-footer">
-      <button type="button" class="btn btn-outline-danger cd-release-btn" id="cd-release-btn" onclick="releaseLead()" style="display:none;margin-right:auto">释放回公海</button>
+      <button type="button" class="btn btn-outline-danger cd-release-btn" id="cd-release-btn" onclick="releaseLead()" style="display:none;margin-right:auto">释放客户</button>
       <button type="button" class="btn btn-outline" onclick="closeCustomerDetail()">取消</button>
       <button type="button" class="btn btn-primary" id="cd-send-btn" onclick="sendCustomerEmail()">📤 发送</button>
     </div>
@@ -2308,7 +2308,7 @@ function releaseLead(rid,companyName){
   if(!rid){showToast('缺少客户标识，无法释放','error');return}
   var releaser=getClaimerName();
   if(!releaser){showToast('请先登录后再释放','error');return}
-  if(!confirm('确定释放 '+companyName+' 回公海池吗？\n\n释放后其他销售可认领，跟进记录与开发信历史会保留。'))return;
+  if(!confirm('确定释放 '+companyName+' 回信号池吗？'))return;
   var reqHeaders=Object.assign({'Content-Type':'application/json'},authHeaders());
   fetch('/api/leads/release/'+encodeURIComponent(rid),{
     method:'POST',
@@ -2318,7 +2318,7 @@ function releaseLead(rid,companyName){
     .then(function(res){
       var d=res.data||{};
       if(res.status===200&&d.ok!==false){
-        showToast((d&&d.message)||'已释放回公海池','success');
+        showToast((d&&d.message)||'已释放回信号池','success');
         // 失效两个缓存并强制刷新，避免残留假状态
         publicPoolCache=null;
         myCustomersCache=null;
@@ -3671,8 +3671,8 @@ function renderCompactPoolCard(ld,claimerName){
       h+='<span class="fb-mark">审核中</span>';
     }else{
       h+='<button type="button" class="btn btn-primary btn-sm" onclick="claimLead(\''+ridAttr+'\',this)">认领</button>';
-      h+='<button type="button" class="btn btn-outline btn-sm" onclick="submitLeadFeedback(\''+ridAttr+'\',\'无效\')">无效</button>';
-      h+='<button type="button" class="btn btn-outline btn-sm" onclick="submitLeadFeedback(\''+ridAttr+'\',\'存疑\')">不确定</button>';
+      h+='<button type="button" class="btn btn-outline btn-sm" onclick="submitLeadFeedback(\''+ridAttr+'\',\'无效\',\'\',this)">无效</button>';
+      h+='<button type="button" class="btn btn-outline btn-sm" onclick="submitLeadFeedback(\''+ridAttr+'\',\'存疑\',\'\',this)">不确定</button>';
     }
   }else if(isMine){
     h+='<button type="button" class="btn btn-outline btn-sm" onclick="openCustomerDetail(\''+ridAttr+'\',\'public\',false)">详情</button>';
@@ -3735,14 +3735,31 @@ function startEnrichmentPolling(){
       enrichmentPollGraceUntil=0;
       return;
     }
+    var epoch=poolEpoch;
     fetch(publicPoolUrl(),{headers:authHeaders(),cache:'no-store'})
       .then(function(r){
         if(!r.ok)throw new Error('HTTP '+r.status);
         return r.json();
       })
       .then(function(d){
+        if(epoch!==poolEpoch)return;
         if(!d||d.ok===false)return;
-        publicPoolLeads=Array.isArray(d.items)?d.items:(Array.isArray(d)?d:[]);
+        var items=Array.isArray(d.items)?d.items:(Array.isArray(d)?d:[]);
+        var localFb={};
+        publicPoolLeads.forEach(function(ld){
+          var id=String(ld.record_id||ld['record_id']||'');
+          if(id&&ld['反馈结果'])localFb[id]=ld;
+        });
+        items.forEach(function(ld){
+          var id=String(ld.record_id||ld['record_id']||'');
+          var prev=localFb[id];
+          if(prev&&!ld['反馈结果']){
+            ld['反馈结果']=prev['反馈结果'];
+            ld['反馈原因']=prev['反馈原因']||'';
+            ld['反馈时间']=prev['反馈时间']||'';
+          }
+        });
+        publicPoolLeads=items;
         publicPoolCache={items:publicPoolLeads.slice(),timestamp:Date.now(),verdict:'all'};
         renderPublicPool();
         // 有补搜在跑则继续；没有时，仅在手动搜索宽限窗口内继续观察，窗口结束即停
@@ -3856,8 +3873,8 @@ function feedbackButtonsHtml(n){
     return '<div class="fb-row"><span class="fb-mark">审核中</span></div>';
   }
   return '<div class="fb-row" id="fb-'+rid+'">'+
-    '<button type="button" class="btn btn-outline btn-sm" onclick="submitLeadFeedback(\''+rid+'\',\'无效\')">无效</button>'+
-    '<button type="button" class="btn btn-outline btn-sm" onclick="submitLeadFeedback(\''+rid+'\',\'存疑\')">不确定</button>'+
+    '<button type="button" class="btn btn-outline btn-sm" onclick="submitLeadFeedback(\''+rid+'\',\'无效\',\'\',this)">无效</button>'+
+    '<button type="button" class="btn btn-outline btn-sm" onclick="submitLeadFeedback(\''+rid+'\',\'存疑\',\'\',this)">不确定</button>'+
   '</div>';
 }
 function patchLeadFeedback(rid, result, reason, time){
@@ -3877,15 +3894,25 @@ function patchLeadFeedback(rid, result, reason, time){
 function loadingFeedbackHtml(){
   return '<button type="button" class="btn btn-outline btn-sm btn-settled" disabled>反馈中...</button>';
 }
-function submitLeadFeedback(rid, result, reason){
-  var box=document.getElementById('lpc-act-'+rid);
+function submitLeadFeedback(rid, result, reason, btn){
+  var box=(btn&&btn.closest)?btn.closest('.lpc-row3-actions'):null;
+  if(!box)box=document.getElementById('lpc-act-'+rid);
   if(box&&box.getAttribute('data-pending')==='1')return;
+  if(btn&&btn.disabled)return;
   poolEpoch++;
   var prev=box?box.innerHTML:'';
+  if(btn){
+    btn.disabled=true;
+    btn.classList.add('btn-settled');
+    btn.textContent='反馈中...';
+  }
   if(box){
     box.setAttribute('data-pending','1');
     var claim=box.querySelector('button.btn-primary');
     box.innerHTML=(claim?claim.outerHTML:'')+loadingFeedbackHtml();
+  }
+  function liveBox(){
+    return document.getElementById('lpc-act-'+rid)||box;
   }
   fetch('/api/leads/'+encodeURIComponent(rid)+'/feedback',{
     method:'POST',
@@ -3895,16 +3922,19 @@ function submitLeadFeedback(rid, result, reason){
     .then(function(res){
       if(res.status===200&&res.data&&res.data.ok){
         patchLeadFeedback(rid, res.data.result, res.data.reason, res.data.time);
-        if(box){
-          box.innerHTML='<span class="fb-mark">审核中</span>';
-          box.removeAttribute('data-pending');
+        var live=liveBox();
+        if(live){
+          live.innerHTML='<span class="fb-mark">审核中</span>';
+          live.removeAttribute('data-pending');
         }
         return;
       }
-      if(box){ box.innerHTML=prev; box.removeAttribute('data-pending'); }
+      var failed=liveBox();
+      if(failed){ failed.innerHTML=prev; failed.removeAttribute('data-pending'); }
       showToast((res.data&&res.data.message)||'反馈保存失败','error');
     }).catch(function(){
-      if(box){ box.innerHTML=prev; box.removeAttribute('data-pending'); }
+      var failed=liveBox();
+      if(failed){ failed.innerHTML=prev; failed.removeAttribute('data-pending'); }
       showToast('反馈保存失败：网络异常','error');
     });
 }

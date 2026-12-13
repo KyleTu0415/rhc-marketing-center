@@ -10035,7 +10035,7 @@ async def api_leads_release_by_record(record_id: str, req: ReleaseByRecordReques
             f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records/{record_id}",
             {"fields": {"认领状态": "未认领", "认领人": "", "认领时间": ""}})
         _invalidate_leads_cache()
-        return {"ok": True, "message": "已释放回公海池"}
+        return {"ok": True, "message": "已释放回信号池"}
     except Exception as e:
         print(f"[leads] 释放失败（{record_id}）: {e}")
         return JSONResponse({"ok": False, "message": f"释放失败：{e}"}, status_code=502)
