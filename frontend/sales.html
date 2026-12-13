@@ -334,7 +334,8 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 .lpc-compact-row2 .lpc-sep{color:var(--color-border)}
 .lpc-compact-row3{display:flex;align-items:center;gap:8px;margin-top:8px;padding-top:6px;border-top:1px solid var(--color-border-light);flex-wrap:wrap}
 .lpc-compact-row3 .btn{text-transform:none;font-size:12px;padding:3px 10px}
-.lpc-compact-row3 a{text-decoration:none;font-size:12px;color:var(--color-primary)}
+.lpc-compact-row3 a,.lpc-source-link{text-decoration:none;font-size:12px;color:var(--color-primary)}
+.lpc-source-link{display:inline-block;margin-top:4px}
 /* 顶行：评分+补搜状态+认领/跟进状态 */
 .lpc-top-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .lpc-top-row .lpc-spacer{margin-left:auto}
@@ -509,6 +510,7 @@ function showAntibotGuide(opts){
 .mc-drawer.show{transform:translateX(0)}
 .mc-drawer-hd{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px;border-bottom:1px solid var(--color-border-light);position:sticky;top:0;background:#fff;z-index:1}
 .mc-drawer-hd h3{margin:0;font-size:16px}
+.mc-drawer-name{min-width:0}
 .mc-drawer-bd{padding:8px 18px 24px}
 .mc-sec{padding:14px 0;border-bottom:1px solid var(--color-border-light)}
 .mc-sec h4{margin:0 0 10px;font-size:13px;color:var(--color-text-secondary)}
@@ -625,7 +627,7 @@ function showAntibotGuide(opts){
     <div class="card">
       <div class="card-header"><h3>信源覆盖</h3><span class="card-sub">规则说明 · 正式版以技术评估为准</span></div>
       <div class="card-body">
-        <div class="intel-point"><span class="ip-tag">已接入</span><div><strong>Google 关键词搜索：</strong>系统按市场配置的关键词调用 Google 搜索，自动去重、过滤平台与目录站、抓取公司官网判型。每条线索附原文链接，可一键跳转核验。</div></div>
+        <div class="intel-point"><span class="ip-tag">已接入</span><div><strong>Google 关键词搜索：</strong>系统按市场配置的关键词调用 Google 搜索，自动去重、过滤平台与目录站、抓取公司官网判型。每条线索附搜索来源，可一键跳转核验。</div></div>
         <div class="intel-point"><span class="ip-tag">判定说明</span><div><strong>直接相关：</strong>官网能看到兽用医疗设备或代理竞品</div></div>
         <div class="intel-point"><span class="ip-tag">判定说明</span><div><strong>待确认：</strong>官网打不开或看不出结论</div></div>
         <div class="intel-point"><span class="ip-tag">判定说明</span><div><strong>不相关：</strong>官网看不到兽用医疗设备</div></div>
@@ -1866,7 +1868,7 @@ function hexToRgba(hex,alpha){
 function sigEmptyStateHtml(){
   return '<div class="empty-state"><div class="es-icon">'+SIGNAL_ICON_RSS+'</div>'+
     '<div class="es-title">暂未筛出商机信号</div>'+
-    '<div class="es-desc">系统每日采集公开行业资讯，AI 自动识别诊所扩张、招标采购、展会机会、渠道动态、采购动态等机会，每条附原文链接可核验。</div>'+
+    '<div class="es-desc">系统每日采集公开行业资讯，AI 自动识别诊所扩张、招标采购、展会机会、渠道动态、采购动态等机会，每条附搜索来源可核验。</div>'+
     '<div class="es-value">暂无新增商机，可点击下方按钮重新加载，或等待系统下一次定时采集后再查看。</div>'+
     '<div style="margin-top:14px"><button class="btn btn-outline btn-sm" onclick="loadSignals()">重新加载</button></div></div>';
 }
@@ -1957,7 +1959,7 @@ function renderSignals(){
     if(sigFilter!=='all'){
       for(var i=0;i<sigOppTypes.length;i++){if(sigOppTypes[i].key===sigFilter){typeLabel='（'+sigOppTypes[i].label+'）';break}}
     }
-    stats.textContent='最新 '+items.length+' 条商机信号'+typeLabel+' · 来自公开行业资讯 AI 筛选 · 每条附原文链接可核验';
+    stats.textContent='最新 '+items.length+' 条商机信号'+typeLabel+' · 来自公开行业资讯 AI 筛选 · 每条附搜索来源可核验';
   }
   if(!items.length){list.innerHTML=sigEmptyStateHtml();return}
   var uname=currentUser?currentUser.name:'';
@@ -1978,7 +1980,7 @@ function renderSignals(){
     var url=it.url||'';
     var viewBtn=url
       ? '<a class="btn btn-outline btn-sm" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">查看原文 ↗</a>'
-      : '<span class="tag tag-gray" style="font-size:11px">原文链接暂缺</span>';
+      : '<span class="tag tag-gray" style="font-size:11px">搜索来源暂缺</span>';
     var claimBtn;
     if(it.claimed){
       if(it.claimed_by&&uname&&it.claimed_by===uname){
@@ -2175,7 +2177,7 @@ function renderLeads(){
     var email=ld['联系邮箱']||'';
     var note=ld['跟进备注']||'';
     var title=ld['标题']||'（无标题）';
-    var url=ld['原文链接']||'';
+    var url=ld['搜索来源']||'';
     var active=status==='跟进中';
     var inactive=!active;
     var released=status==='已释放';
@@ -3265,7 +3267,7 @@ function normalizeLead(ld){
   n.linkedin=li;
   n.linkedinUrl=(/^https?:\/\//i.test(li))?li:(/linkedin\.com/i.test(li)?'https://'+li.replace(/^\/+/,''):'');
   n.importRecord=leadPick(ld,['进口记录','import_record','import_records']);
-  n.sourceUrl=normExternalUrl(leadPick(ld,['来源URL','source_url','原文链接','url']));
+  n.sourceUrl=normExternalUrl(leadPick(ld,['来源URL','source_url','搜索来源','url']));
   n.grade=leadPick(ld,['评级','confidence','grade']);
   n.recommendedProduct=leadPick(ld,['推荐产品','recommended_product','recommend_product']);
   n.followAdvice=leadPick(ld,['跟进建议','follow_advice','ai_suggestion']);
@@ -3587,19 +3589,23 @@ function renderCompactPoolCard(ld,claimerName){
   h+='</div>';
   h+='<div class="lpc-compact-row2" style="display:block">';
   h+='<div style="font-size:14px;font-weight:600;color:#1F2937;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden" title="'+esc(cardTitle)+'">'+esc(cardTitle)+'</div>';
+  if(n.sourceUrl)h+='<a class="lpc-source-link" href="'+esc(n.sourceUrl)+'" target="_blank" rel="noopener noreferrer">查看来源 ↗</a>';
   h+=manualReviewHtml(n);
   h+='</div>';
-  // 第三行：认领、补全信息、查看来源
   h+='<div class="lpc-compact-row3">';
   if(!n.isClaimed){
     h+='<button type="button" class="btn btn-primary btn-sm" onclick="claimLead(\''+ridAttr+'\',this)">认领</button>';
+    if(n.feedback){
+      h+='<span class="fb-mark">已反馈 · '+esc(feedbackLabel(n.feedback))+'</span>';
+    }else{
+      h+='<button type="button" class="btn btn-outline btn-sm" onclick="submitLeadFeedback(\''+ridAttr+'\',\'无效\')">无效</button>';
+      h+='<button type="button" class="btn btn-outline btn-sm" onclick="submitLeadFeedback(\''+ridAttr+'\',\'存疑\')">不确定</button>';
+    }
   }else if(isMine){
     h+='<button type="button" class="btn btn-outline btn-sm" onclick="openCustomerDetail(\''+ridAttr+'\',\'public\',false)">详情</button>';
+    h+=buildEnrichButtonHtml(n.rid,n.enrichStatus,true);
   }
-  h+=buildEnrichButtonHtml(n.rid,n.enrichStatus,!!n.isClaimed);
-  if(n.sourceUrl)h+='<a href="'+esc(n.sourceUrl)+'" target="_blank" rel="noopener noreferrer">查看来源 ↗</a>';
   h+='</div>';
-  h+=feedbackButtonsHtml(n);
   h+='</div>';
   return h;
 }
@@ -3809,16 +3815,19 @@ function claimLead(rid,btn){
   });
 }
 
+function feedbackLabel(value){
+  return value==='存疑'?'不确定':(value||'');
+}
 function feedbackButtonsHtml(n){
   var rid=esc(String(n.rid||''));
   if(!rid)return '';
   if(n.isClaimed)return '';
   if(n.feedback){
-    return '<div class="fb-row"><span class="fb-mark">已反馈 · '+esc(n.feedback)+'</span></div>';
+    return '<div class="fb-row"><span class="fb-mark">已反馈 · '+esc(feedbackLabel(n.feedback))+'</span></div>';
   }
   return '<div class="fb-row" id="fb-'+rid+'">'+
     '<button type="button" class="btn btn-outline btn-sm" onclick="submitLeadFeedback(\''+rid+'\',\'无效\')">无效</button>'+
-    '<button type="button" class="btn btn-outline btn-sm" onclick="submitLeadFeedback(\''+rid+'\',\'存疑\')">存疑</button>'+
+    '<button type="button" class="btn btn-outline btn-sm" onclick="submitLeadFeedback(\''+rid+'\',\'存疑\')">不确定</button>'+
   '</div>';
 }
 function patchLeadFeedback(rid, result, reason, time){
@@ -4106,7 +4115,6 @@ function fillMcDrawer(rid){
   var mail=n.email?renderEmailLines(n.email):'—';
   var phone=n.phone?renderPhoneLines(n.phone):'—';
   var li=n.linkedinUrl?'<a href="'+esc(n.linkedinUrl)+'" target="_blank" rel="noopener noreferrer">'+esc(n.linkedin||n.linkedinUrl)+'</a>':mcDash(n.linkedin);
-  var src=n.sourceUrl?'<a class="btn btn-outline btn-sm" href="'+esc(n.sourceUrl)+'" target="_blank" rel="noopener noreferrer">查看来源</a>':'<button type="button" class="btn btn-outline btn-sm" disabled>查看来源</button>';
   body.innerHTML=
     '<div class="mc-sec"><h4>基本信息</h4><div class="mc-kv">'+
       mcKv('公司/机构',esc(n.company))+
@@ -4132,10 +4140,15 @@ function fillMcDrawer(rid){
     '<div class="mc-sec"><h4>操作</h4><div class="mc-drawer-actions">'+
       buildEnrichButtonHtml(n.rid,n.enrichStatus,true)+
       '<button type="button" class="btn btn-primary btn-sm" id="mc-mail-btn">发开发信</button>'+
-      src+
       '<button type="button" class="btn btn-outline-danger btn-sm" id="mc-release-btn">释放客户</button>'+
-    '</div>'+feedbackButtonsHtml(n)+'</div>';
+    '</div></div>';
   document.getElementById('mc-drawer-title').textContent=n.company;
+  var sourceEl=document.getElementById('mc-drawer-source');
+  if(sourceEl){
+    sourceEl.innerHTML=n.sourceUrl
+      ? '<a class="lpc-source-link" href="'+esc(n.sourceUrl)+'" target="_blank" rel="noopener noreferrer">查看来源 ↗</a>'
+      : '';
+  }
   var noteSaveSeq=0;
   document.getElementById('mc-note').onchange=function(){
     var note=this.value;
@@ -4814,7 +4827,7 @@ function sendCustomerEmail(){
 </script>
 <div id="mc-drawer-mask" class="mc-drawer-mask" onclick="closeMcDrawer()"></div>
 <aside id="mc-drawer" class="mc-drawer" aria-label="客户详情">
-  <div class="mc-drawer-hd"><h3 id="mc-drawer-title">客户</h3><button type="button" class="btn btn-outline btn-sm" onclick="closeMcDrawer()">关闭</button></div>
+  <div class="mc-drawer-hd"><div class="mc-drawer-name"><h3 id="mc-drawer-title">客户</h3><div id="mc-drawer-source"></div></div><button type="button" class="btn btn-outline btn-sm" onclick="closeMcDrawer()">关闭</button></div>
   <div id="mc-drawer-body" class="mc-drawer-bd"></div>
 </aside>
 <script src="assets/rhc-widget.js?v=20260831jw"></script>

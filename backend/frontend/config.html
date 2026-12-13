@@ -158,6 +158,9 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 td.col-mid{text-align:center}
 td.col-ops{text-align:right;overflow:visible}
 td.col-url{width:200px;max-width:200px;overflow:hidden}
+#review-pane-region .rq-table td.rq-domain{text-align:justify;text-align-last:justify;vertical-align:middle}
+#review-pane-region .rq-table td.rq-site{max-width:none;width:auto}
+#review-pane-region .rq-table td.rq-site .rq-open{margin-left:8px;white-space:nowrap;color:var(--color-primary);font-size:12px}
 .cell-ellipsis{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #page-accounts .acc-wrap{padding:0}
 .acc-table{width:100%}
@@ -993,8 +996,10 @@ function loadRegionQueue(){
 function renderRegionQueue(items){
   var body=document.getElementById('region-queue-body');
   if(!body)return;
-  var head='<table class="data-table fq-table"><thead><tr>'+
-    '<th>域名</th><th>判型</th><th>置信档</th><th>原文链接</th><th>操作</th>'+
+  var head='<table class="data-table fq-table rq-table"><colgroup>'+
+    '<col style="width:22%"><col style="width:10%"><col style="width:8%"><col style="width:44%"><col style="width:16%">'+
+    '</colgroup><thead><tr>'+
+    '<th>域名</th><th>判型</th><th>置信档</th><th>官网链接</th><th>操作</th>'+
     '</tr></thead><tbody>';
   if(!items.length){
     body.innerHTML=head+'<tr><td class="cell-empty" colspan="5">没有待补判的未知地区</td></tr></tbody></table>';
@@ -1003,12 +1008,16 @@ function renderRegionQueue(items){
   body.innerHTML=head+items.map(function(ld){
     var rid=reviewPick(ld,['record_id']);
     var ridJs=reviewJs(rid);
-    var link=reviewPick(ld,['原文链接','官网']);
+    var website=reviewPick(ld,['官网']);
+    var href=website?(/^https?:\/\//i.test(website)?website:'https://'+website):'';
+    var siteCell=website
+      ? (reviewLink(website)+'<a class="rq-open" href="'+escHtml(href)+'" target="_blank" rel="noopener noreferrer">打开官网</a>')
+      : '暂无官网';
     return '<tr id="rq-'+escHtml(rid)+'">'+
-      '<td>'+escHtml(reviewPick(ld,['域名'])||'—')+'</td>'+
+      '<td class="rq-domain">'+escHtml(reviewPick(ld,['域名'])||'—')+'</td>'+
       '<td class="col-mid">'+escHtml(reviewPick(ld,['判型结果'])||'未判型')+'</td>'+
       '<td class="col-mid">'+escHtml(reviewPick(ld,['地区置信'])||'无')+'</td>'+
-      '<td class="col-url">'+(reviewLink(link)||'—')+'</td>'+
+      '<td class="rq-site">'+(siteCell)+'</td>'+
       '<td class="col-ops fq-actions" id="rq-act-'+escHtml(rid)+'">'+
         '<button type="button" class="btn btn-primary btn-sm" onclick="showCountryPick(\''+ridJs+'\',\'其他 - 未知\',regionCountries,\'region\')">补判</button>'+
       '</td></tr>';
@@ -1054,6 +1063,7 @@ function renderFeedbackQueue(items){
     var website=reviewPick(ld,['官网']);
     var site=reviewLink(website)||'—';
     var human=reviewPick(ld,['反馈结果'])||'—';
+    if(human==='存疑')human='不确定';
     var person=reviewPick(ld,['反馈销售','认领人'])||'—';
     var region=reviewPick(ld,['地区'])||'—';
     var confidence=reviewPick(ld,['地区置信'])||'无';

@@ -893,7 +893,7 @@ LEADS_FIELD_MAP = {
     "公司机构": "公司/机构",
     "摘要": "摘要",
     "来源": "来源",
-    "原文链接": "原文链接",
+    "搜索来源": "搜索来源",
     "地区": "地区",
     "发布日期": "发布日期",
     "认领人": "认领人",
@@ -992,7 +992,7 @@ def _ensure_leads_table():
         {"field_name": "公司/机构", "type": 1},  # 文本
         {"field_name": "摘要", "type": 1},       # 文本
         {"field_name": "来源", "type": 1},       # 文本
-        {"field_name": "原文链接", "type": 1},   # 文本
+        {"field_name": "搜索来源", "type": 1},   # 文本
         {"field_name": "地区", "type": 1},       # 文本
         {"field_name": "发布日期", "type": 1},   # 文本
         {"field_name": "认领人", "type": 1},     # 文本
@@ -1061,7 +1061,7 @@ LEADS_FIELDS_SCHEMA = [
     {"field_name": "公司/机构", "type": 1},
     {"field_name": "摘要", "type": 1},
     {"field_name": "来源", "type": 1},
-    {"field_name": "原文链接", "type": 1},
+    {"field_name": "搜索来源", "type": 1},
     {"field_name": "地区", "type": 1},
     {"field_name": "发布日期", "type": 1},
     {"field_name": "认领人", "type": 1},
@@ -1296,7 +1296,7 @@ def _local_exclude_reason(lead: dict) -> str:
     if not title or len(title) < 3:
         return "rule:invalid_title"
     website = ""
-    for key in ("官网", "website", "原文链接", "url"):
+    for key in ("官网", "website", "搜索来源", "url"):
         value = str((lead or {}).get(key) or "").strip()
         if value:
             website = value
@@ -1502,12 +1502,12 @@ def _invalidate_leads_cache():
 
 
 def _find_active_lead_by_url(leads: list, url: str):
-    """按原文链接查找有效线索（状态=跟进中/已转客户），返回记录或 None。"""
+    """按搜索来源查找有效线索（状态=跟进中/已转客户），返回记录或 None。"""
     u = (url or "").strip()
     if not u:
         return None
     for ld in leads:
-        if ld.get("原文链接", "").strip() == u and ld.get("状态") in LEAD_ACTIVE_STATUS:
+        if ld.get("搜索来源", "").strip() == u and ld.get("状态") in LEAD_ACTIVE_STATUS:
             return ld
     return None
 
@@ -1556,7 +1556,7 @@ async def api_leads_claim(req: LeadClaimRequest, request: Request):
         return JSONResponse({"ok": False, "message": "线索标题不能为空"}, status_code=400)
     try:
         leads = _fetch_leads(force_refresh=True)
-        # 按原文链接查重：已有有效线索（跟进中/已转客户）则拒绝重复认领
+        # 按搜索来源查重：已有有效线索（跟进中/已转客户）则拒绝重复认领
         dup = _find_active_lead_by_url(leads, req.url)
         if dup:
             return JSONResponse({
@@ -1580,7 +1580,7 @@ async def api_leads_claim(req: LeadClaimRequest, request: Request):
             "公司/机构": company,
             "摘要": (req.summary or "")[:2000],
             "来源": req.source or "",
-            "原文链接": req.url or "",
+            "搜索来源": req.url or "",
             "地区": ", ".join(str(r) for r in regions if r),
             "发布日期": req.date or "",
             "认领人": user_info.get("name") or user_info.get("username", ""),
@@ -2341,7 +2341,7 @@ async def api_leads_find_email(req: LeadFindEmailRequest, request: Request):
         rec = resp.get("data", {}).get("record") or {}
         fields = rec.get("fields", {})
         company = _tv(fields.get("公司/机构")).strip()
-        signal_url = _tv(fields.get("原文链接")).strip()
+        signal_url = _tv(fields.get("搜索来源")).strip()
     except Exception as e:
         print(f"[find-email] 读取线索记录失败（{record_id}）: {e}")
         return JSONResponse({"detail": f"读取线索失败：飞书线索服务暂时不可用（{e}）"},
@@ -2861,13 +2861,13 @@ async def api_signals_list(limit: str = "20", opp_type: Optional[str] = None):
         "lang": it.get("lang", ""),
     } for it in sig]
 
-    # 附加线索认领状态（按原文链接匹配有效线索）。
+    # 附加线索认领状态（按搜索来源匹配有效线索）。
     # 飞书线索表查询失败时降级为 claimed:false，不影响信号主接口。
     lead_by_url = {}
     try:
         for ld in _fetch_leads():
-            if ld.get("状态") in LEAD_ACTIVE_STATUS and ld.get("原文链接"):
-                lead_by_url[ld["原文链接"].strip()] = ld
+            if ld.get("状态") in LEAD_ACTIVE_STATUS and ld.get("搜索来源"):
+                lead_by_url[ld["搜索来源"].strip()] = ld
     except Exception as e:
         print(f"[signals] 线索认领状态 enrichment 失败（降级为未认领）: {e}")
         lead_by_url = {}
@@ -4813,7 +4813,7 @@ def _fill_unknown_region(record_id: str, fields: dict, site: str, current_site: 
     if not _region_needs_country(current):
         return
     urls = []
-    for raw in (site, current_site, _tv(loaded.get("官网")), _tv(loaded.get("原文链接"))):
+    for raw in (site, current_site, _tv(loaded.get("官网")), _tv(loaded.get("搜索来源"))):
         url = str(raw or "").strip()
         if url and url not in urls:
             urls.append(url)
@@ -5184,7 +5184,7 @@ def _pick_real_website(lead_info: dict) -> str:
 
 def _lead_is_reachable(lead_info: dict) -> bool:
     """可达性硬门槛：有真实邮箱 / 官网 / 决策人 / LinkedIn 任一即视为可触达。
-    注意：只认真实企业官网；信号「原文链接」是来源网页（新闻/B2B目录/搜索引擎），
+    注意：只认真实企业官网；信号「搜索来源」是来源网页（新闻/B2B目录/搜索引擎），
     不能当作企业官网，否则无联系方式的线索会被误判为可触达。"""
     if _real_email(_lead_val(lead_info, "email_pattern", "邮箱格式", "联系邮箱", "email")):
         return True
@@ -5316,7 +5316,7 @@ def _rule_fallback_score(lead_info: dict, page_type: str = "", buyer_type: str =
     grade = _lead_val(lead_info, "confidence", "评级") or "C"
     base_score = {"A": 90, "B": 60, "C": 30}.get(grade, 30)
     bonus = 0
-    if _real_website(_lead_val(lead_info, "website", "官网", "原文链接")):
+    if _real_website(_lead_val(lead_info, "website", "官网", "搜索来源")):
         bonus += 5
     if _lead_val(lead_info, "industry", "行业"):
         bonus += 3
@@ -5481,13 +5481,13 @@ async def call_coze_scoring_workflow(lead_info: dict) -> tuple:
     country = _lead_val(lead_info, "country", "国家", "地区")
     raw_product = _lead_val(lead_info, "product", "需求产品", "推荐产品")
     industry = _lead_val(lead_info, "industry", "行业")
-    # 只认真实企业官网（补搜得到的站点）；来源网址(website在初始搜索时/原文链接)不是官网，不参与打分
+    # 只认真实企业官网（补搜得到的站点）；来源网址(website在初始搜索时/搜索来源)不是官网，不参与打分
     website = _pick_real_website(lead_info)
     email_pattern = _lead_val(lead_info, "email_pattern", "邮箱格式", "联系邮箱", "email")
     grade = _lead_val(lead_info, "confidence", "评级") or "C"
 
     # 页面真实性闸门三要素：搜索命中的原始 URL / 标题 / 摘要
-    source_url = (_lead_val(lead_info, "source_url", "原文链接", "url")
+    source_url = (_lead_val(lead_info, "source_url", "搜索来源", "url")
                   or lead_info.get("website", "") or "")
     page_title = _lead_val(lead_info, "page_title", "线索标题", "title")
     page_snippet = _lead_val(lead_info, "page_snippet", "摘要", "snippet")
@@ -5616,7 +5616,7 @@ def backfill_lead_grades(apply: bool = False) -> dict:
                         "score": score, "old_grade": cur or "(空)", "new_grade": want,
                         "claimed": bool(_claimer) or "已认领" in _claim_st,
                         "claimer": _claimer,
-                        "url": (ld.get("原文链接") or "")[:80]})
+                        "url": (ld.get("搜索来源") or "")[:80]})
         if apply:
             try:
                 _update_leads_record(rid, {"评级": want})
@@ -6364,7 +6364,7 @@ def _url_path_len(url: str) -> int:
 
 def _lead_registrable_domains(lead: dict) -> set:
     found = set()
-    for key in ("官网", "website", "原文链接", "url"):
+    for key in ("官网", "website", "搜索来源", "url"):
         domain = _registrable_domain(str((lead or {}).get(key) or ""))
         if domain:
             found.add(domain)
@@ -6927,7 +6927,7 @@ def _run_lead_search(max_results: int = 30, custom_queries: Optional[list] = Non
             "source_query": r.get("source_query") or "",
             "confidence": grade,
             "ai_suggestion": "",
-            # 保留搜索命中的原始页面信息，供 Coze 判页面类型/买家类型（与飞书 原文链接/线索标题/摘要 对应）
+            # 保留搜索命中的原始页面信息，供 Coze 判页面类型/买家类型（与飞书 搜索来源/线索标题/摘要 对应）
             "page_title": (r.get("title", "") or "")[:500],
             "page_snippet": (r.get("snippet", "") or "")[:1000],
         }
@@ -7148,7 +7148,7 @@ def _judge_engine():
 
 
 def _lead_site_url(rec: dict) -> str:
-    for key in ("官网", "website", "原文链接", "url"):
+    for key in ("官网", "website", "搜索来源", "url"):
         value = str(rec.get(key) or "").strip()
         if value:
             return value
@@ -7179,10 +7179,10 @@ def _judge_domain(home: str) -> str:
 def _record_stored_site(rec: dict) -> str:
     """飞书「官网」的当前值。
 
-    从表里读出的记录带「原文链接」，「官网」就是库里的值。
-    搜索刚写入的记录没有「原文链接」，「官网」键放的是这次要抓的地址，库里的官网是空的。
+    从表里读出的记录带「搜索来源」，「官网」就是库里的值。
+    搜索刚写入的记录没有「搜索来源」，「官网」键放的是这次要抓的地址，库里的官网是空的。
     """
-    if "原文链接" in (rec or {}):
+    if "搜索来源" in (rec or {}):
         return _tv((rec or {}).get("官网")).strip()
     return ""
 
@@ -7476,7 +7476,7 @@ def _run_claim_enrich(record_id: str):
             _invalidate_leads_cache()
             return
         fields = _load_lead_fields(record_id) or {}
-        website = str(_tv(fields.get("官网")) or _tv(fields.get("原文链接")) or "").strip()
+        website = str(_tv(fields.get("官网")) or _tv(fields.get("搜索来源")) or "").strip()
         if website:
             _auto_enrich_one({"record_id": record_id, "website": website})
         fresh = _load_lead_fields(record_id) or {}
@@ -7737,7 +7737,7 @@ def _mark_duplicate_lead(rec: dict):
     record_id = str(rec.get("record_id") or rec.get("_record_id") or "").strip()
     if not record_id:
         return
-    website = str(rec.get("官网") or rec.get("website") or rec.get("原文链接") or rec.get("url") or "")
+    website = str(rec.get("官网") or rec.get("website") or rec.get("搜索来源") or rec.get("url") or "")
     _write_judge_fields(
         record_id, "不相关", "重复记录", "同域名重复",
         _home_url(website), _record_stored_site(rec))
@@ -7758,7 +7758,7 @@ def judge_new_leads(lead_records):
     to_judge = []
     for rec in records:
         domain = _registrable_domain(
-            str(rec.get("官网") or rec.get("website") or rec.get("原文链接") or rec.get("url") or "")
+            str(rec.get("官网") or rec.get("website") or rec.get("搜索来源") or rec.get("url") or "")
         )
         if domain and domain in seen_domains:
             _mark_duplicate_lead(rec)
@@ -7865,7 +7865,7 @@ def _run_lead_search_job(max_results: int = 30, custom_queries: Optional[list] =
                 "公司/机构": lead.get("company_name", ""),
                 "摘要": (lead.get("ai_suggestion", "") or "")[:2000],
                 "来源": lead.get("source", "DuckDuckGo搜索")[:200],
-                "原文链接": lead.get("website", ""),
+                "搜索来源": lead.get("website", ""),
                 "地区": lead.get("country", "") or "未知",
                 "发布日期": now_iso[:10],
                 "认领状态": "未认领",
@@ -9311,7 +9311,7 @@ INVALID_POOL_TABLE = "无效沉淀池"
 MACHINE_POOL_TABLE = "系统排除池"
 INVALID_POOL_FIELDS = [
     {"field_name": "来源", "type": 1},
-    {"field_name": "原文链接", "type": 1},
+    {"field_name": "搜索来源", "type": 1},
     {"field_name": "域名", "type": 1},
     {"field_name": "判型", "type": 1},
     {"field_name": "地区", "type": 1},
@@ -9324,7 +9324,7 @@ INVALID_POOL_FIELDS = [
 MACHINE_POOL_FIELDS = [
     {"field_name": "来源", "type": 1},
     {"field_name": "排除原因", "type": 1},
-    {"field_name": "原文链接", "type": 1},
+    {"field_name": "搜索来源", "type": 1},
     {"field_name": "域名", "type": 1},
     {"field_name": "判型", "type": 1},
     {"field_name": "地区", "type": 1},
@@ -9418,7 +9418,7 @@ def _delete_lead_record(record_id: str, tid: str = "") -> bool:
 
 def _lead_domain(fields: dict) -> str:
     website = str(_tv(fields.get("官网")) or "").strip()
-    source = str(_tv(fields.get("原文链接")) or "").strip()
+    source = str(_tv(fields.get("搜索来源")) or "").strip()
     return _registrable_domain(website) or _registrable_domain(source)
 
 
@@ -9436,12 +9436,12 @@ def _pending_review_or_error(fields):
 def _confirm_invalid_lead(record_id: str, fields: dict, user_info, tid: str) -> dict:
     domain = _lead_domain(fields)
     company = str(_tv(fields.get("公司/机构")) or "").strip()
-    source = str(_tv(fields.get("原文链接")) or "").strip()
+    source = str(_tv(fields.get("搜索来源")) or "").strip()
     website = str(_tv(fields.get("官网")) or "").strip()
     now = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M")
     _append_named_record(INVALID_POOL_TABLE, INVALID_POOL_FIELDS, {
         "来源": "人工确认",
-        "原文链接": source or website,
+        "搜索来源": source or website,
         "域名": domain,
         "判型": str(_tv(fields.get("判型结果")) or "").strip(),
         "地区": str(_tv(fields.get("地区")) or "").strip(),
@@ -9626,14 +9626,14 @@ async def api_region_queue(request: Request):
     items = []
     for ld in unknown:
         website = str(ld.get("官网") or "").strip()
-        source = str(ld.get("原文链接") or "").strip()
+        source = str(ld.get("搜索来源") or "").strip()
         confidence = str(ld.get("地区置信") or "").strip() or "无"
         items.append({
             "record_id": ld.get("record_id") or "",
             "域名": _registrable_domain(website) or _registrable_domain(source),
             "判型结果": ld.get("判型结果") or "",
             "地区置信": confidence,
-            "原文链接": source or website,
+            "搜索来源": source or website,
             "官网": website,
             "入池时间": ld.get("入池时间") or "",
             "地区": ld.get("地区") or "",
@@ -9980,7 +9980,7 @@ async def api_leads_enrich(record_id: str, req: Optional[EnrichLeadRequest] = No
         fields = rec.get("fields", {})
         company_name = _tv(fields.get("公司/机构"))
         country = _tv(fields.get("地区", "")).split(" - ")[-1] if _tv(fields.get("地区")) else ""
-        website = _tv(fields.get("官网")) or _tv(fields.get("原文链接"))
+        website = _tv(fields.get("官网")) or _tv(fields.get("搜索来源"))
         claim_status = _tv(fields.get("认领状态")).strip()
         if claim_status == "已认领" and not _is_record_claimer(user_info, fields):
             return JSONResponse({"ok": False, "message": "该客户已被其他销售认领"}, status_code=403)
@@ -10045,7 +10045,7 @@ async def api_leads_enrich(record_id: str, req: Optional[EnrichLeadRequest] = No
             if deep.get("email"):
                 update_fields["联系邮箱"] = _pack_emails(deep["email"])
                 update_fields["邮箱来源"] = website or ""
-            # 官网：优先用 deep 返回值，否则用调用时传入的 website（可能来自原文链接）
+            # 官网：优先用 deep 返回值，否则用调用时传入的 website（可能来自搜索来源）
             if deep.get("website"):
                 update_fields["官网"] = deep["website"]
             elif website and not _tv(fields.get("官网")):
@@ -10119,7 +10119,7 @@ async def _scheduled_leads_search():
                 "公司/机构": lead.get("company_name", ""),
                 "摘要": (lead.get("ai_suggestion", "") or "")[:2000],
                 "来源": lead.get("source", "DuckDuckGo搜索")[:200],
-                "原文链接": lead.get("website", ""),
+                "搜索来源": lead.get("website", ""),
                 "地区": lead.get("country", "") or "未知",
                 "发布日期": now_iso[:10],
                 "认领状态": "未认领",
