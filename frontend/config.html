@@ -160,7 +160,10 @@ td.col-ops{text-align:right;overflow:visible}
 td.col-url{width:200px;max-width:200px;overflow:hidden}
 #review-pane-region .rq-table td.rq-domain{text-align:justify;text-align-last:justify;vertical-align:middle}
 #review-pane-region .rq-table td.rq-site{max-width:none;width:auto}
-#review-pane-region .rq-table td.rq-site .rq-open{margin-left:8px;white-space:nowrap;color:var(--color-primary);font-size:12px}
+#review-pane-region .rq-pick{display:inline-flex;align-items:center;justify-content:center;flex-wrap:nowrap;gap:6px;white-space:nowrap;max-width:100%}
+#review-pane-region .rq-pick select{width:120px;min-width:120px;max-width:120px;height:28px;flex:0 0 120px;border:1px solid #d9d9d9;border-radius:6px;font-size:12px}
+#review-pane-region .rq-pick .btn{flex:0 0 auto;padding:4px 10px}
+#review-pane-region .rq-pick-note{flex-basis:100%;font-size:12px;color:#888;line-height:1.4}
 .cell-ellipsis{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #page-accounts .acc-wrap{padding:0}
 .acc-table{width:100%}
@@ -997,7 +1000,7 @@ function renderRegionQueue(items){
   var body=document.getElementById('region-queue-body');
   if(!body)return;
   var head='<table class="data-table fq-table rq-table"><colgroup>'+
-    '<col style="width:22%"><col style="width:10%"><col style="width:8%"><col style="width:44%"><col style="width:16%">'+
+    '<col style="width:22%"><col style="width:10%"><col style="width:8%"><col style="width:34%"><col style="width:26%">'+
     '</colgroup><thead><tr>'+
     '<th>域名</th><th>判型</th><th>置信档</th><th>官网链接</th><th>操作</th>'+
     '</tr></thead><tbody>';
@@ -1009,10 +1012,7 @@ function renderRegionQueue(items){
     var rid=reviewPick(ld,['record_id']);
     var ridJs=reviewJs(rid);
     var website=reviewPick(ld,['官网']);
-    var href=website?(/^https?:\/\//i.test(website)?website:'https://'+website):'';
-    var siteCell=website
-      ? (reviewLink(website)+'<a class="rq-open" href="'+escHtml(href)+'" target="_blank" rel="noopener noreferrer">打开官网</a>')
-      : '暂无官网';
+    var siteCell=website?reviewLink(website):'暂无官网';
     return '<tr id="rq-'+escHtml(rid)+'">'+
       '<td class="rq-domain">'+escHtml(reviewPick(ld,['域名'])||'—')+'</td>'+
       '<td class="col-mid">'+escHtml(reviewPick(ld,['判型结果'])||'未判型')+'</td>'+
@@ -1095,13 +1095,17 @@ function showCountryPick(rid, region, countries, mode){
     ? 'submitRegionConfirm(\''+ridJs+'\')'
     : 'submitCountryRestore(\''+ridJs+'\')';
   var cancelFn=mode==='region' ? 'loadRegionQueue()' : 'loadFeedbackQueue()';
-  box.innerHTML=
-    '<select id="fq-country-'+escHtml(rid)+'" aria-label="选择国家" style="max-width:140px;height:28px;border:1px solid #d9d9d9;border-radius:6px;font-size:12px">'+
+  var controls=
+    '<select id="fq-country-'+escHtml(rid)+'" aria-label="选择国家" style="'+(mode==='region'?'':'max-width:140px;height:28px;border:1px solid #d9d9d9;border-radius:6px;font-size:12px')+'">'+
       '<option value="">选择国家</option>'+opts+
     '</select>'+
     '<button type="button" class="btn btn-primary btn-sm" onclick="'+confirmFn+'">'+(mode==='region'?'确认':'回池')+'</button>'+
-    '<button type="button" class="btn btn-outline btn-sm" onclick="'+cancelFn+'">取消</button>'+
-    '<div style="flex-basis:100%;font-size:12px;color:#888">当前地区 '+escHtml(region||'未知')+'</div>';
+    '<button type="button" class="btn btn-outline btn-sm" onclick="'+cancelFn+'">取消</button>';
+  var regionText='当前地区 '+escHtml(region||'未知');
+  var note=mode==='region'
+    ? '<div class="rq-pick-note">'+regionText+'</div>'
+    : '<div style="flex-basis:100%;font-size:12px;color:#888">'+regionText+'</div>';
+  box.innerHTML=mode==='region'?'<span class="rq-pick">'+controls+'</span>'+note:controls+note;
 }
 function submitCountryRestore(rid){
   var sel=document.getElementById('fq-country-'+rid);
