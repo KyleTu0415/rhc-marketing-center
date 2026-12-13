@@ -517,12 +517,18 @@ function showAntibotGuide(opts){
 .mc-drawer-bd{padding:8px 18px 24px}
 .mc-sec{padding:14px 0;border-bottom:1px solid var(--color-border-light)}
 .mc-sec h4{margin:0 0 10px;font-size:13px;color:var(--color-text-secondary)}
-.mc-complete{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:500;color:#8b95a5;background:#f3f4f6;border:1px solid #e5e7eb;vertical-align:middle}
+.mc-complete{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:500;color:#16a34a;background:#f0fdf4;border:1px solid #bbf7d0;vertical-align:middle}
+.mc-incomplete{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:500;color:#8b95a5;background:#f3f4f6;border:1px solid #e5e7eb;vertical-align:middle}
 .mc-enrich-note{margin:-4px 0 10px;font-size:12px;line-height:1.5;color:#8b95a5}
-.mc-sup-toggle{margin-top:8px}
-.mc-sup-form{display:none;margin-top:10px}
-.mc-sup-form label{display:block;margin:8px 0 4px;font-size:12px;color:var(--color-text-tertiary)}
-.mc-sup-form input{width:100%;box-sizing:border-box;height:32px;padding:0 8px;border:1px solid var(--color-border);border-radius:6px;font-size:13px}
+.mc-edit-toggle{margin-top:8px}
+.mc-inline-input{width:100%;box-sizing:border-box;height:32px;padding:0 8px;border:1px solid var(--color-border);border-radius:6px;font-size:13px;font-family:inherit}
+.mc-extra-edit{display:flex;gap:8px;align-items:center}
+.mc-extra-edit .mc-inline-input{flex:1;width:auto}
+.mc-extra-row{grid-column:1/-1;display:flex;gap:8px;align-items:center}
+.mc-extra-row .mc-inline-input{flex:1;width:auto}
+.mc-extra-del{border:none;background:transparent;color:#8b95a5;cursor:pointer;font-size:12px;padding:0 2px;flex-shrink:0}
+.mc-edit-actions{display:flex;align-items:center;gap:8px;margin-top:10px}
+.mc-add-field{border:none;background:transparent;color:var(--color-primary);cursor:pointer;font-size:13px;padding:0}
 .mc-kv{display:grid;grid-template-columns:88px 1fr;gap:6px 8px;font-size:13px;line-height:1.55}
 .mc-kv .k{color:var(--color-text-tertiary)}
 .mc-note-status{margin-top:4px;font-size:12px;line-height:1.4;color:var(--color-text-tertiary)}
@@ -3180,6 +3186,35 @@ function leadPick(ld,keys){
   }
   return '';
 }
+/* 系统已知列：leadPick / 抽屉渲染列名，与后端 LEADS_FIELD_MAP 的键和飞书列名对齐。不在此表且值为文本的，视为自定义字段。 */
+var LEAD_KNOWN_FIELDS={
+  'record_id':1,'_record_id':1,'id':1,'score':1,'claimed':1,
+  '标题':1,'线索标题':1,'title':1,'商机类型':1,'公司机构':1,'公司/机构':1,'公司名':1,'company_name':1,'company':1,'摘要':1,
+  '来源':1,'搜索来源':1,'来源URL':1,'source_url':1,'url':1,'地区':1,'国家':1,'国家/地区':1,'country':1,'region':1,'发布日期':1,
+  '认领人':1,'claimer':1,'claimed_by':1,'认领时间':1,'claimed_at':1,'状态':1,'status':1,'联系邮箱':1,'邮箱':1,'email':1,
+  '跟进备注':1,'note':1,'邮箱来源':1,'email_source':1,'认领状态':1,'claim_status':1,'综合评分':1,'评级':1,'confidence':1,'grade':1,
+  '官网':1,'website':1,'行业':1,'industry':1,'邮箱格式':1,'email_pattern':1,'决策人':1,'decision_maker':1,'联系人':1,
+  'LinkedIn':1,'linkedin':1,'电话':1,'phone':1,'telephone':1,'进口记录':1,'import_record':1,'import_records':1,
+  '补搜状态':1,'enrich_status':1,'跟进状态':1,'follow_status':1,'发件邮箱':1,'sender_email':1,'最近发信时间':1,'last_sent_at':1,
+  '发信次数':1,'sent_count':1,'email_count':1,'入池时间':1,'pool_time':1,'created_at':1,'页面类型':1,'page_type':1,'买家类型':1,
+  '系统排除':1,'市场优先级':1,'观察标签':1,'判型结果':1,'verdict':1,'判型角色':1,'role':1,'角色':1,'判型证据':1,'evidence':1,
+  '反馈结果':1,'feedback':1,'反馈原因':1,'feedback_reason':1,'反馈时间':1,'feedback_at':1,'审核状态':1,'review_status':1,
+  '审核动作':1,'审核人':1,'审核时间':1,'反馈销售':1,'驳回原因':1,'地区对照':1,'地区置信':1,'人工确认时间':1,'确认人':1,
+  '需求产品':1,'product':1,'product_demand':1,'联系方式':1,'contact':1,'推荐产品':1,'recommended_product':1,'recommend_product':1,
+  '跟进建议':1,'follow_advice':1,'ai_suggestion':1,'最近回信时间':1,'last_reply_at':1,'客户状态':1
+};
+function leadCustomFields(raw){
+  var out=[];
+  if(!raw)return out;
+  Object.keys(raw).forEach(function(k){
+    if(LEAD_KNOWN_FIELDS[k])return;
+    var v=raw[k];
+    if(typeof v!=='string'||!v.trim())return;
+    out.push({name:k,value:v});
+  });
+  out.sort(function(a,b){return a.name<b.name?-1:(a.name>b.name?1:0);});
+  return out;
+}
 /* 过滤搜索引擎等假网址；返回规范化URL或空串 */
 function normExternalUrl(u){
   var s=String(u||'').trim();
@@ -4126,15 +4161,157 @@ function mcFindRaw(rid){
 function mcKv(label,html){
   return '<div class="k">'+label+'</div><div>'+(html||'—')+'</div>';
 }
+function contactBadgeHtml(raw){
+  return leadInfoComplete(raw)
+    ? '<span class="mc-complete" id="mc-info-badge">信息完整</span>'
+    : '<span class="mc-incomplete" id="mc-info-badge">信息不完整</span>';
+}
+function contactVal(label, html, key, name){
+  var extra=name?' data-name="'+esc(name)+'"':'';
+  return '<div class="k">'+esc(label)+'</div><div class="mc-contact-val" data-key="'+key+'"'+extra+'>'+(html||'—')+'</div>';
+}
+function contactSectionHtml(raw){
+  var n=normalizeLead(raw);
+  var mail=n.email?renderEmailLines(n.email):'—';
+  var phone=n.phone?renderPhoneLines(n.phone):'—';
+  var li=n.linkedinUrl?'<a href="'+esc(n.linkedinUrl)+'" target="_blank" rel="noopener noreferrer">'+esc(n.linkedin||n.linkedinUrl)+'</a>':mcDash(n.linkedin);
+  var rows=contactVal('邮箱',mail,'email')+contactVal('电话',phone,'phone')+contactVal('LinkedIn',li,'linkedin');
+  leadCustomFields(raw).forEach(function(f){
+    rows+=contactVal(f.name, esc(f.value), 'custom', f.name);
+  });
+  var claimed=n.isClaimed||leadPick(raw,['认领状态'])==='已认领';
+  return '<div class="mc-sec" id="mc-contact-sec"><h4>联系方式'+contactBadgeHtml(raw)+'</h4>'+
+    (enrichFailNote(n.enrichStatus)?'<p class="mc-enrich-note">'+esc(enrichFailNote(n.enrichStatus))+'</p>':'')+
+    '<div class="mc-kv" id="mc-contact-kv">'+rows+'</div>'+
+    (claimed?'<button type="button" class="btn btn-outline btn-sm mc-edit-toggle" id="mc-edit-toggle">编辑资料</button>':'')+
+    '</div>';
+}
+function repaintContact(raw){
+  var sec=document.getElementById('mc-contact-sec');
+  if(!sec)return;
+  sec.outerHTML=contactSectionHtml(raw);
+  bindContactEditor(raw);
+}
+function bindContactEditor(raw){
+  var btn=document.getElementById('mc-edit-toggle');
+  if(!btn)return;
+  btn.onclick=function(){ enterContactEdit(raw); };
+}
+function enterContactEdit(raw){
+  var n=normalizeLead(raw);
+  var kv=document.getElementById('mc-contact-kv');
+  if(!kv||kv.getAttribute('data-editing')==='1')return;
+  kv.setAttribute('data-editing','1');
+  var toggle=document.getElementById('mc-edit-toggle');
+  if(toggle)toggle.style.display='none';
+  var originals={};
+  kv.querySelectorAll('.mc-contact-val').forEach(function(cell){
+    var key=cell.getAttribute('data-key');
+    if(key==='email') cell.innerHTML='<input class="mc-inline-input" id="mc-edit-email" value="'+esc(n.email||'')+'">';
+    else if(key==='phone') cell.innerHTML='<input class="mc-inline-input" id="mc-edit-phone" value="'+esc(n.phone||'')+'">';
+    else if(key==='linkedin') cell.innerHTML='<input class="mc-inline-input" id="mc-edit-linkedin" value="'+esc(n.linkedin||'')+'">';
+    else if(key==='custom'){
+      var name=cell.getAttribute('data-name')||'';
+      originals[name]=String(raw[name]||'');
+      cell.innerHTML='<span class="mc-extra-edit"><input class="mc-inline-input" data-custom-name="'+esc(name)+'" value="'+esc(raw[name]||'')+'"><button type="button" class="mc-extra-del">删除</button></span>';
+    }
+  });
+  kv.querySelectorAll('.mc-extra-del').forEach(function(del){
+    del.onclick=function(){
+      var row=del.closest('.mc-contact-val');
+      var label=row&&row.previousElementSibling;
+      if(label&&label.classList.contains('k'))label.remove();
+      if(row)row.remove();
+    };
+  });
+  var actions=document.createElement('div');
+  actions.className='mc-edit-actions';
+  actions.id='mc-edit-actions';
+  actions.innerHTML='<button type="button" class="mc-add-field" id="mc-add-field">＋新字段</button>'+
+    '<button type="button" class="btn btn-primary btn-sm" id="mc-sup-save">保存</button>'+
+    '<button type="button" class="btn btn-outline btn-sm" id="mc-edit-cancel">取消</button>';
+  kv.parentNode.appendChild(actions);
+  document.getElementById('mc-add-field').onclick=function(){
+    var row=document.createElement('div');
+    row.className='mc-extra-row';
+    row.innerHTML='<input class="mc-inline-input mc-extra-name" placeholder="字段名"><input class="mc-inline-input mc-extra-value" placeholder="字段值"><button type="button" class="mc-extra-del">删除</button>';
+    row.querySelector('.mc-extra-del').onclick=function(){ row.remove(); };
+    kv.appendChild(row);
+  };
+  document.getElementById('mc-edit-cancel').onclick=function(){ repaintContact(raw); };
+  document.getElementById('mc-sup-save').onclick=function(){
+    saveContactEdit(raw, originals, document.getElementById('mc-sup-save'));
+  };
+}
+function saveContactEdit(raw, originals, btn){
+  if(!btn||btn.disabled)return;
+  var email=document.getElementById('mc-edit-email').value.trim();
+  var phone=document.getElementById('mc-edit-phone').value.trim();
+  var linkedin=document.getElementById('mc-edit-linkedin').value.trim();
+  var extra={};
+  var seen={};
+  var kv=document.getElementById('mc-contact-kv');
+  var dup=false;
+  var blank=false;
+  kv.querySelectorAll('[data-custom-name]').forEach(function(input){
+    var name=input.getAttribute('data-custom-name');
+    var value=input.value.trim();
+    seen[name]=1;
+    if(String(originals[name]||'')!==value) extra[name]=value;
+  });
+  Object.keys(originals).forEach(function(name){
+    if(!seen[name]) extra[name]='';
+  });
+  kv.querySelectorAll('.mc-extra-row').forEach(function(row){
+    var name=row.querySelector('.mc-extra-name').value.trim();
+    var value=row.querySelector('.mc-extra-value').value.trim();
+    if(!name&&!value)return;
+    if(!name){ blank=true; return; }
+    if(seen[name]||Object.prototype.hasOwnProperty.call(extra,name)){ dup=true; return; }
+    seen[name]=1;
+    extra[name]=value;
+  });
+  if(blank){ showToast('请填写字段名','error'); return; }
+  if(dup){ showToast('字段名重复','error'); return; }
+  var n=normalizeLead(raw);
+  btn.disabled=true;
+  btn.classList.add('btn-settled');
+  btn.textContent='保存中...';
+  fetch('/api/leads/'+encodeURIComponent(n.rid),{
+    method:'PUT',
+    headers:Object.assign({'Content-Type':'application/json'},authHeaders()),
+    body:JSON.stringify({email:email,phone:phone,linkedin:linkedin,extra_fields:extra})
+  }).then(function(r){return r.json().then(function(d){return {status:r.status,data:d}})})
+    .then(function(res){
+      if(!(res.status===200&&res.data&&res.data.ok)){
+        btn.disabled=false;
+        btn.classList.remove('btn-settled');
+        btn.textContent='保存';
+        showToast((res.data&&res.data.message)||'保存失败','error');
+        return;
+      }
+      raw['联系邮箱']=email;
+      raw['邮箱']=email;
+      raw['电话']=phone;
+      raw['LinkedIn']=linkedin;
+      Object.keys(extra).forEach(function(k){
+        if(extra[k]) raw[k]=extra[k];
+        else delete raw[k];
+      });
+      repaintContact(raw);
+    }).catch(function(){
+      btn.disabled=false;
+      btn.classList.remove('btn-settled');
+      btn.textContent='保存';
+      showToast('网络异常，保存失败','error');
+    });
+}
 function fillMcDrawer(rid){
   var raw=mcFindRaw(rid);
   var body=document.getElementById('mc-drawer-body');
   if(!raw||!body)return;
   var n=normalizeLead(raw);
   var site=n.website?'<a href="'+esc(n.website)+'" target="_blank" rel="noopener noreferrer">'+esc(n.website)+'</a>':'—';
-  var mail=n.email?renderEmailLines(n.email):'—';
-  var phone=n.phone?renderPhoneLines(n.phone):'—';
-  var li=n.linkedinUrl?'<a href="'+esc(n.linkedinUrl)+'" target="_blank" rel="noopener noreferrer">'+esc(n.linkedin||n.linkedinUrl)+'</a>':mcDash(n.linkedin);
   body.innerHTML=
     '<div class="mc-sec"><h4>基本信息</h4><div class="mc-kv">'+
       mcKv('公司/机构',esc(n.company))+
@@ -4144,22 +4321,7 @@ function fillMcDrawer(rid){
       mcKv('判型结果',mcDash(n.verdict))+
       mcKv('判型证据',mcDash(n.evidence))+
     '</div></div>'+
-    '<div class="mc-sec"><h4>联系方式'+(leadInfoComplete(raw)?'<span class="mc-complete">信息完整</span>':'')+'</h4>'+
-      (enrichFailNote(n.enrichStatus)?'<p class="mc-enrich-note">'+esc(enrichFailNote(n.enrichStatus))+'</p>':'')+
-      '<div class="mc-kv">'+
-      mcKv('邮箱',mail)+
-      mcKv('电话',phone)+
-      mcKv('LinkedIn',li)+
-    '</div>'+
-      ((n.isClaimed||leadPick(raw,['认领状态'])==='已认领')?
-        '<button type="button" class="btn btn-outline btn-sm mc-sup-toggle" id="mc-sup-toggle">补充资料</button>'+
-        '<div class="mc-sup-form" id="mc-sup-form">'+
-          '<label>邮箱</label><input id="mc-sup-email" value="'+esc(n.email||'')+'">'+
-          '<label>电话</label><input id="mc-sup-phone" value="'+esc(n.phone||'')+'">'+
-          '<label>LinkedIn</label><input id="mc-sup-li" value="'+esc(n.linkedin||'')+'">'+
-          '<button type="button" class="btn btn-primary btn-sm" id="mc-sup-save" style="margin-top:10px">保存</button>'+
-        '</div>':'')+
-    '</div>'+
+    contactSectionHtml(raw)+
     '<div class="mc-sec"><h4>跟进记录</h4><div class="mc-kv">'+
       mcKv('跟进状态',followStatusTagHtml(n.followStatus, n))+
       mcKv('客户状态',mcDash(n.leadStatus))+
@@ -4204,52 +4366,7 @@ function fillMcDrawer(rid){
         showToast('网络异常，备注保存失败','error');
       });
   };
-  var supToggle=document.getElementById('mc-sup-toggle');
-  if(supToggle){
-    supToggle.onclick=function(){
-      var form=document.getElementById('mc-sup-form');
-      if(!form)return;
-      form.style.display=form.style.display==='block'?'none':'block';
-    };
-  }
-  var supSave=document.getElementById('mc-sup-save');
-  if(supSave){
-    supSave.onclick=function(){
-      var btn=supSave;
-      if(btn.disabled)return;
-      var email=document.getElementById('mc-sup-email').value.trim();
-      var phone=document.getElementById('mc-sup-phone').value.trim();
-      var linkedin=document.getElementById('mc-sup-li').value.trim();
-      btn.disabled=true;
-      btn.classList.add('btn-settled');
-      btn.textContent='保存中...';
-      fetch('/api/leads/'+encodeURIComponent(n.rid),{
-        method:'PUT',
-        headers:Object.assign({'Content-Type':'application/json'},authHeaders()),
-        body:JSON.stringify({email:email,phone:phone,linkedin:linkedin})
-      }).then(function(r){return r.json().then(function(d){return {status:r.status,data:d}})})
-        .then(function(res){
-          if(!(res.status===200&&res.data&&res.data.ok)){
-            btn.disabled=false;
-            btn.classList.remove('btn-settled');
-            btn.textContent='保存';
-            showToast((res.data&&res.data.message)||'补充失败','error');
-            return;
-          }
-          raw['联系邮箱']=email;
-          raw['邮箱']=email;
-          raw['电话']=phone;
-          raw['LinkedIn']=linkedin;
-          showToast('已补充','success');
-          fillMcDrawer(n.rid);
-        }).catch(function(){
-          btn.disabled=false;
-          btn.classList.remove('btn-settled');
-          btn.textContent='保存';
-          showToast('网络异常，补充失败','error');
-        });
-    };
-  }
+  bindContactEditor(raw);
   document.getElementById('mc-mail-btn').onclick=function(){closeMcDrawer();writeLeadMail(n.rid);};
   document.getElementById('mc-release-btn').onclick=function(){releaseLead(n.rid,n.company);};
 }

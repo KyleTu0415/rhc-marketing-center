@@ -1450,6 +1450,21 @@ def _norm_lead_record(rec: dict) -> dict:
     out = {"record_id": rec.get("record_id", "")}
     for short, full in LEADS_FIELD_MAP.items():
         out[short] = _tv(fl.get(full))
+    mapped_columns = set(LEADS_FIELD_MAP.values())
+    for key, val in fl.items():
+        if key in mapped_columns or key in out:
+            continue
+        if isinstance(val, str) or val is None:
+            text = _tv(val).strip()
+        elif isinstance(val, list) and all(
+            isinstance(item, str) or (isinstance(item, dict) and "text" in item)
+            for item in val
+        ):
+            text = _tv(val).strip()
+        else:
+            continue
+        if text:
+            out[key] = text
     # 市场优先级：优先读 bitable 字段值，否则从地区字段实时计算
     mp = out.get("市场优先级", "")
     if not mp or mp not in ("P0", "P1", "P2", "待识别"):
@@ -1533,6 +1548,7 @@ class LeadUpdateRequest(BaseModel):
     observation: Optional[str] = None
     follow_status: Optional[str] = None
     verdict: Optional[str] = None
+    extra_fields: Optional[Dict[str, str]] = None
 
 
 class LeadFindEmailRequest(BaseModel):
@@ -1619,6 +1635,78 @@ async def api_leads_list(request: Request):
     return {"ok": True, "items": leads, "total": len(leads)}
 
 
+_EXTRA_FIELD_NAME = re.compile(r"^[\u4e00-\u9fffA-Za-z0-9_ ]{1,20}$")
+
+
+def _extra_field_name_error(name: str) -> str:
+    if not name or len(name) > 20 or _EXTRA_FIELD_NAME.fullmatch(name) is None:
+        return "字段名不合法"
+    return ""
+
+
+def _lead_table_field_names(tid: str) -> set:
+    """读取线索表已有列名。写法对齐 _ensure_leads_fields 的字段列表请求。"""
+    names = set()
+    page_token = None
+    while True:
+        path = f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/fields?page_size=100"
+        if page_token:
+            path += "&page_token=" + page_token
+        resp = _feishu_api("GET", path)
+        if resp.get("code") != 0:
+            raise RuntimeError(resp.get("msg") or resp)
+        data = resp.get("data") or {}
+        for item in data.get("items") or []:
+            field_name = item.get("field_name") or ""
+            if field_name:
+                names.add(field_name)
+        if not data.get("has_more"):
+            break
+        page_token = data.get("page_token")
+        if not page_token:
+            break
+    return names
+
+
+def _apply_extra_lead_fields(tid: str, extra: Optional[Dict[str, str]], fields: dict):
+    """把自定义字段写入 fields。系统列重名返回 400；表上没有的列先建文本列。"""
+    if not extra:
+        return None
+    cleaned = []
+    for raw_name, raw_value in extra.items():
+        name = str(raw_name or "").strip()
+        reason = _extra_field_name_error(name)
+        if reason:
+            return JSONResponse({"ok": False, "message": reason}, status_code=400)
+        cleaned.append((name, "" if raw_value is None else str(raw_value)))
+    system_columns = set(LEADS_FIELD_MAP.values())
+    existing = _lead_table_field_names(tid)
+    for name, value in cleaned:
+        if name in system_columns:
+            return JSONResponse(
+                {"ok": False, "message": "字段名与现有列『%s』冲突" % name},
+                status_code=400)
+        if name in existing:
+            fields[name] = value
+            continue
+        try:
+            created = _feishu_api(
+                "POST",
+                f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/fields",
+                {"field_name": name, "type": 1})
+        except Exception as exc:
+            return JSONResponse(
+                {"ok": False, "message": "建列失败：%s" % exc},
+                status_code=400)
+        if created.get("code") != 0:
+            return JSONResponse(
+                {"ok": False, "message": "建列失败：%s" % (created.get("msg") or created)},
+                status_code=400)
+        existing.add(name)
+        fields[name] = value
+    return None
+
+
 @app.put("/api/leads/{record_id}")
 async def api_leads_update(record_id: str, req: LeadUpdateRequest, request: Request):
     token = _get_token_from_request(request)
@@ -1677,6 +1765,9 @@ async def api_leads_update(record_id: str, req: LeadUpdateRequest, request: Requ
                     {"ok": False, "message": "跟进状态仅支持：%s" % "/".join(LEAD_FOLLOW_STATUS_OPTIONS)},
                     status_code=400)
             fields["跟进状态"] = follow
+        rejected = _apply_extra_lead_fields(tid, req.extra_fields, fields)
+        if rejected is not None:
+            return rejected
         if not fields:
             return {"ok": True, "message": "无需要更新的内容"}
         _feishu_api(
