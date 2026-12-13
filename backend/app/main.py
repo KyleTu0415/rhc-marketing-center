@@ -1523,6 +1523,8 @@ class LeadClaimRequest(BaseModel):
 class LeadUpdateRequest(BaseModel):
     company: Optional[str] = None
     email: Optional[str] = None
+    phone: Optional[str] = None
+    linkedin: Optional[str] = None
     status: Optional[str] = None
     note: Optional[str] = None
     email_source: Optional[str] = None
@@ -1633,6 +1635,10 @@ async def api_leads_update(record_id: str, req: LeadUpdateRequest, request: Requ
             fields["公司/机构"] = req.company.strip()
         if req.email is not None:
             fields["联系邮箱"] = req.email.strip()
+        if req.phone is not None:
+            fields["电话"] = req.phone.strip()
+        if req.linkedin is not None:
+            fields["LinkedIn"] = req.linkedin.strip()
         if req.note is not None:
             fields["跟进备注"] = req.note.strip()
         if req.email_source is not None:
@@ -9846,6 +9852,8 @@ def _claim_lead_if_free(record_id: str, claimer: str) -> dict:
         if current_status == "已认领" or current_claimer:
             return {"ok": False, "conflict": True, "message": "该信号已被认领",
                     "claimed_by": current_claimer}
+        if str(_tv(fields.get("反馈结果")) or "").strip():
+            return {"ok": False, "conflict": True, "message": "审核中，暂不可认领"}
         now_iso = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S")
         _feishu_api(
             "PUT",
