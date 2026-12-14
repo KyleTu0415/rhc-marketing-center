@@ -878,7 +878,8 @@ async def api_admin_account_delete(record_id: str, request: Request):
 # 转客户或释放；邮件助手直接引用跟进中线索作为收件客户。
 # 表结构不存在时自动建表；启动时后台预热（同系统账号表模式）。
 # ============================================================
-# 不配环境变量时按表名找生产表。配了 FEISHU_LEADS_TABLE_ID 就用那张表，不再按名字找、也不新建。
+# 线索读写都走 _ensure_leads_table()。配了 FEISHU_LEADS_TABLE_ID 就用这张表，不再按名字找、也不新建。
+# 没配时才按 FEISHU_LEADS_TABLE_NAME（默认「商机线索」）查找。
 LEADS_TABLE_NAME = os.getenv("FEISHU_LEADS_TABLE_NAME", "商机线索")
 LEADS_TABLE_ID = os.getenv("FEISHU_LEADS_TABLE_ID", "").strip()
 REGION_CONFIDENCE_OPTIONS = ("高", "中", "低", "无", "人工确认")
@@ -3064,6 +3065,21 @@ class MailConfirmRequest(BaseModel):
     body: str = ""
 
 
+class MailDraftRequest(BaseModel):
+    type: str = ""
+    lead_id: str = ""
+    customer_id: str = ""
+    customer_name: str = ""
+    country: str = ""
+    product_models: Optional[List[str]] = None
+    inquiry_text: str = ""
+    style_text: str = ""
+
+
+class MailReplyDraftRequest(BaseModel):
+    record_id: str = ""
+
+
 class MailDeleteRequest(BaseModel):
     record_id: str = ""
 
@@ -3320,6 +3336,211 @@ async def api_mails_send(req: MailSendRequest, request: Request):
     except Exception as e:
         print(f"[mails] 发信失败 -> {to_addr}: {e}")
         return JSONResponse({"ok": False, "message": f"邮件发送失败：{e}"}, status_code=502)
+
+
+def _draft_outreach_rows(lead_id: str) -> list:
+    """只读开发信记录。表不存在时返回空列表，不建表。"""
+    lead_id = (lead_id or "").strip()
+    if not lead_id or not FEISHU_ATK:
+        return []
+    resp = _feishu_api("GET", f"/bitable/v1/apps/{FEISHU_ATK}/tables?page_size=100")
+    tid = ""
+    for table in (resp.get("data") or {}).get("items") or []:
+        if table.get("name") == EMAILS_TABLE_NAME:
+            tid = table.get("table_id") or ""
+            break
+    if not tid:
+        return []
+    items = []
+    page_token = None
+    while True:
+        path = f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records?page_size=100"
+        if page_token:
+            path += f"&page_token={page_token}"
+        resp = _feishu_api("GET", path)
+        data = resp.get("data") or {}
+        for it in data.get("items") or []:
+            row = _norm_email_record(it)
+            if row.get("lead_record_id") == lead_id:
+                items.append(row)
+        if not data.get("has_more"):
+            break
+        page_token = data.get("page_token")
+    return items
+
+
+@app.post("/api/mails/draft")
+async def api_mails_draft(req: MailDraftRequest, request: Request):
+    """按已有资料组装四类邮件草稿。不写飞书，不写邮件记录，不发信。"""
+    user_info, err = _business_auth(request)
+    if err:
+        return err
+    blocked = _reject_viewer(user_info)
+    if blocked:
+        return blocked
+    from app.mail_draft import DraftError, apply_model_text, lead_access_denied, prepare_draft
+    kind = (req.type or "").strip()
+    lead_id = (req.lead_id or "").strip()
+    if lead_id:
+        fields = _load_lead_fields(lead_id)
+        if fields is None:
+            return JSONResponse({"ok": False, "message": "线索不存在"}, status_code=404)
+        is_admin = canonical_role(user_info.get("role")) in MANAGER_ROLES
+        if lead_access_denied(
+            lead_id=lead_id,
+            is_admin=is_admin,
+            is_claimer=_is_record_claimer(user_info, fields),
+        ):
+            return JSONResponse(
+                {"ok": False, "message": "仅该线索的认领人或管理员可生成草稿"},
+                status_code=403,
+            )
+    try:
+        if kind not in ("inquiry", "development", "followup", "quotation"):
+            raise DraftError("邮件类型无效")
+        if kind == "inquiry" and not (req.inquiry_text or "").strip():
+            raise DraftError("请先粘贴客户原问")
+        from app import business
+        products = []
+        if req.product_models:
+            payload = await api_products_list()
+            if isinstance(payload, dict):
+                products = payload.get("items") or []
+        orders = business.fetch_pi() if kind == "quotation" else []
+        outreach = _draft_outreach_rows(lead_id) if kind == "followup" and lead_id else []
+        sent_mails = business.fetch_mails(lead_id=lead_id) if kind == "followup" and lead_id else []
+        loaded = business.get_mail_rules()
+        rule_text = ""
+        if isinstance(loaded, dict):
+            rule_text = str(((loaded.get("rules") or {}).get(kind)) or "")
+        plan = prepare_draft(
+            draft_type=kind,
+            customer_name=req.customer_name or "",
+            country=req.country or "",
+            product_models=list(req.product_models or []),
+            products=products,
+            inquiry_text=req.inquiry_text or "",
+            style_text=req.style_text or "",
+            rule_text=rule_text,
+            orders=orders,
+            customer_id=req.customer_id or "",
+            outreach=outreach,
+            mails=sent_mails,
+            lead_id=lead_id,
+        )
+        api_key = os.getenv("OPENAI_API_KEY", "").strip()
+        base_url = os.getenv("OPENAI_BASE_URL", "").strip().rstrip("/")
+        model = os.getenv("TEXT_MODEL", "").strip()
+        if not api_key or not base_url or not model:
+            raise DraftError("邮件草稿生成失败", 502)
+        raw = await asyncio.wait_for(
+            asyncio.to_thread(_openai_chat_complete, api_key, base_url, model, plan["prompt"]),
+            timeout=60,
+        )
+        written = apply_model_text(raw, plan["facts"])
+        return {
+            "ok": True,
+            "subject": written["subject"],
+            "body": written["body"],
+            "missing": plan["missing"],
+            "facts": plan["facts"],
+        }
+    except DraftError as exc:
+        return JSONResponse({"ok": False, "message": exc.message}, status_code=exc.status)
+    except Exception as exc:
+        print(f"[mails] 草稿失败: {type(exc).__name__}")
+        return JSONResponse({"ok": False, "message": "邮件草稿生成失败"}, status_code=502)
+
+
+@app.post("/api/mails/reply-draft")
+async def api_mails_reply_draft(req: MailReplyDraftRequest, request: Request):
+    """对一封已同步的客户来信组装回复草稿。不改邮件状态，不改跟进状态，不发信，不拉 IMAP。"""
+    user_info, err = _business_auth(request)
+    if err:
+        return err
+    blocked = _reject_viewer(user_info)
+    if blocked:
+        return blocked
+    from app.mail_draft import (
+        DraftError, apply_model_text, classify_reply, lead_access_denied,
+        prefer_reply_party, prepare_reply_draft,
+    )
+    record_id = (req.record_id or "").strip()
+    if not record_id:
+        return JSONResponse({"ok": False, "message": "邮件不存在"}, status_code=404)
+    try:
+        from app import business
+        address = str(_login_account(user_info).get("email_address") or "").strip()
+        mail = next(
+            (item for item in business.fetch_mails()
+             if str(item.get("record_id") or "") == record_id),
+            None,
+        )
+        visible = bool(mail) and str(mail.get("direction") or "").strip() == "收件" \
+            and _mail_visible_to_address(mail, address)
+        if not visible:
+            return JSONResponse({"ok": False, "message": "邮件不存在"}, status_code=404)
+        classify_reply(mail)
+        lead_id = str(mail.get("lead_id") or "").strip()
+        customer_id = str(mail.get("customer_id") or "").strip()
+        lead_fields = _load_lead_fields(lead_id) if lead_id else None
+        is_admin = canonical_role(user_info.get("role")) in MANAGER_ROLES
+        is_claimer = bool(lead_fields) and _is_record_claimer(user_info, lead_fields)
+        if lead_access_denied(lead_id=lead_id, is_admin=is_admin, is_claimer=is_claimer):
+            return JSONResponse(
+                {"ok": False, "message": "仅该线索的认领人或管理员可生成草稿"},
+                status_code=403,
+            )
+        lead_company = _tv(lead_fields.get("公司/机构")).strip() if lead_fields else ""
+        lead_country = _tv(lead_fields.get("地区")).strip() if lead_fields else ""
+        archived_name = ""
+        archived_country = ""
+        if customer_id and (not lead_company or not lead_country):
+            for cust in business.fetch_customers():
+                if str(cust.get("record_id") or "") == customer_id:
+                    archived_name = str(cust.get("name") or "").strip()
+                    archived_country = str(cust.get("region") or "").strip()
+                    break
+        party_name, party_country = prefer_reply_party(
+            lead_company, lead_country, archived_name, archived_country)
+        payload = await api_products_list()
+        products = payload.get("items") or [] if isinstance(payload, dict) else []
+        loaded = business.get_mail_rules()
+        rule_text = ""
+        if isinstance(loaded, dict):
+            rule_text = str(((loaded.get("rules") or {}).get("inquiry")) or "")
+        plan = prepare_reply_draft(
+            mail=mail,
+            products=products,
+            customer_name=party_name,
+            country=party_country,
+            rule_text=rule_text,
+            is_admin=is_admin,
+            is_claimer=is_claimer,
+        )
+        api_key = os.getenv("OPENAI_API_KEY", "").strip()
+        base_url = os.getenv("OPENAI_BASE_URL", "").strip().rstrip("/")
+        model = os.getenv("TEXT_MODEL", "").strip()
+        if not api_key or not base_url or not model:
+            raise DraftError("邮件草稿生成失败", 502)
+        raw = await asyncio.wait_for(
+            asyncio.to_thread(_openai_chat_complete, api_key, base_url, model, plan["prompt"]),
+            timeout=60,
+        )
+        written = apply_model_text(raw, plan["facts"])
+        return {
+            "ok": True,
+            "subject": written["subject"],
+            "body": written["body"],
+            "missing": plan["missing"],
+            "facts": plan["facts"],
+            "inquiry_text": plan.get("inquiry_text") or "",
+        }
+    except DraftError as exc:
+        return JSONResponse({"ok": False, "message": exc.message}, status_code=exc.status)
+    except Exception as exc:
+        print(f"[mails] 回复草稿失败: {type(exc).__name__}")
+        return JSONResponse({"ok": False, "message": "邮件草稿生成失败"}, status_code=502)
 
 
 @app.post("/api/mails/confirm")
@@ -3946,34 +4167,89 @@ def _persist_drop_logs(search_diag: dict, round_id: int):
         return 0
 
 
-def _market_search_terms():
-    """按判型模块的 MARKET_PATH 读 tr_market.yaml，四个分组合并。"""
+_SEARCH_ROUND_CAP = 25
+# 槽位造词替换原来的 role_combo。这三组手写词仍进同一轮，和槽位词共用 25 条上限。
+_RETAINED_TERM_GROUPS = ("english", "competitor_model", "animal")
+
+
+def _term_key(text: str) -> str:
+    return " ".join(str(text or "").strip().casefold().split())
+
+
+def _load_search_market():
+    """只读土耳其市场配置。搜索仍只用这一份。"""
     from app.judge.judge_v30 import MARKET_PATH
     import yaml
-    market = yaml.safe_load(open(MARKET_PATH, encoding="utf-8")) or {}
+    return yaml.safe_load(open(MARKET_PATH, encoding="utf-8")) or {}
+
+
+def _planned_search_terms():
+    """本轮最多 25 条。
+
+    先收下 english、competitor_model、animal 里没被停用的手写词。
+    剩余名额从 term_structure 的前缀 × 产品词 × 角色词里抽，空前缀不加词。
+    deprecated_terms 和已选词都跳过。不使用 terms.role_combo，也不把 84 条全排列放进本轮。
+    返回 [(来源, 搜索词), ...]，来源是分组名或 slot。
+    """
+    import random
+    market = _load_search_market()
+    banned = set()
+    for item in market.get("deprecated_terms") or []:
+        key = _term_key(item)
+        if key:
+            banned.add(key)
+    chosen = []
+    seen = set()
+
+    def take(source, text):
+        cleaned = " ".join(str(text or "").split())
+        key = _term_key(cleaned)
+        if not key or key in banned or key in seen or len(chosen) >= _SEARCH_ROUND_CAP:
+            return False
+        seen.add(key)
+        chosen.append((source, cleaned))
+        return True
+
     groups = market.get("terms") or {}
-    terms = []
-    for key in ("role_combo", "english", "competitor_model", "animal"):
-        for item in groups.get(key) or []:
-            text = str(item or "").strip()
-            if text:
-                terms.append(text)
-    return terms
+    for source in _RETAINED_TERM_GROUPS:
+        for item in groups.get(source) or []:
+            take(source, item)
+
+    structure = market.get("term_structure") or {}
+    prefixes = list(structure.get("prefix") if structure.get("prefix") is not None else [""])
+    products = [str(item).strip() for item in (structure.get("product") or []) if str(item).strip()]
+    roles = [str(item).strip() for item in (structure.get("role") or []) if str(item).strip()]
+    combos = []
+    for prefix in prefixes:
+        prefix = str(prefix or "").strip()
+        for product in products:
+            for role in roles:
+                text = " ".join(part for part in (prefix, product, role) if part)
+                key = _term_key(text)
+                if not key or key in banned or key in seen:
+                    continue
+                combos.append(text)
+    random.shuffle(combos)
+    room = _SEARCH_ROUND_CAP - len(chosen)
+    for text in combos[:room]:
+        take("slot", text)
+    random.shuffle(chosen)
+    return chosen
+
+
+def _market_search_terms():
+    """本轮搜索词正文，最多 25 条。"""
+    return [text for _source, text in _planned_search_terms()]
 
 
 def _build_search_queries(custom_queries: Optional[list] = None):
-    """构建搜索词列表。默认读 tr_market.yaml 的 terms，四个分组按组内顺序合并后打乱。
-    custom_queries 非空时直接用管理员给的原始词（轮换国家/产品线/意图），只统一追加负词。"""
-    import random
+    """构建搜索词列表。默认是本轮 25 条计划；custom_queries 非空时直接用管理员给的原始词。
+    两种都统一追加负词。"""
     # 统一追加：头部竞品 -site: 排除 + 二手/翻新精确短语排除
     _neg_suffix = f"{_COMPETITOR_SITE_SUFFIX} {_SECONDHAND_SUFFIX}"
     if custom_queries:
         return [f"{q} {_neg_suffix}" for q in custom_queries if str(q).strip()]
-    queries = [f"{term} {_neg_suffix}" for term in _market_search_terms()]
-
-    # 随机打乱顺序，每次搜索覆盖不同组合
-    random.shuffle(queries)
-    return queries
+    return [f"{term} {_neg_suffix}" for term in _market_search_terms()]
 
 
 # 主动获客抓取层诊断（最近一次搜索各引擎真实状态），供API返显到界面
@@ -4788,41 +5064,10 @@ def _country_from_tld(url: str) -> str:
 # 电话国家码 → 入库用的英文国名。最长前缀优先（+971 不能被当成 +97）。
 # 覆盖判型兜底点名的四国，加上英德法意西俄印波埃及南非阿联酋沙特，以及当前 27 国词池。
 # 英国写 UK，与库里多数「欧洲 - UK」一致；United Kingdom 只在别名里折过去。
-_CALLING_CODE_COUNTRY = {
-    "90": "Turkey",
-    "52": "Mexico",
-    "55": "Brazil",
-    "54": "Argentina",
-    "44": "UK",
-    "49": "Germany",
-    "33": "France",
-    "39": "Italy",
-    "34": "Spain",
-    "7": "Russia",
-    "91": "India",
-    "48": "Poland",
-    "20": "Egypt",
-    "27": "South Africa",
-    "971": "United Arab Emirates",
-    "966": "Saudi Arabia",
-    "57": "Colombia",
-    "56": "Chile",
-    "234": "Nigeria",
-    "254": "Kenya",
-    "233": "Ghana",
-    "255": "Tanzania",
-    "31": "Netherlands",
-    "40": "Romania",
-    "420": "Czech Republic",
-    "36": "Hungary",
-    "380": "Ukraine",
-    "66": "Thailand",
-    "84": "Vietnam",
-    "63": "Philippines",
-    "62": "Indonesia",
-    "60": "Malaysia",
-    "95": "Myanmar",
-}
+from app.judge.country_fingerprint import (
+    CALLING_CODE_COUNTRY as _CALLING_CODE_COUNTRY,
+    _extract_country_fingerprints,
+)
 _COUNTRY_STORE_ALIAS = {
     "United Kingdom": "UK",
 }
@@ -7304,7 +7549,7 @@ def _record_stored_site(rec: dict) -> str:
 
 def _write_judge_fields(record_id: str, verdict: str, role: str, evidence: str,
                         site: str = "", current_site: str = "",
-                        company: str = ""):
+                        company: str = "", fingerprint_country: str = ""):
     if verdict not in _JUDGE_VERDICTS:
         verdict = "待确认"
     if role not in _JUDGE_ROLES:
@@ -7320,7 +7565,15 @@ def _write_judge_fields(record_id: str, verdict: str, role: str, evidence: str,
     company = (company or "").strip()
     if company:
         fields["公司/机构"] = company
-    _fill_unknown_region(record_id, fields, site, current_site, evidence)
+    fingerprinted = False
+    region = _format_lead_region(fingerprint_country)
+    if region:
+        loaded = _load_lead_fields(record_id)
+        if loaded is not None and _region_needs_country(_tv(loaded.get("地区")).strip()):
+            fields["地区"] = region
+            fingerprinted = True
+    if not fingerprinted:
+        _fill_unknown_region(record_id, fields, site, current_site, evidence)
     _update_leads_record(record_id, fields)
 
 
@@ -7819,6 +8072,11 @@ def _judge_one_lead(rec: dict, judge):
             pages.append(product_page)
         result = judge.judge({"domain": _judge_domain(home), "pages": pages})
         verdict = result.get("verdict") or ""
+        fingerprint_country = ""
+        try:
+            fingerprint_country = _extract_country_fingerprints(html, home)
+        except Exception as fingerprint_err:
+            print(f"[judge] 地区指纹提取失败 {record_id}: {fingerprint_err}")
         _write_judge_fields(
             record_id,
             verdict,
@@ -7827,6 +8085,7 @@ def _judge_one_lead(rec: dict, judge):
             home,
             current_site,
             company_fix,
+            fingerprint_country,
         )
         _apply_judge_role_exclusion(record_id, home, result.get("role") or "")
         if verdict not in _JUDGE_VERDICTS:
@@ -9640,28 +9899,13 @@ def _restore_valid_lead(record_id: str, fields: dict, user_info, country: str):
     return {"ok": True, "action": "打回有效", "region": updates.get("地区", region), "compare": updates.get("地区对照", "")}
 
 
-_prod_leads_table_id = None
 _prod_lead_fields_ready = False
 _CONFIDENCE_SORT = {"中": 0, "低": 1, "无": 2}
 
 
 def _production_leads_table_id() -> str:
-    """只认表名恰好是「商机线索」的那张。暂存表和其他表不算。"""
-    global _prod_leads_table_id
-    if _prod_leads_table_id:
-        return _prod_leads_table_id
-    resp = _feishu_api("GET", f"/bitable/v1/apps/{FEISHU_ATK}/tables?page_size=100")
-    found = ""
-    for table in resp.get("data", {}).get("items", []):
-        if table.get("name") != "商机线索":
-            continue
-        if found:
-            raise RuntimeError("商机线索表名重复")
-        found = table.get("table_id") or ""
-    if not found:
-        raise RuntimeError("没有名为商机线索的表")
-    _prod_leads_table_id = found
-    return found
+    """与信号池、认领、反馈同一张表。有 FEISHU_LEADS_TABLE_ID 就用它，否则按表名查找。"""
+    return _ensure_leads_table()
 
 
 def _ensure_production_lead_fields() -> str:

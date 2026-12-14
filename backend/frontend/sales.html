@@ -98,6 +98,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 .inbox-del{flex:none;border:none;background:transparent;color:var(--color-text-tertiary);cursor:pointer;padding:2px;border-radius:6px}
 .inbox-del:hover{color:var(--color-danger);background:#FDECEC}
 .inbox-full{margin:8px 28px 0 0;padding:10px 12px;background:#F7F8F9;border-radius:8px;font-size:13px;line-height:1.7;white-space:pre-wrap;word-break:break-word}
+.inbox-reply{margin:8px 28px 0 0}
 .inbox-legacy{display:block;margin-top:8px;font-size:12px;color:#9AA3AF}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:10px 20px;border-radius:var(--radius-sm);font-size:13px;font-weight:600;transition:all var(--transition-fast)}
 .btn-primary{background:var(--color-primary);color:#fff}
@@ -150,6 +151,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 #page-mail #mail-customer,#page-mail #mail-recipient,#page-mail #mail-cc{display:block;width:100%;max-width:100%;min-width:0}
 #page-mail #mail-customer{appearance:none;-webkit-appearance:none;background-color:var(--color-surface);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 L6 6.5 L11 1.5' fill='none' stroke='%23666' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center;padding-right:32px}
 .mail-editor{display:none;flex-direction:column;gap:8px;min-height:460px}
+#mail-missing{display:none;margin-bottom:12px;padding:10px 12px;border-radius:8px;background:#FFF7ED;color:#9A3412;font-size:12px;line-height:1.7}
 .mail-editor label{font-size:12px;font-weight:600;color:var(--color-text-secondary)}
 #mail-subject-input{font-size:14px;font-weight:700}
 #mail-body-input{flex:1;min-height:340px;resize:none;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;font-size:12.5px;line-height:1.8}
@@ -703,6 +705,10 @@ function showAntibotGuide(opts){
               <label for="mail-cc">抄送（CC）</label>
               <input type="text" id="mail-cc" placeholder="多个地址用逗号分隔" autocomplete="off">
             </div>
+            <div class="form-group" id="mail-inquiry-wrap">
+              <label for="mail-inquiry-text">客户原问</label>
+              <textarea id="mail-inquiry-text" rows="4" placeholder="粘贴客户原问。生成前必填。" style="width:100%;min-height:88px"></textarea>
+            </div>
             <div class="form-group">
               <label>相关产品（可多选）</label>
               <div class="product-pick" id="mail-product-pick"></div>
@@ -738,6 +744,7 @@ function showAntibotGuide(opts){
                 <div style="font-size:13px;font-weight:500;color:var(--color-text-secondary)">尚未生成邮件</div>
                 <div style="font-size:12px">选择邮件类型与客户后点击「生成英文邮件」</div>
               </div>
+              <div id="mail-missing"></div>
               <div class="mail-editor" id="mail-editor">
                 <label for="mail-subject-input">主题</label>
                 <input type="text" id="mail-subject-input" autocomplete="off" oninput="syncMailDraftFromEditor()">
@@ -1338,6 +1345,8 @@ function switchMailTab(type){
   var tabs=document.querySelectorAll('#mail-tabs .mail-tab');
   for(var i=0;i<tabs.length;i++){tabs[i].className='mail-tab'+(tabs[i].getAttribute('data-type')===type?' active':'')}
   document.getElementById('mail-rule').innerHTML='<strong>邮件内容生成规则：</strong>'+esc(MAIL_TYPES[type].rule);
+  var box=document.getElementById('mail-inquiry-wrap');
+  if(box)box.style.display=type==='inquiry'?'block':'none';
 }
 function readMailRecipient(){
   var el=document.getElementById('mail-recipient');
@@ -1405,7 +1414,7 @@ document.addEventListener('click',function(e){if(!e.target.closest('.ms'))docume
 function renderMailProducts(list){
   mailProducts=list;
   document.getElementById('mail-product-pick').innerHTML=
-    '<div class="ms"><button type="button" class="ms-trigger" onclick="toggleMs(this)"><span class="ms-label" data-ph="请选择相关产品（可多选，不选则全量参考）">请选择相关产品（可多选，不选则全量参考）</span><span>▾</span></button><div class="ms-menu">'+
+    '<div class="ms"><button type="button" class="ms-trigger" onclick="toggleMs(this)"><span class="ms-label" data-ph="请选择相关产品（可多选，不选则不写入产品规格）">请选择相关产品（可多选，不选则不写入产品规格）</span><span>▾</span></button><div class="ms-menu">'+
     list.map(function(p,i){
       var nm=p.name||(p.product_model+' '+(p.product_name||''));
       var model=p.model||p.product_model||'';
@@ -1667,53 +1676,87 @@ function setMailGenerating(on){
   btn.classList.remove('btn-settled');
   if(mailGenerateLabel) btn.innerHTML=mailGenerateLabel;
 }
+function showMailMissing(list){
+  var el=document.getElementById('mail-missing');
+  if(!el)return;
+  if(!list||!list.length){el.style.display='none';el.innerHTML='';return;}
+  el.style.display='block';
+  el.innerHTML='<strong>这次没查到，正文已留空：</strong>'+list.map(function(item){return esc(item)}).join('、');
+}
+function applyServerDraft(d){
+  var subject=d.subject||'';
+  var body=d.body||'';
+  currentMailSubject=subject;
+  currentMailBody=body;
+  currentMailText=(subject||body)?('Subject: '+subject+'\n\n'+body):'';
+  var subjectEl=document.getElementById('mail-subject-input');
+  var bodyEl=document.getElementById('mail-body-input');
+  if(subjectEl)subjectEl.value=subject;
+  if(bodyEl)bodyEl.value=body;
+  var empty=document.getElementById('mail-preview-empty');
+  var editor=document.getElementById('mail-editor');
+  if(empty)empty.style.display='none';
+  if(editor)editor.style.display='flex';
+  showMailMissing(d.missing||[]);
+  currentMailRecipient=readMailRecipient();
+  var line=document.getElementById('mail-preview-recipient');
+  if(line)line.textContent='收件邮箱：'+(currentMailRecipient||'（未填写）');
+  var copyBtn=document.getElementById('mail-parts-copy-btn');
+  if(copyBtn)copyBtn.style.display='inline-flex';
+  resetMailConfirm();
+  syncMailSendVisibility();
+}
 function generateMail(){
   var ctx0=getMailCustomer();
   if(!ctx0.name){showToast('请先选择或输入客户','error');return}
+  if(mailType==='inquiry'){
+    var q=document.getElementById('mail-inquiry-text');
+    if(!q||!String(q.value||'').trim()){showToast('请先粘贴客户原问','error');return}
+  }
   var btn=document.getElementById('btn-generate-mail');
   if(btn&&btn.disabled)return;
   setMailGenerating(true);
   pullMailRules().then(function(){ generateMailNow(ctx0); });
 }
 function generateMailNow(ctx0){
-  var prods=mailProductSource(getSelectedMailProducts());
-  // 读取选中的素材
-  var selectedMaterials=RHC_INSIGHT_DATA.filter(function(item){return selectedMaterialIds.indexOf(item.id)!==-1});
-  var ctx={customerName:ctx0.name,country:ctx0.country,products:prods,materials:selectedMaterials};
-  var prodText=formatMailProductBlock(prods);
-  var materialText='';
-  if(selectedMaterials.length>0){
-    materialText='[参考素材]\n'+selectedMaterials.map(function(m,i){return (i+1)+'. '+m.title+' —— '+m.summary}).join('\n')+'\n';
+  var inquiryEl=document.getElementById('mail-inquiry-text');
+  var inquiryText=inquiryEl?String(inquiryEl.value||'').trim():'';
+  if(mailType==='inquiry'&&!inquiryText){
+    setMailGenerating(false);
+    showToast('请先粘贴客户原问','error');
+    return;
   }
-  var styleText=getStylePromptText();
-  var factLines=[];
-  if(ctx0.verdict)factLines.push('判型结果：'+ctx0.verdict);
-  if(ctx0.role)factLines.push('判型角色：'+ctx0.role);
-  if(ctx0.evidence)factLines.push('判型证据：'+ctx0.evidence);
-  var prompt='你是 RHC Medical（兽用医疗设备制造商）的外贸销售。'+MAIL_TYPES[mailType].prompt+'\n'+
-    '邮件类型：'+MAIL_TYPES[mailType].label+'\n'+
-    '客户名称：'+ctx.customerName+'\n'+
-    (ctx.country?('客户国家/地区：'+ctx.country+'\n'):'')+
-    (factLines.length?(factLines.join('\n')+'\n'):'')+
-    '相关产品（以下为资料原文，可能含中文）：\n'+prodText+'\n'+
-    (materialText?materialText:'')+
-    (styleText?'沟通风格偏好（请严格遵循）：'+styleText+'\n':'')+
-    '邮件内容生成规则（必须遵守）：'+MAIL_TYPES[mailType].rule+'\n'+
-    '产品资料转译（必须遵守）：产品资料若为中文，生成英文邮件时必须转译为英文商务表述；型号、数字参数和单位保持不变（如 V5 Plus、M800、200g–160kg、12.1-inch、1800kg、mL、kg）。若资料包含 V5 Plus 或 M800，正文必须分开保留其体重范围与屏幕尺寸：V5 Plus 写 200g–160kg 与 12.1-inch，M800 写 1800kg，不要把两款的体重合并成一个区间，也不得因篇幅省略或改写这些数字。英文主题和正文禁止出现任何中文片段。\n'+
-    '请输出一封专业英文商务邮件：第一行为 "Subject: 邮件主题"，空一行后为正文；落款统一使用 "Sales Team, RHC Medical"，不要写具体人名；不要输出任何中文或解释说明。';
-
-  fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:prompt})})
-    .then(function(r){if(!r.ok)throw new Error('chat '+r.status);return r.json()})
-    .then(function(d){
-      var text=d.reply||d.message||d.response||d.answer||d.text||(d.data&&(d.data.reply||d.data.message))||'';
-      if(!text||!/^subject\s*:/im.test(String(text).trim()))throw new Error('invalid mail reply');
-      renderMail(String(text).trim(),'英文邮件已生成（AI接口）');
-      setMailGenerating(false);
+  var models=getSelectedMailProducts().map(function(p){return p.model}).filter(Boolean);
+  var leadId=(ctx0.lead&&ctx0.lead.record_id)?ctx0.lead.record_id:'';
+  var styleText=getStylePromptText()||'';
+  fetch('/api/mails/draft',{
+    method:'POST',
+    headers:Object.assign({'Content-Type':'application/json'},authHeaders()),
+    body:JSON.stringify({
+      type:mailType,
+      lead_id:leadId,
+      customer_id:ctx0.custId||'',
+      customer_name:ctx0.name||'',
+      country:ctx0.country||'',
+      product_models:models,
+      inquiry_text:inquiryText,
+      style_text:styleText
     })
-    .catch(function(){
-      setMailGenerating(false);
-      showToast('英文邮件生成失败','error');
-    });
+  }).then(function(r){
+    return r.json().then(function(d){return {status:r.status,data:d||{}}},function(){return {status:r.status,data:{}}});
+  }).then(function(res){
+    setMailGenerating(false);
+    var data=res.data||{};
+    if(res.status!==200||data.ok===false||typeof data.subject!=='string'||typeof data.body!=='string'){
+      showToast(data.message||data.detail||'英文邮件生成失败','error');
+      return;
+    }
+    applyServerDraft(data);
+    showToast(data.missing&&data.missing.length?'草稿已生成，请补全标出的缺项':'英文邮件已生成','success');
+  }).catch(function(){
+    setMailGenerating(false);
+    showToast('英文邮件生成失败','error');
+  });
 }
 function fallbackCopy(text){
   try{
@@ -2465,6 +2508,8 @@ function writeLeadMail(rid){
   if(bodyEl)bodyEl.value='';
   if(editor)editor.style.display='none';
   if(empty)empty.style.display='flex';
+  var miss=document.getElementById('mail-missing');
+  if(miss){miss.style.display='none';miss.innerHTML='';}
   var copyBtn=document.getElementById('mail-parts-copy-btn');
   if(copyBtn)copyBtn.style.display='none';
   var sendBtn=document.getElementById('mail-send-btn');
@@ -2712,6 +2757,9 @@ function renderInbox(mails){
       }else{
         detail='<div class="inbox-full">'+esc(m.summary||'')+'<span class="inbox-legacy">此信同步于全文功能上线前，仅存摘要</span></div>';
       }
+      if(kind==='customer'){
+        detail+='<div class="inbox-reply"><button type="button" class="btn btn-primary btn-sm" data-id="'+esc(id)+'" onclick="draftInboxReply(this,event)">生成回复草稿</button></div>';
+      }
     }
     return '<div class="inbox-row">'+
       '<div class="inbox-row-main" data-id="'+esc(id)+'" onclick="toggleInboxRow(this)">'+
@@ -2727,6 +2775,40 @@ function renderInbox(mails){
         '<button type="button" class="inbox-del" data-id="'+esc(id)+'" title="删除" onclick="deleteInboxMail(this,event)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg></button>'+
       '</div>'+detail+'</div>';
   }).join('');
+}
+function draftInboxReply(btn, ev){
+  if(ev&&ev.stopPropagation)ev.stopPropagation();
+  var id=btn?btn.getAttribute('data-id')||'':'';
+  if(!id||(btn&&btn.disabled))return;
+  var old=btn.textContent;
+  btn.disabled=true;
+  btn.textContent='生成中…';
+  fetch('/api/mails/reply-draft',{
+    method:'POST',
+    headers:Object.assign({'Content-Type':'application/json'},authHeaders()),
+    body:JSON.stringify({record_id:id})
+  }).then(function(r){
+    return r.json().then(function(d){return {status:r.status,data:d||{}}},function(){return {status:r.status,data:{}}});
+  }).then(function(res){
+    btn.disabled=false;
+    btn.textContent=old;
+    var data=res.data||{};
+    if(res.status!==200||data.ok===false||typeof data.subject!=='string'||typeof data.body!=='string'){
+      showToast(data.message||data.detail||'回复草稿生成失败','error');
+      return;
+    }
+    switchMailTab('inquiry');
+    var inquiryEl=document.getElementById('mail-inquiry-text');
+    if(inquiryEl)inquiryEl.value=data.inquiry_text||'';
+    applyServerDraft(data);
+    var card=document.getElementById('mail-card');
+    if(card&&card.scrollIntoView)card.scrollIntoView({behavior:'smooth',block:'start'});
+    showToast(data.missing&&data.missing.length?'草稿已生成，请补全标出的缺项':'回复草稿已生成','success');
+  }).catch(function(){
+    btn.disabled=false;
+    btn.textContent=old;
+    showToast('回复草稿生成失败','error');
+  });
 }
 function loadInbox(){
   fetch('/api/mails',{headers:authHeaders(),cache:'no-store'})

@@ -270,6 +270,17 @@ term_structure:
   role: [distribütör, tedarikçi, ithalatçı, bayi, toptancı, satış, medikal]
   note: 全排列 84 条太多，挑核心 15 条 + 按缺口补
 
+# ============ 本地公司证据 ============
+# 不放进 judge_keywords。飞书判型词表会整份替换 judge_keywords，放进去会被清掉。
+# 某个列表留空，表示这个市场没有该项证据，代码不再退回土耳其常量。
+local_company:
+  local_suffix: ['.tr']
+  origin_marks: ['+90', istanbul, ankara, izmir, antalya, bursa, konya,
+                 adana, gaziantep, kayseri, mersin, kocaeli, türkiye,
+                 turkiye, vergi, 'ticaret odası']
+  dept_words: [cerrahi, cerrahisi, birimi, departman, klinigi, kliniği]
+  china_subdomain: ['tr.', turkish., turkey., 'en.tr.', 'm.turkish.', mt., ee.]
+
 # ============ 判型关键词（判型模块从这里读，不写死在代码里）============
 # 来源：103 家真实官网抓取文本的高频词统计，加 15 家直接相关的人工依据
 # 换市场时整段重写，土耳其语换成目标市场语言，词表不能照抄

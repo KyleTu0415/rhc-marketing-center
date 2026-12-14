@@ -175,7 +175,7 @@ class Feishu:
         self.app_token = env["FEISHU_APP_TOKEN"]
         self.token = ""
         self.token = self._tenant_token(env["FEISHU_APP_ID"], env["FEISHU_APP_SECRET"])
-        self.table_id = self._leads_table()
+        self.table_id = self._leads_table(env)
 
     def _call(self, method, path, payload=None):
         data = None if payload is None else json.dumps(payload).encode()
@@ -205,7 +205,10 @@ class Feishu:
             raise SystemExit("没有拿到飞书 tenant_access_token")
         return token
 
-    def _leads_table(self):
+    def _leads_table(self, env):
+        configured = (env.get("FEISHU_LEADS_TABLE_ID") or "").strip()
+        if configured:
+            return configured
         body = self._call("GET", f"/bitable/v1/apps/{self.app_token}/tables?page_size=100")
         for item in (body.get("data") or {}).get("items") or []:
             if item.get("name") == "商机线索":

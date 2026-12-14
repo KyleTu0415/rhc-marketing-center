@@ -42,24 +42,8 @@ MARKET_PATH = os.path.join(JUDGE_DIR, 'tr_market.yaml')
 RULES_PATH = os.path.join(JUDGE_DIR, 'rules.yaml')
 SNAPSHOT_PATH = os.path.join(JUDGE_DIR, 'pages_v30.json')
 
-# 中国厂商海外站的域名特征
-# tr. mt. ee. 这类前缀是中国厂商给不同国家市场做的机器翻译站
-# en. 不能收，土耳其公司自己也有英文站，比如 en.vegagroup.com.tr
-CHINA_SUBDOMAIN = ('tr.', 'turkish.', 'turkey.', 'en.tr.', 'm.turkish.', 'mt.', 'ee.')
-
-# 域名类型判定用的兜底后缀，市场配置里没有时用这些
+# 政府、教育、协会域名的兜底后缀。市场 judge_keywords 没有 gov_suffix 时用这些。
 DEFAULT_GOV_SUFFIX = ('.gov', '.edu', '.org', '.mil')
-DEFAULT_LOCAL_SUFFIX = ('.tr',)
-
-# 土耳其本地痕迹：电话区号、城市、国名、税号字样
-# 土耳其本地公司官网一般带 +90 电话或城市名，中国厂商自建的海外站通常两者都没有
-# 科室与术式词：设备词后面紧跟这些词，说的是科室不是设备
-DEPT_WORDS = ('cerrahi', 'cerrahisi', 'birimi', 'departman', 'klinigi', 'kliniği')
-
-# 注意不收 türkçe／turkce：多语言站的语言切换器里都有这两个词，不能当本地证据
-TR_MARK = ('+90', 'istanbul', 'ankara', 'izmir', 'antalya', 'bursa', 'konya',
-           'adana', 'gaziantep', 'kayseri', 'mersin', 'kocaeli', 'türkiye',
-           'turkiye', 'vergi', 'ticaret odası')
 
 # 这些字样出现在页面里，说明抓到的是反爬拦截页或登录页，不是真实内容
 BAD_MARK = ('plesk', 'just a moment', 'attention required', '403 forbidden',
@@ -154,7 +138,13 @@ class Judge:
         self.china_vendor = [norm(x) for x in self.market.get('china_vendor_domains', [])]
 
         self.gov_suffix = tuple(self.kw.get('gov_suffix') or DEFAULT_GOV_SUFFIX)
-        self.local_suffix = tuple(self.kw.get('local_suffix') or DEFAULT_LOCAL_SUFFIX)
+        # 本地公司证据在 market.local_company，不在 judge_keywords。
+        # 飞书判型词表会整份替换 judge_keywords；这里的列表为空就表示当前市场没有这项证据。
+        local_company = self.market.get('local_company') or {}
+        self.local_suffix = tuple(local_company.get('local_suffix') or ())
+        self.origin_marks = tuple(local_company.get('origin_marks') or ())
+        self.dept_words = tuple(local_company.get('dept_words') or ())
+        self.china_subdomain = tuple(local_company.get('china_subdomain') or ())
 
     # ---------- 域名类型：6 步，前一步命中即停 ----------
     def domain_type(self, dom, text=''):
@@ -168,27 +158,25 @@ class Judge:
             return '政府/教育/协会'
         if d.endswith(self.local_suffix) or any(d == x or d.endswith('.' + x) for x in self.local):
             return '本地'
-        # 非 .tr 域名，但页面带土耳其本地痕迹，按本地公司处理
-        # 土耳其公司大量用 .com 不用 .com.tr，只看后缀会把真客户当外国站
-        # 中国厂商子站前缀除外，仍然走中国厂商海外站
+        # 域名不是本地域名后缀，但页面有本地痕迹时按本地公司处理。
+        # 中国厂商子域前缀除外，仍然走中国厂商海外站。
         if (text and not self.foreign_origin(d, text)
-                and not any(d.startswith(x) for x in CHINA_SUBDOMAIN)):
+                and not any(d.startswith(x) for x in self.china_subdomain)):
             return '本地'
         if any(x in d for x in self.brands):
             return '厂商/品牌'
         return '境外其他'
 
     # ---------- 关键词统计 ----------
-    @staticmethod
-    def foreign_origin(dom, text):
-        """非 .tr 域名、页面又没有土耳其本地痕迹，判为疑似境外厂商站
-        土耳其本地公司官网一般带 +90 电话或城市名
-        中国厂商自建的海外站通常两者都没有
+    def foreign_origin(self, dom, text):
+        """域名不带本地域名后缀，页面也没有本地痕迹，判为疑似境外厂商站。
+
+        后缀和痕迹都来自当前市场的 local_company。列表为空就表示没有这项证据。
         """
-        if norm(dom).endswith('.tr'):
+        if self.local_suffix and norm(dom).endswith(self.local_suffix):
             return False
         t = norm(text)
-        return not any(m in t for m in TR_MARK)
+        return not any(m in t for m in self.origin_marks)
 
     @staticmethod
     def manufacturer_role(hard_n, soft_n):
@@ -228,7 +216,7 @@ class Judge:
         return hits, n
 
     @staticmethod
-    def count_device(text, dev_words, acc_words):
+    def count_device(text, dev_words, acc_words, dept_words=()):
         """数设备词，排除后面紧跟配件词的命中
         Anestezi Cihazı Aksesuarları 是麻醉机配件，不是麻醉机
         Endoskopi Aletleri 是内窥镜器械，不是内窥镜
@@ -260,7 +248,7 @@ class Judge:
                     continue
                 # 后接科室词说明是术式名不是设备本体
                 # laparoskopik cerrahi 是腹腔镜外科，laparoskop 才是腹腔镜
-                if any(d in tail[:22] for d in DEPT_WORDS):
+                if any(d in tail[:22] for d in dept_words):
                     continue
                 real += 1
             if real:
@@ -274,7 +262,7 @@ class Judge:
         total = 0
         for p in pages:
             body = (p.get('title') or '') + ' ' + (p.get('meta') or '') + ' ' + (p.get('text') or '')
-            h, n = self.count_device(body, dev_words, acc_words)
+            h, n = self.count_device(body, dev_words, acc_words, self.dept_words)
             if n:
                 all_hits.update(h)
                 total += n
@@ -378,7 +366,7 @@ class Judge:
         # ---------- 第 2 步：是不是同行 ----------
         # 中国厂商给土耳其市场做的机器翻译站，看域名前缀，不看页面里的中文
         d = norm(dom)
-        china_dom = any(d.startswith(s) or ('.' + s) in d for s in CHINA_SUBDOMAIN)
+        china_dom = any(d.startswith(s) or ('.' + s) in d for s in self.china_subdomain)
         china_hits, china_n = self.count(all_text, self.kw.get('china_overseas') or [])
         if china_dom:
             out.update({
@@ -393,7 +381,8 @@ class Judge:
         # 角色判定用标题和开头一段，反映这家说自己是干什么的
         # 设备证据用全文加产品页，反映实际在卖什么
         acc_words = self.kw.get('accessory') or []
-        dev_hits, dev_n = self.count_device(all_text, self.kw.get('device') or [], acc_words)
+        dev_hits, dev_n = self.count_device(
+            all_text, self.kw.get('device') or [], acc_words, self.dept_words)
         vet_hits, vet_n = self.count(all_text, self.kw.get('vet_marker') or [])
 
         _, h_dev_n = self.count(head_text, self.kw.get('device') or [])
@@ -433,7 +422,7 @@ class Judge:
             'manufacturer_n': man_hard_n + man_soft_n,
         }
 
-        # 疑似境外厂商站：卖兽用设备，但域名不在 .tr 下、页面也没有土耳其本地痕迹
+        # 疑似境外厂商站：卖兽用设备，但域名没有本地域名后缀，页面也没有本地痕迹
         # 中国厂商自建的海外站多属此类，判待确认让销售核实，避免把竞争对手当客户
         foreign = self.foreign_origin(dom, all_text)
 

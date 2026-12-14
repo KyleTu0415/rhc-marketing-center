@@ -58,6 +58,7 @@ def build_market_config():
         word = (row.get('词条') or '').strip()
         if key and word:
             kw[key].append(word)
+    # 判型词表整份替换 judge_keywords。local_company 不在词类映射里，留在 yaml 打底上。
     market['judge_keywords'] = kw
 
     lists = {v: [] for v in DOMAIN_TYPE_MAP.values()}
