@@ -35,15 +35,15 @@ mock_signals.append({"title": "seed", "date": today, "url": "https://seed.com",
 # ---- mock 线索：跟进中 3（1 条超期无备注、1 条超期但有备注=不超期、1 条 1 天内=不超期）、
 #      已转客户 1、已释放 1 ----
 mock_leads = [
-    {"状态": "跟进中", "原文链接": "https://x0.com", "认领时间": five_days_ago,
+    {"状态": "跟进中", "搜索来源": "https://x0.com", "认领时间": five_days_ago,
      "跟进备注": "", "认领人": "Ella"},                                          # 超期
-    {"状态": "跟进中", "原文链接": "https://x1.com", "认领时间": five_days_ago,
+    {"状态": "跟进中", "搜索来源": "https://x1.com", "认领时间": five_days_ago,
      "跟进备注": "已发开发信，等回复", "认领人": "Tom"},                            # 不超期（有备注）
-    {"状态": "跟进中", "原文链接": "https://x2.com", "认领时间": one_day_ago,
+    {"状态": "跟进中", "搜索来源": "https://x2.com", "认领时间": one_day_ago,
      "跟进备注": "", "认领人": "Ella"},                                          # 不超期（3天内）
-    {"状态": "已转客户", "原文链接": "https://x3.com", "认领时间": five_days_ago,
+    {"状态": "已转客户", "搜索来源": "https://x3.com", "认领时间": five_days_ago,
      "跟进备注": "已建档", "认领人": "Tom"},
-    {"状态": "已释放", "原文链接": "https://x4.com", "认领时间": five_days_ago,
+    {"状态": "已释放", "搜索来源": "https://x4.com", "认领时间": five_days_ago,
      "跟进备注": "", "认领人": ""},
 ]
 

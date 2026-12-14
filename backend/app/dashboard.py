@@ -176,13 +176,13 @@ def collect_dashboard_stats(user_info=None):
     signals_total = len(signals)
     today_new = sum(1 for s in signals if (s.get("date") or "")[:10] == today_str)
 
-    # 有效线索（跟进中/已转客户）按原文链接建索引，与 /api/signals 的
+    # 有效线索（跟进中/已转客户）按搜索来源建索引，与 /api/signals 的
     # claimed enrichment 同口径：被释放的线索不算认领，信号回到待认领状态。
     lead_by_url = {}
     if leads_ok:
         for ld in leads:
             status = ld.get("状态", "")
-            url = (ld.get("原文链接") or "").strip()
+            url = (ld.get("搜索来源") or "").strip()
             if status in ("跟进中", "已转客户") and url:
                 lead_by_url[url] = ld
 

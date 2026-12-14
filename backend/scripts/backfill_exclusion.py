@@ -149,7 +149,7 @@ def lead_from_record(item):
     return {
         "线索标题": plain(fields.get("线索标题")),
         "官网": plain(fields.get("官网")),
-        "原文链接": plain(fields.get("原文链接")),
+        "搜索来源": plain(fields.get("搜索来源")),
         "判型角色": plain(fields.get("判型角色")),
         "系统排除": plain(fields.get("系统排除")),
         "认领状态": plain(fields.get("认领状态")),

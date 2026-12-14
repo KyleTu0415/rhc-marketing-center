@@ -124,7 +124,7 @@ def page_url(fields):
     site = plain(fields.get("官网"))
     if site:
         return site
-    return plain(fields.get("原文链接"))
+    return plain(fields.get("搜索来源"))
 
 
 def fetch_html(url):
@@ -190,7 +190,7 @@ def run(dry_run, limit):
         url = row["url"]
         print(f"[{index + 1}/{len(rows)}] {company}", file=sys.stderr, flush=True)
         if not url:
-            fetch_failed.append((company, "没有官网或原文链接"))
+            fetch_failed.append((company, "没有官网或搜索来源"))
             continue
         try:
             html = fetch_html(url)
