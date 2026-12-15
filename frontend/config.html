@@ -901,6 +901,7 @@ loadFollowupConfig();
 var CURRENT_USER = null;       // {username, role, name}
 var ACCOUNT_LIST = [];         // 最新账号列表
 var ACCOUNT_EDITING = null;    // 正在编辑的 record_id（null=新增）
+var ACCOUNT_TOGGLE_PENDING = {}; // record_id -> {target:bool}，请求未返回前盖住列表里的旧状态
 
 function accAuthHeaders(){
   var token = localStorage.getItem('rhc_auth_token');
@@ -1445,9 +1446,17 @@ function initAccounts(){
 }
 
 var MAILBOX_BINDS = null;
+function accountToggleInFlight(){
+  for(var id in ACCOUNT_TOGGLE_PENDING){
+    if(Object.prototype.hasOwnProperty.call(ACCOUNT_TOGGLE_PENDING, id)) return true;
+  }
+  return false;
+}
 function loadAccounts(){
   var tbody = document.getElementById('accounts-tbody');
-  tbody.innerHTML = '<tr><td class="cell-empty" colspan="6">正在加载账号…</td></tr>';
+  if(!accountToggleInFlight()){
+    tbody.innerHTML = '<tr><td class="cell-empty" colspan="6">正在加载账号…</td></tr>';
+  }
   var accountsP = fetch('/api/admin/accounts',{headers:accAuthHeaders()})
     .then(function(r){return r.json();})
     .then(function(d){
@@ -1495,15 +1504,18 @@ function renderAccounts(){
   var html='';
   ACCOUNT_LIST.forEach(function(a){
     var isSelf = CURRENT_USER && a.username===CURRENT_USER.username;
-    var statusTag = a.enabled
+    var pending = Object.prototype.hasOwnProperty.call(ACCOUNT_TOGGLE_PENDING, a.record_id)
+      ? ACCOUNT_TOGGLE_PENDING[a.record_id] : null;
+    var shownEnabled = pending ? !!pending.target : !!a.enabled;
+    var statusTag = shownEnabled
       ? '<span class="tag tag-success">启用中</span>'
       : '<span class="tag tag-gray">已停用</span>';
     var nameCell = escHtml(a.name||a.username) +
       (isSelf ? ' <span class="tag tag-warning" style="margin-left:6px">当前账号</span>' : '');
-    var toggleLabel = a.enabled ? '停用' : '启用';
+    var toggleLabel = shownEnabled ? '停用' : '启用';
     var lock = writeAcc ? '' : ' disabled title="仅系统管理员可修改账号"';
-    var toggleDisabled = (!writeAcc || (isSelf && a.enabled)) ? ' disabled' : '';
-    var toggleTitle = !writeAcc ? ' title="仅系统管理员可修改账号"' : ((isSelf && a.enabled) ? ' title="不能停用当前登录账号"' : '');
+    var toggleDisabled = (!writeAcc || pending || (isSelf && shownEnabled)) ? ' disabled' : '';
+    var toggleTitle = !writeAcc ? ' title="仅系统管理员可修改账号"' : ((isSelf && shownEnabled) ? ' title="不能停用当前登录账号"' : '');
     var delDisabled = (!writeAcc || isSelf) ? ' disabled' : '';
     var delTitle = !writeAcc ? ' title="仅系统管理员可修改账号"' : (isSelf ? ' title="不能删除当前登录账号"' : '');
     var actions =
@@ -1596,23 +1608,44 @@ function submitAccount(){
 }
 
 function toggleAccount(recordId){
+  if(Object.prototype.hasOwnProperty.call(ACCOUNT_TOGGLE_PENDING, recordId)) return;
   var a=null;
   for(var i=0;i<ACCOUNT_LIST.length;i++){ if(ACCOUNT_LIST[i].record_id===recordId){ a=ACCOUNT_LIST[i]; break; } }
   if(!a) return;
   var targetEnabled = !a.enabled;
   var verb = targetEnabled ? '启用' : '停用';
   if(!confirm(verb+'账号「'+(a.name||a.username)+'（'+a.username+'）」？'+(targetEnabled?'':'停用后该账号将无法登录。'))) return;
+  if(Object.prototype.hasOwnProperty.call(ACCOUNT_TOGGLE_PENDING, recordId)) return;
+  ACCOUNT_TOGGLE_PENDING[recordId] = {target: targetEnabled};
+  renderAccounts();
   fetch('/api/admin/accounts/'+recordId,{
     method:'PUT',
     headers:Object.assign({'Content-Type':'application/json'},accAuthHeaders()),
     body:JSON.stringify({enabled:targetEnabled})
   })
-    .then(function(r){return r.json();})
-    .then(function(d){
-      if(d&&d.ok){ showToast('账号已'+verb,'success'); loadAccounts(); }
-      else showToast((d&&d.message)||'操作失败','error');
+    .then(function(r){
+      return r.json().then(function(d){ return d; }, function(){ return {ok:false, message:'操作失败'}; });
     })
-    .catch(function(){ showToast('网络异常，操作失败','error'); });
+    .then(function(d){
+      if(d&&d.ok){
+        for(var i=0;i<ACCOUNT_LIST.length;i++){
+          if(ACCOUNT_LIST[i].record_id===recordId){ ACCOUNT_LIST[i].enabled = targetEnabled; break; }
+        }
+        delete ACCOUNT_TOGGLE_PENDING[recordId];
+        renderAccounts();
+        showToast('账号已'+verb,'success');
+        return;
+      }
+      delete ACCOUNT_TOGGLE_PENDING[recordId];
+      renderAccounts();
+      showToast((d&&d.message)||'操作失败','error');
+    })
+    .catch(function(e){
+      delete ACCOUNT_TOGGLE_PENDING[recordId];
+      renderAccounts();
+      var reason = (e&&e.message) ? ('：'+e.message) : '';
+      showToast('网络异常，操作失败'+reason,'error');
+    });
 }
 
 function deleteAccount(recordId){
