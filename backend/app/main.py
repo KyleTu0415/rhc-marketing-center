@@ -4167,84 +4167,26 @@ _SEARCH_ROUND_CAP = 25
 _RETAINED_TERM_GROUPS = ("english", "competitor_model", "animal")
 
 
-def _term_key(text: str) -> str:
-    return " ".join(str(text or "").strip().casefold().split())
+def _planned_search_terms(market_code=None):
+    """本轮最多 25 条。未指定市场时只读土耳其文件。不使用 role_combo。"""
+    from app.judge.markets import planned_search_terms
+    return planned_search_terms(
+        market_code, cap=_SEARCH_ROUND_CAP, groups=_RETAINED_TERM_GROUPS)
 
 
-def _load_search_market():
-    """只读土耳其市场配置。搜索仍只用这一份。"""
-    from app.judge.judge_v30 import MARKET_PATH
-    import yaml
-    return yaml.safe_load(open(MARKET_PATH, encoding="utf-8")) or {}
-
-
-def _planned_search_terms():
-    """本轮最多 25 条。
-
-    先收下 english、competitor_model、animal 里没被停用的手写词。
-    剩余名额从 term_structure 的前缀 × 产品词 × 角色词里抽，空前缀不加词。
-    deprecated_terms 和已选词都跳过。不使用 terms.role_combo，也不把 84 条全排列放进本轮。
-    返回 [(来源, 搜索词), ...]，来源是分组名或 slot。
-    """
-    import random
-    market = _load_search_market()
-    banned = set()
-    for item in market.get("deprecated_terms") or []:
-        key = _term_key(item)
-        if key:
-            banned.add(key)
-    chosen = []
-    seen = set()
-
-    def take(source, text):
-        cleaned = " ".join(str(text or "").split())
-        key = _term_key(cleaned)
-        if not key or key in banned or key in seen or len(chosen) >= _SEARCH_ROUND_CAP:
-            return False
-        seen.add(key)
-        chosen.append((source, cleaned))
-        return True
-
-    groups = market.get("terms") or {}
-    for source in _RETAINED_TERM_GROUPS:
-        for item in groups.get(source) or []:
-            take(source, item)
-
-    structure = market.get("term_structure") or {}
-    prefixes = list(structure.get("prefix") if structure.get("prefix") is not None else [""])
-    products = [str(item).strip() for item in (structure.get("product") or []) if str(item).strip()]
-    roles = [str(item).strip() for item in (structure.get("role") or []) if str(item).strip()]
-    combos = []
-    for prefix in prefixes:
-        prefix = str(prefix or "").strip()
-        for product in products:
-            for role in roles:
-                text = " ".join(part for part in (prefix, product, role) if part)
-                key = _term_key(text)
-                if not key or key in banned or key in seen:
-                    continue
-                combos.append(text)
-    random.shuffle(combos)
-    room = _SEARCH_ROUND_CAP - len(chosen)
-    for text in combos[:room]:
-        take("slot", text)
-    random.shuffle(chosen)
-    return chosen
-
-
-def _market_search_terms():
+def _market_search_terms(market_code=None):
     """本轮搜索词正文，最多 25 条。"""
-    return [text for _source, text in _planned_search_terms()]
+    return [text for _source, text in _planned_search_terms(market_code)]
 
 
-def _build_search_queries(custom_queries: Optional[list] = None):
+def _build_search_queries(custom_queries: Optional[list] = None, market_code=None):
     """构建搜索词列表。默认是本轮 25 条计划；custom_queries 非空时直接用管理员给的原始词。
     两种都统一追加负词。"""
     # 统一追加：头部竞品 -site: 排除 + 二手/翻新精确短语排除
     _neg_suffix = f"{_COMPETITOR_SITE_SUFFIX} {_SECONDHAND_SUFFIX}"
     if custom_queries:
         return [f"{q} {_neg_suffix}" for q in custom_queries if str(q).strip()]
-    return [f"{term} {_neg_suffix}" for term in _market_search_terms()]
+    return [f"{term} {_neg_suffix}" for term in _market_search_terms(market_code)]
 
 
 # 主动获客抓取层诊断（最近一次搜索各引擎真实状态），供API返显到界面
@@ -4584,25 +4526,25 @@ def _filter_junk_results(results: list):
     return clean, len(results) - len(clean)
 
 
-def _serpapi_search(query: str, num: int = 10, start: int = 0, timeout: int = 20) -> list:
+def _search_locale(market_code=None):
+    """所选市场的 gl、hl、google_domain。未指定时读土耳其文件。"""
+    from app.judge.markets import load_market, search_params
+    return search_params(load_market(market_code))
+
+
+def _serpapi_search(query: str, num: int = 10, start: int = 0, timeout: int = 20, locale=None) -> list:
     """SerpAPI Google 搜索。返回 [{title, url, snippet}]。异常不吞。"""
     import urllib.parse as _up
     import urllib.request as _ur
     import urllib.error as _ue
+    from app.judge.markets import serp_query_params
     key = (os.getenv("SERPAPI_KEY") or "").strip()
     if not key:
         print("[serpapi] SERPAPI_KEY 未配置")
         raise RuntimeError("SERPAPI_KEY 未配置")
-    qs = _up.urlencode({
-        "engine": "google",
-        "q": query,
-        "api_key": key,
-        "gl": "tr",
-        "hl": "tr",
-        "google_domain": "google.com.tr",
-        "num": num,
-        "start": start,
-    })
+    fields = serp_query_params(query, locale or _search_locale(None), num=num, start=start)
+    fields["api_key"] = key
+    qs = _up.urlencode(fields)
     url = "https://serpapi.com/search?" + qs
 
     def _once():
@@ -4662,7 +4604,7 @@ def _serpapi_search(query: str, num: int = 10, start: int = 0, timeout: int = 20
 
 
 def _multi_engine_search(query: str, timeout: int = 6, skip_brave: bool = False,
-                         deadline: float = None) -> list:
+                         deadline: float = None, locale=None) -> list:
     """只调 SerpAPI。返回 [{title, url, snippet}]。
 
     每个词只搜第 1 页，start=0，num=10。
@@ -4674,7 +4616,7 @@ def _multi_engine_search(query: str, timeout: int = 6, skip_brave: bool = False,
     raw = []
     failed_pages = 0
     try:
-        raw.extend(_serpapi_search(query, num=10, start=0, timeout=20))
+        raw.extend(_serpapi_search(query, num=10, start=0, timeout=20, locale=locale))
     except RuntimeError as exc:
         if "超时" not in str(exc):
             raise
@@ -4694,10 +4636,10 @@ def _multi_engine_search(query: str, timeout: int = 6, skip_brave: bool = False,
 
 
 def _search_ddg_leads(query: str, timeout: int = 8, skip_brave: bool = False,
-                      deadline: float = None) -> list:
+                      deadline: float = None, locale=None) -> list:
     """主动获客搜索（多引擎兜底），返回 [{title, url, snippet}]。"""
     return _multi_engine_search(query, timeout=min(timeout, 6),
-                                skip_brave=skip_brave, deadline=deadline)
+                                skip_brave=skip_brave, deadline=deadline, locale=locale)
 
 
 
@@ -7007,12 +6949,14 @@ class _DiagList(list):
     但额外允许挂自定义属性。内置 list 无 __dict__，不能直接 leads._search_diag=...。"""
 
 
-def _run_lead_search(max_results: int = 30, custom_queries: Optional[list] = None) -> list:
+def _run_lead_search(max_results: int = 30, custom_queries: Optional[list] = None,
+                     market_code=None) -> list:
     """执行主动搜索核心逻辑，返回结构化线索列表。
     custom_queries：管理员显式指定的原始搜索词（用于轮换国家/产品线/意图词做分布校准），
     非空时完全替代默认 query 池（仍统一追加竞品/二手负词）。
     诊断计数挂在返回列表对象的 _search_diag 属性上（_DiagList 支持自定义属性）。"""
-    queries = _build_search_queries(custom_queries=custom_queries)
+    queries = _build_search_queries(custom_queries=custom_queries, market_code=market_code)
+    search_locale = _search_locale(market_code)
     all_raw = []  # [{title, url, snippet}]
     used_queries = []  # 实际执行过的 query（逐个 append，真实反映轮次；不按配额预填）
     seen_urls = set()
@@ -7069,10 +7013,10 @@ def _run_lead_search(max_results: int = 30, custom_queries: Optional[list] = Non
                 if free_queries_used >= _FREE_FALLBACK_MAX_QUERIES or _st.monotonic() > free_deadline:
                     search_aborted = True
                     break
-                results = _search_ddg_leads(query, timeout=6, skip_brave=True, deadline=free_deadline)
+                results = _search_ddg_leads(query, timeout=6, skip_brave=True, deadline=free_deadline, locale=search_locale)
                 free_queries_used += 1
             else:
-                results = _search_ddg_leads(query, timeout=8)
+                results = _search_ddg_leads(query, timeout=8, locale=search_locale)
         except (BraveBillingError, BraveRateLimitError, BraveCircuitOpenError) as be:
             # 首次欠费/限流/已熔断 → 打开熔断并切免费回退（仅给 3 词 / 30 秒短上限）
             if isinstance(be, BraveRateLimitError):
@@ -7376,6 +7320,8 @@ class LeadSearchRequest(BaseModel):
     queries: Optional[list] = None
     # 仅管理员：充值后「强制跑一轮」——先复位 Brave 熔断再搜
     force_run: Optional[bool] = False
+    # 本轮市场。空值仍是土耳其。正式判型跟这一轮走，已有线索的再次判型不看它。
+    market: Optional[str] = None
 
 
 @app.get("/api/leads/search/status")
@@ -7445,9 +7391,11 @@ async def api_leads_search(request: Request, req: Optional[LeadSearchRequest] = 
     if canonical_role(user_info.get("role")) not in MANAGER_ROLES:
         return JSONResponse({"ok": False, "message": "搜索仅管理员可用"}, status_code=403)
 
+    from app.judge.markets import normalize_market_code
     max_results = 30
     force_refresh = False
     custom_queries = None
+    market_code = normalize_market_code(req.market if req else None)
     if req:
         max_results = min(req.max_results or 30, 2000)
         force_refresh = req.force_refresh or False
@@ -7468,7 +7416,9 @@ async def api_leads_search(request: Request, req: Optional[LeadSearchRequest] = 
 
     # 30 秒内已有结果且未强制刷新：直接命中缓存，无需启动后台任务（自定义 query 不走缓存）
     now = time.time()
+    cached_market = normalize_market_code(_search_results_cache.get("market"))
     if not force_refresh and custom_queries is None \
+            and market_code == cached_market \
             and _search_results_cache["data"] is not None \
             and now - _search_results_cache["ts"] < _SEARCH_CACHE_TTL:
         return {"ok": True, "status": "finished", "items": _search_results_cache["data"],
@@ -7490,7 +7440,8 @@ async def api_leads_search(request: Request, req: Optional[LeadSearchRequest] = 
     })
     threading.Thread(target=_run_lead_search_job,
                      args=(max_results,),
-                     kwargs={"custom_queries": custom_queries, "round_id": round_id},
+                     kwargs={"custom_queries": custom_queries, "round_id": round_id,
+                             "market_code": market_code},
                      daemon=True).start()
     return {"ok": True, "status": "started",
             "message": "搜索已开始，请稍候查看结果"}
@@ -7502,16 +7453,19 @@ _JUDGE_ROLES = (
     "医疗机构", "平台与目录站", "中国厂商海外站", "非目标站点", "重复记录", "中国同行", "境外同行", "境外厂商站", "无法辨析",
 )
 _VERDICT_RANK = {"直接相关": 0, "待确认": 1, "不相关": 2}
-_judge_worker = None
+_judge_workers = {}
 
 
-def _judge_engine():
-    """判型实例只建一次。用本地词表，不读飞书配置表。"""
-    global _judge_worker
-    if _judge_worker is None:
+def _judge_engine(market_code=None):
+    """每个市场文件缓存一份判型实例。未指定时用土耳其。不读飞书配置表。"""
+    from app.judge.markets import market_path, normalize_market_code
+    code = normalize_market_code(market_code)
+    worker = _judge_workers.get(code)
+    if worker is None:
         from app.judge.judge_v30 import Judge
-        _judge_worker = Judge()
-    return _judge_worker
+        worker = Judge(market_path=market_path(code))
+        _judge_workers[code] = worker
+    return worker
 
 
 def _lead_site_url(rec: dict) -> str:
@@ -8146,7 +8100,7 @@ def _mark_duplicate_lead(rec: dict):
     _apply_judge_role_exclusion(record_id, website, "重复记录")
 
 
-def judge_new_leads(lead_records):
+def judge_new_leads(lead_records, market_code=None):
     """并发判型一批新线索。同注册域名只判第一条，其余直接标重复记录。同时最多 5 条。"""
     from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -8171,7 +8125,7 @@ def judge_new_leads(lead_records):
     if not to_judge:
         _invalidate_leads_cache()
         return
-    judge = _judge_engine()
+    judge = _judge_engine(market_code)
     with ThreadPoolExecutor(max_workers=5) as pool:
         futures = [pool.submit(_judge_one_lead, rec, judge) for rec in to_judge]
         for future in as_completed(futures):
@@ -8182,16 +8136,18 @@ def judge_new_leads(lead_records):
     _invalidate_leads_cache()
 
 
-def _start_judge_background(lead_records):
-    """搜索写库后后台判型，不阻塞搜索返回。"""
+def _start_judge_background(lead_records, market_code=None):
+    """搜索写库后后台判型，不阻塞搜索返回。未指定市场时用土耳其配置。"""
     records = list(lead_records or [])
     if not records:
         return
-    threading.Thread(target=judge_new_leads, args=(records,), daemon=True).start()
+    threading.Thread(
+        target=judge_new_leads, args=(records,),
+        kwargs={"market_code": market_code}, daemon=True).start()
 
 
 def _run_lead_search_job(max_results: int = 30, custom_queries: Optional[list] = None,
-                         round_id: int = 0):
+                         round_id: int = 0, market_code=None):
     """后台执行完整搜索管线（全网搜索→去重→写入飞书→启动判型）。
     全程把进度/结果写入 _lead_search_job，供状态接口轮询；不向调用方抛异常。
     round_id：轮次代号，过期轮次只更新飞书、不写全局状态，避免与新轮串台。"""
@@ -8220,7 +8176,8 @@ def _run_lead_search_job(max_results: int = 30, custom_queries: Optional[list] =
         # 1) 执行基础搜索（本函数已在后台线程中，直接同步调用）
         _lead_search_job["searching"] = True
         _lead_search_job["phase"] = "正在全网搜索买家线索…"
-        raw_leads = _run_lead_search(max_results, custom_queries=custom_queries)
+        raw_leads = _run_lead_search(
+            max_results, custom_queries=custom_queries, market_code=market_code)
         # 搜索耗时较长：若期间已启动更新一轮，则本轮作废，只保留已写飞书的数据，不碰全局结果
         if _stale():
             print(f"[search] 轮次{round_id}已过期（当前{_current()}），放弃全局结果写入")
@@ -8314,7 +8271,7 @@ def _run_lead_search_job(max_results: int = 30, custom_queries: Optional[list] =
                 "公司/机构": lead.get("company_name") or "",
             }
             for lead in leads_with_record_ids if lead.get("_record_id")
-        ])
+        ], market_code=market_code)
         _lead_search_job["phase"] = "搜索完成，正在判型"
 
         # 4) 为每条新线索自动创建消息通知（后台线程，不阻塞返回）
@@ -8363,6 +8320,7 @@ def _run_lead_search_job(max_results: int = 30, custom_queries: Optional[list] =
             return
         _search_results_cache["data"] = new_leads
         _search_results_cache["ts"] = time.time()
+        _search_results_cache["market"] = market_code
 
         # 统计
         a_count = sum(1 for l in new_leads if l.get("confidence") == "A")

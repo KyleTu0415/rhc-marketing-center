@@ -132,6 +132,7 @@ _COUNTRY_NAMES = (
     ("India", "India"),
     ("Italy", "Italy"),
     ("Kenya", "Kenya"),
+    ("México", "Mexico"),
     ("Mexico", "Mexico"),
     ("Poland", "Poland"),
     ("Portugal", "Portugal"),
@@ -215,6 +216,9 @@ def _from_lang(html):
     # en_US 是 CMS 默认语言，不代表注册地。
     if token == "en_us":
         return ""
+    # 单独的 es 仍是西班牙。只有带墨西哥地区的 es-MX 记为 Mexico。
+    if token == "es_mx":
+        return "Mexico"
     return _LANG_MARKET.get(token[:2], "")
 
 

@@ -10,6 +10,7 @@ currency: TRY
 search:
   gl: tr
   hl: tr
+  google_domain: google.com.tr
 
 # ============ 词表 ============
 # 按结构分组，换市场时按同样结构重造，不要照抄词

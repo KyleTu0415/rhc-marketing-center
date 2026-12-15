@@ -1,0 +1,261 @@
+# -*- coding: utf-8 -*-
+"""墨西哥市场配置。只读本地文件，不访问网络。"""
+
+import ast
+import os
+import re
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from app.judge.config_builder import MARKET_PATH as PREVIEW_MARKET_PATH
+from app.judge.country_fingerprint import (
+    _calling_country,
+    _from_footer,
+    _from_lang,
+    resolve_country_fingerprints,
+)
+from app.judge.judge_v30 import Judge
+from app.judge.markets import (
+    load_market,
+    market_path,
+    planned_search_terms,
+    search_params,
+    serp_query_params,
+)
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+MAIN_PATH = os.path.join(ROOT, "backend", "app", "main.py")
+
+TURKISH_TOKENS = (
+    "turkey", "türkiye", "turkiye", "istanbul", "ankara", "izmir",
+    "veteriner", "hayvan", "anestezi", "cerrahi",
+)
+COPIED_LISTS = (
+    "brand_domains",
+    "china_vendor_domains",
+    "directories",
+)
+KEPT_MX_TERMS = (
+    "veterinario máquina de anestesia distribuidor",
+    "veterinario máquina de anestesia importador",
+    "veterinario equipo de anestesia distribuidor",
+    "veterinario sistema de anestesia distribuidor",
+    "veterinario monitor distribuidor",
+)
+DROPPED_ENGLISH = (
+    "Mexico veterinary anesthesia equipment distributor",
+    "Mexico anaesthesia equipment supplier",
+    "Mexico veterinary anesthesia machine manufacturer",
+    "Mexico isoflurane vaporizer",
+    "Mexico veterinary anesthesia ventilator",
+    "Mexico veterinary gas anesthesia system",
+    "Mexico laboratory anesthesia machine",
+    "veterinary anesthesia equipment supplier Mexico",
+)
+MX_ONLY_BLACKLIST = (
+    "hergom-medical.com",
+    "leonvet.es",
+    "albet.es",
+    "bbraun-vetcare.es",
+    "ideantveterinaria.com",
+    "agrovetmarket.com",
+    "oxichile.cl",
+    "zootecniasl.com",
+)
+JUDGE_KEYS = (
+    "vet_marker", "device", "accessory", "consumable", "pharma",
+    "livestock", "clinic", "platform", "china_overseas",
+    "manufacturer_hard", "manufacturer_soft",
+)
+
+
+def _blob(*parts):
+    return "\n".join(str(part) for part in parts).casefold()
+
+
+def test_default_market_is_turkey():
+    market = load_market(None)
+    params = search_params(market)
+    assert market["market"] == "TR"
+    assert params["gl"] == "tr"
+    assert params["hl"] == "tr"
+    assert params["google_domain"] == "google.com.tr"
+    assert market_path(None).endswith("tr_market.yaml")
+    assert market_path("").endswith("tr_market.yaml")
+    assert market_path("未知").endswith("tr_market.yaml")
+    planned = planned_search_terms(None)
+    assert planned
+    assert len(planned) <= 25
+    assert any("turkey" in text.casefold() for _source, text in planned)
+    fields = serp_query_params("veterinary", params)
+    assert fields["gl"] == "tr"
+    assert fields["google_domain"] == "google.com.tr"
+    assert "api_key" not in fields
+    fallback = search_params({"search": {"gl": "mx", "hl": "es"}})
+    assert fallback["google_domain"] == "google.com.tr"
+
+
+def test_mexico_search_plan():
+    market = load_market("MX")
+    params = search_params(market)
+    assert market["market"] == "MX"
+    assert market["name"] == "墨西哥"
+    assert market["language"] == "es"
+    assert market["currency"] == "MXN"
+    assert params["gl"] == "mx"
+    assert params["hl"] == "es"
+    assert params["google_domain"] == "google.com.mx"
+    fields = serp_query_params("anestesia veterinaria", params)
+    assert fields["gl"] == "mx"
+    assert fields["hl"] == "es"
+    assert fields["google_domain"] == "google.com.mx"
+
+    turkey = load_market("TR")
+    for key in COPIED_LISTS:
+        assert market.get(key) == turkey.get(key)
+    blacklist = market.get("content_blacklist") or []
+    turkey_blacklist = turkey.get("content_blacklist") or []
+    assert blacklist[:len(turkey_blacklist)] == turkey_blacklist
+    assert blacklist[len(turkey_blacklist):] == list(MX_ONLY_BLACKLIST)
+    assert "hergom-medical.com" in blacklist
+    assert "hergom-medical.com" not in turkey_blacklist
+    assert market.get("local_domains") == [
+        "beracahmedica.mx",
+        "desego.com",
+        "veteris.mx",
+        "catalogomedico.mx",
+        "xrgmed.com.mx",
+        "laciudadmedica.com",
+        "proansa.com.mx",
+        "equipamientohospitalario.com.mx",
+    ]
+    assert "medikal veteriner" not in (market.get("deprecated_terms") or [])
+
+    terms = market["terms"]
+    assert terms["english"] == []
+    assert terms["competitor_model"] == []
+    assert terms["role_combo"] == []
+    assert terms["animal"] == list(KEPT_MX_TERMS)
+    structure = market["term_structure"]
+    assert structure["prefix"] == []
+    assert structure["product"] == []
+    assert structure["role"] == []
+    deprecated = [str(item).casefold() for item in market.get("deprecated_terms") or []]
+    for line in DROPPED_ENGLISH:
+        assert line.casefold() in deprecated
+    for line in KEPT_MX_TERMS:
+        assert line.casefold() not in deprecated
+
+    own = _blob(
+        terms, structure, market["local_company"], market["judge_keywords"],
+    )
+    for token in TURKISH_TOKENS:
+        assert token not in own
+
+    planned = planned_search_terms("MX")
+    texts = [text.casefold() for _source, text in planned]
+    assert texts
+    assert len(texts) <= 5
+    assert set(texts) == {line.casefold() for line in KEPT_MX_TERMS}
+    joined = "\n".join(texts)
+    for token in ("mexico", "am70", "ark7", "mayorista", "proveedor", "concesionario"):
+        assert token not in joined
+    keywords = market["judge_keywords"]
+    assert "local_company" not in keywords
+    for key in JUDGE_KEYS:
+        assert keywords.get(key)
+
+
+def test_empty_local_company_does_not_use_turkey():
+    market = load_market("MX")
+    blank = dict(market)
+    blank["local_company"] = {
+        "local_suffix": [],
+        "origin_marks": [],
+        "dept_words": [],
+        "china_subdomain": [],
+    }
+    judge = Judge(market=blank)
+    assert judge.local_suffix == ()
+    assert judge.origin_marks == ()
+    assert judge.dept_words == ()
+    assert judge.china_subdomain == ()
+    joined = " ".join(
+        judge.local_suffix + judge.origin_marks
+        + judge.dept_words + judge.china_subdomain
+    ).casefold()
+    for token in ("istanbul", ".tr", "türkiye", "turkiye", "ankara"):
+        assert token not in joined
+
+    loaded = Judge(market_path=market_path("MX"))
+    assert loaded.local_suffix == (".mx",)
+    marks = " ".join(loaded.origin_marks).casefold()
+    assert "+52" in loaded.origin_marks
+    assert "méxico" in marks
+    assert "istanbul" not in marks
+    assert ".tr" not in loaded.local_suffix
+
+
+def test_preview_stays_on_turkey():
+    assert PREVIEW_MARKET_PATH.endswith("tr_market.yaml")
+
+
+def test_country_marks():
+    assert _from_lang('<html lang="es-MX">') == "Mexico"
+    assert _from_lang("<html lang='es-mx'>") == "Mexico"
+    assert _from_lang('<html lang="es">') == "Spain"
+    assert _from_lang('<html lang="es-ES">') == "Spain"
+
+    footer = '<html lang="en"><footer>Av. Reforma, Ciudad de México</footer></html>'
+    assert _from_footer(footer, whole_if_bare=False) == "Mexico"
+    country, source = resolve_country_fingerprints(footer)
+    assert country == "Mexico"
+    assert source == "footer"
+
+    address = '<html lang="en"><address>México, CDMX</address></html>'
+    assert _from_footer(address, whole_if_bare=False) == "Mexico"
+
+    assert _calling_country("+52 55 1234 5678") == "Mexico"
+    phone_html = '<html lang="en"><footer>tel:+525512345678</footer></html>'
+    country, source = resolve_country_fingerprints(phone_html)
+    assert country == "Mexico"
+    assert source == "phone"
+
+    spain_html = '<html lang="en"><body>contacto</body></html>'
+    country, source = resolve_country_fingerprints(
+        spain_html, "https://example.com/contacto")
+    assert country == "Spain"
+    assert source == "path"
+
+    country_fn = _load_tld_country()
+    assert country_fn("https://vet.mx") == "Mexico"
+    assert country_fn("https://clinic.com.mx") == "Mexico"
+    assert country_fn("https://clinic.com.tr") == "Turkey"
+
+
+def _load_tld_country():
+    """只取出 main.py 里的后缀表和识别函数，不导入 main。"""
+    tree = ast.parse(open(MAIN_PATH, encoding="utf-8").read())
+    picked = []
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            names = [target.id for target in node.targets if isinstance(target, ast.Name)]
+            if "_TLD_COUNTRY_MAP" in names:
+                picked.append(node)
+        elif isinstance(node, ast.FunctionDef) and node.name == "_country_from_tld":
+            picked.append(node)
+    assert len(picked) == 2
+    namespace = {"re": re}
+    module = ast.Module(body=picked, type_ignores=[])
+    exec(compile(module, "<tld>", "exec"), namespace)
+    return namespace["_country_from_tld"]
+
+
+if __name__ == "__main__":
+    test_default_market_is_turkey()
+    test_mexico_search_plan()
+    test_empty_local_company_does_not_use_turkey()
+    test_preview_stays_on_turkey()
+    test_country_marks()
+    print("ok")

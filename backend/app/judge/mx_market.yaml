@@ -1,0 +1,311 @@
+# 墨西哥市场配置
+# 品类：兽用麻醉机（RHC 主力产品）
+# 2026-12-16 用 google.com.mx 测过 24 条。英文「Mexico + 产品」和大多数型号词没有墨西哥渠道。
+# 本轮只留测出渠道的 5 条西语词，不再用未测组合凑满 25 条。
+
+market: MX
+name: 墨西哥
+language: es
+currency: MXN
+
+search:
+  gl: mx
+  hl: es
+  google_domain: google.com.mx
+
+# ============ 词表 ============
+# 搜索先收 english、competitor_model、animal。本轮必用的 5 条只放在 animal。
+# role_combo 留空。搜索计划不读它。
+terms:
+  role_combo: []
+
+  english: []
+
+  competitor_model: []
+
+  animal:
+    - veterinario máquina de anestesia distribuidor
+    - veterinario máquina de anestesia importador
+    - veterinario equipo de anestesia distribuidor
+    - veterinario sistema de anestesia distribuidor
+    - veterinario monitor distribuidor
+
+# 2026-12-16 测过且不再使用。不是土耳其停用词。
+deprecated_terms:
+  - Mexico veterinary anesthesia equipment distributor
+  - Mexico anaesthesia equipment supplier
+  - Mexico veterinary anesthesia machine manufacturer
+  - Mexico isoflurane vaporizer
+  - Mexico veterinary anesthesia ventilator
+  - Mexico veterinary gas anesthesia system
+  - Mexico laboratory anesthesia machine
+  - veterinary anesthesia equipment supplier Mexico
+  - AM70 veterinary anesthesia machine Mexico
+  - ARK7 veterinary anesthesia machine Mexico
+  - Venar-25 veterinary anesthesia machine Mexico
+  - Mexico small animal anesthesia machine
+  - Mexico animal anesthesia ventilator
+  - distribuidor de anestesia veterinaria para gatos
+  - importador de anestesia veterinaria bovina
+  - equipo de anestesia veterinaria equina
+  - veterinario máquina de anestesia mayorista
+  - veterinario máquina de anestesia proveedor
+  - veterinario equipo de anestesia mayorista
+  - veterinario equipo de anestesia proveedor
+  - veterinario monitor mayorista
+  - veterinario monitor proveedor
+  - veterinario sistema de anestesia mayorista
+  - veterinario sistema de anestesia proveedor
+  - equipo veterinario máquina de anestesia distribuidor
+  - equipo veterinario máquina de anestesia importador
+  - equipo veterinario máquina de anestesia mayorista
+  - equipo veterinario máquina de anestesia proveedor
+  - equipo veterinario máquina de anestesia concesionario
+  - equipo veterinario equipo de anestesia distribuidor
+  - equipo veterinario equipo de anestesia importador
+  - equipo veterinario equipo de anestesia mayorista
+  - equipo veterinario equipo de anestesia proveedor
+  - equipo veterinario equipo de anestesia concesionario
+  - equipo veterinario monitor distribuidor
+  - equipo veterinario monitor importador
+  - equipo veterinario monitor mayorista
+  - equipo veterinario monitor proveedor
+  - equipo veterinario monitor concesionario
+  - equipo veterinario sistema de anestesia distribuidor
+  - equipo veterinario sistema de anestesia importador
+  - equipo veterinario sistema de anestesia mayorista
+  - equipo veterinario sistema de anestesia proveedor
+  - equipo veterinario sistema de anestesia concesionario
+  - médico veterinario máquina de anestesia mayorista
+  - médico veterinario máquina de anestesia proveedor
+  - médico veterinario equipo de anestesia mayorista
+  - médico veterinario equipo de anestesia proveedor
+  - médico veterinario monitor mayorista
+  - médico veterinario monitor proveedor
+  - médico veterinario sistema de anestesia mayorista
+  - médico veterinario sistema de anestesia proveedor
+
+# 2026-12-16 这一轮出现的墨西哥渠道。
+local_domains:
+  - beracahmedica.mx
+  - desego.com
+  - veteris.mx
+  - catalogomedico.mx
+  - xrgmed.com.mx
+  - laciudadmedica.com
+  - proansa.com.mx
+  - equipamientohospitalario.com.mx
+
+# 已知设备制造商官网，同类是竞对，非同类可能是 OEM 或渠道
+brand_domains:
+  - draeger
+  - gehealthcare
+  - mindray
+  - midmark
+  - pattersonvet
+  - fresenius
+  - henryschein
+  - flukebiomedical
+  - kentscientific
+  - mallardmedical
+  - dispomed
+  - rwdstco
+  - dreveterinary
+  - vetamac
+  - infiniumvet
+  - globalhealthcaremedical
+  - burtonsveterinary
+  - animalab
+  - pmc.
+  - valentishealthcare
+  - vetmedical-equipment
+  - pharmax
+  - melevet
+  - medicatechvet
+  - vetie
+  - soundvet
+  - olivevet
+  - comen
+  - vetotequipments
+  - equip4vets
+  - chigo
+  - veterinercihazi
+
+# 人工确认的中国厂商域名，命中直接判不相关，不看页面
+# 匹配规则：去掉 www 和端口后，主机名等于名单项，或以 .名单项 结尾
+# 只放人工确认过的，自动识别不写这里，避免误判
+china_vendor_domains:
+  - medicalequipment-msl.com
+  - goleadultrasound.com
+  - apcmedgroup.com
+  - ysnmedicalequip.com
+  - oxygenlongfian.com
+  - topvetmed.com
+  - medicavet.com
+  - grandmedicalgroup.org
+  - ysenmed.com
+  - gzysenmed.com
+  - ysenmedveterinary.com
+  - yuesenmed.com
+
+# 内容站黑名单（媒体、论坛、学术、社交、翻译、电商平台）
+# 教训：不要放公司名进来，sanitavet 就是这么被误杀的
+content_blacklist:
+  - pubmed
+  - ncbi
+  - youtube
+  - shutterstock
+  - slideshare
+  - scribd
+  - wikipedia
+  - translate.google
+  - goodrx
+  - ecri.org
+  - sciencedirect
+  - researchgate
+  - dreamstime
+  - rokomari
+  - onesearch
+  - aa.com.tr
+  - biyomedikalgundem
+  - vetlexicon
+  - vasg.org
+  - vasservice
+  - anesthguide
+  - arivetcare
+  - trhservices
+  - omnicareaus
+  - siomedical
+  - bomimed
+  - evocare-eu
+  - orangenz
+  - meubon
+  - wondconvet
+  - percdn
+  - ankaranobel
+  - nobeltip
+  - nobelkitabevi
+  - akademisyen
+  - instagram
+  - yandex
+  - facebook
+  - twitter
+  - linkedin
+  - akakce
+  - modacantoptan
+  - geekymedics
+  - asahq
+  - fda.gov
+  - natsci
+  - physia
+  - gourmetgarage
+  - yenifirma
+  - turkish.alibaba
+  - trendyol
+  - sikayetvar
+  - eksisozluk
+  # 2026-12-16 这一轮出现的非墨西哥西语站
+  - hergom-medical.com
+  - leonvet.es
+  - albet.es
+  - bbraun-vetcare.es
+  - ideantveterinaria.com
+  - agrovetmarket.com
+  - oxichile.cl
+  - zootecniasl.com
+
+# 目录站
+directories:
+  - kompass
+  - tradekey
+  - dnb.com
+  - alibaba
+  - made-in-china
+  - tradeindia
+  - medicalexpo
+  - europages
+  - turkishexporter
+  - exportersindia
+  - ec21
+  - globalsources
+  - indiamart
+  - madeinturkey
+  - turkish-manufactur
+  - turkish-manufacturers
+  - firmarehberi
+  - turkmall
+  - emis.com
+  - expomedistanbul
+  - sanayiplatformu
+
+# 本轮只用 animal 里测过的 5 条。前缀、产品、角色留空，不用未测组合凑满 25 条。
+term_structure:
+  prefix: []
+  product: []
+  role: []
+  note: 2026-12-16 测过的槽位已收进 animal 或 deprecated_terms
+
+# 不放进 judge_keywords。列表为空就表示没有这项证据，不退回土耳其常量。
+local_company:
+  local_suffix: ['.mx']
+  origin_marks: ['+52', mexico, méxico, cdmx, guadalajara, monterrey,
+                 puebla, tijuana, león, juárez, mérida, cancun,
+                 querétaro, mexicali, toluca]
+  dept_words: [quirúrgico, quirófano, anestesiología, departamento]
+  china_subdomain: ['mx.', 'mexico.', 'méxico.', 'es.mx.', 'm.mexico.']
+
+# 判型关键词。键与土耳其文件一致，词按墨西哥兽用麻醉经销商重写。
+judge_keywords:
+  vet_marker: [veterinario, veterinaria, veterinary, animal, mascota,
+               equino, bovino, felino, canino, ganado, pet, livestock]
+
+  device: [anestesia, anesthesia, anaesthesia,
+           monitor, ultrasonido, ultrasound,
+           'rayos x', x-ray, xray, radiografía, radiography,
+           'mesa quirúrgica', 'mesa de operaciones', 'surgical table', 'operating table',
+           'lámpara quirúrgica', 'surgical lamp', 'operating lamp',
+           incubadora, incubator,
+           autoclave,
+           esterilizador, sterilizer,
+           microscopio, microscope,
+           centrífuga, centrifuge,
+           hematología, hematology,
+           bioquímica, biochemistry,
+           ekg, ecg,
+           endoscopio, endoscope, endoscopy,
+           ventilador, ventilator,
+           desfibrilador, defibrillator,
+           electrocirugía, electrosurgery,
+           'bomba de infusión', 'infusion pump',
+           'concentrador de oxígeno', 'oxygen concentrator',
+           radiología, radiology,
+           tomografía, tomography,
+           oxímetro, 'pulse oximeter',
+           otoscopio, otoscope]
+
+  accessory: [accesorio, accesorios, tubo, set, cánula, cable,
+              repuesto, sutura, sonda, adaptador, funda]
+
+  consumable: [jeringa, aguja, sutura, vendaje, guante, mascarilla,
+               catéter, gasa, desinfectante, antiséptico,
+               instrumento, tijera, pinza, bisturí, trocar]
+
+  pharma: [medicamento, vacuna, antibiótico, vitamina, suero,
+           suplemento, premezcla, solución, antiparasitario]
+
+  livestock: [comedero, bebedero, ordeño, ensilaje, estiércol,
+              alimento, establo, gallinero]
+
+  clinic: ['nuestra clínica', 'nuestro consultorio', 'servicio de consulta',
+           'tarifa de consulta', 'cita veterinaria', 'hospital veterinario nuestro']
+
+  platform: [marketplace, 'abre tu tienda', 'comparador de precios',
+             'conviértete en vendedor', 'alta de vendedor']
+
+  china_overseas: ['distribuidor en méxico', 'representante en méxico',
+                   global, worldwide, international, 'co ltd',
+                   shenzhen, guangzhou, beijing, shanghai]
+
+  manufacturer_hard: [fábrica, 'planta de manufactura', 'fabricación propia',
+                      'producción propia']
+  manufacturer_soft: [producción, fabricante, investigación]

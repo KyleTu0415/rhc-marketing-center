@@ -65,6 +65,8 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 .pool-card-tools{display:flex;align-items:center;justify-content:flex-end;gap:12px;margin-left:auto;flex:1 1 auto;min-width:0;flex-wrap:wrap}
 .pool-card-tools .sig-stats{white-space:nowrap;flex-shrink:0}
 .pool-search-actions{display:flex;align-items:center;gap:12px;flex-shrink:0}
+.pool-market-label{font-size:12px;color:var(--color-text-secondary);display:flex;align-items:center;gap:6px}
+.pool-market-label select{height:28px;border:1px solid var(--color-border);border-radius:6px;background:#fff;padding:0 6px;font-size:12px;color:var(--color-text)}
 .pool-search-actions:empty{display:none}
 .pool-search-actions .btn{white-space:nowrap}
 .search-progress-line{padding:10px 0 0;font-size:12px;line-height:1.5;color:var(--color-text-secondary)}
@@ -4765,7 +4767,11 @@ function mountAdminSearchCard(){
   if(document.getElementById('search-new-btn')) return;
   var slot=document.getElementById('pool-search-actions');
   if(!slot) return;
-  slot.innerHTML='<button class="btn btn-primary btn-sm" id="search-new-btn" onclick="searchNewLeads()">全网搜索</button>'
+  slot.innerHTML='<label class="pool-market-label">市场 <select id="search-market">'
+    +'<option value="TR" selected>土耳其</option>'
+    +'<option value="MX">墨西哥</option>'
+    +'</select></label>'
+    +'<button class="btn btn-primary btn-sm" id="search-new-btn" onclick="searchNewLeads()">全网搜索</button>'
     +'<button class="btn btn-outline btn-sm" id="reset-search-btn" onclick="resetSearchState()">重置</button>';
 }
 function searchNewLeads() {
@@ -4803,10 +4809,12 @@ function searchNewLeads() {
   // 1) 启动后台搜索任务（立即返回）。部署重启窗口可能连接被拒/502/503，自动重连最多 5 次
   var START_MAX_RETRY=5, START_GAP=3000, startAttempt=0;
   function startSearch(){
+    var marketSel=document.getElementById('search-market');
+    var market=marketSel&&marketSel.value?marketSel.value:'TR';
     fetch('/api/leads/search', {
       method:'POST',
       headers:{'Authorization':'Bearer '+token,'Content-Type':'application/json'},
-      body:JSON.stringify({target_markets:['南美','非洲','欧洲','东南亚'], industry:'veterinary', limit:10})
+      body:JSON.stringify({target_markets:['南美','非洲','欧洲','东南亚'], industry:'veterinary', limit:10, market:market})
     })
     .then(function(r){
       // 5xx：服务重启中，可重试；401/4xx/2xx 正常解析业务响应
