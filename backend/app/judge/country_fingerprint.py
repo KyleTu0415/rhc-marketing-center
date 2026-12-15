@@ -294,15 +294,27 @@ def _from_path(url):
     return ""
 
 
-def resolve_country_fingerprints(html, url="", allow_lang=True):
-    """返回 (国家, 命中路)。命中路是 lang / meta / footer / phone / path。"""
+def collect_fingerprint_hits(html, url="", allow_lang=True):
+    """每一路各自的国家。空串表示这路没有。取信顺序不在这里决定。"""
     html = html or ""
     url = url or ""
-    lang = _from_lang(html) if allow_lang else ""
-    meta = _from_meta(html)
-    footer = _from_footer(html, whole_if_bare=not allow_lang)
-    phone = _from_phone(html)
-    path = _from_path(url if url else html)
+    return {
+        "lang": _from_lang(html) if allow_lang else "",
+        "meta": _from_meta(html),
+        "footer": _from_footer(html, whole_if_bare=not allow_lang),
+        "phone": _from_phone(html),
+        "path": _from_path(url if url else html),
+    }
+
+
+def _fingerprint_choice(hits):
+    """指纹内部的取信顺序。语言和区号冲突时不信语言。"""
+    hits = hits or {}
+    lang = hits.get("lang") or ""
+    meta = hits.get("meta") or ""
+    footer = hits.get("footer") or ""
+    phone = hits.get("phone") or ""
+    path = hits.get("path") or ""
     if phone and lang and phone != lang:
         chain = (("meta", meta), ("footer", footer), ("phone", phone), ("path", path))
     else:
@@ -319,7 +331,128 @@ def resolve_country_fingerprints(html, url="", allow_lang=True):
     return "", ""
 
 
+def resolve_country_fingerprints(html, url="", allow_lang=True):
+    """返回 (国家, 命中路)。命中路是 lang / meta / footer / phone / path。"""
+    return _fingerprint_choice(collect_fingerprint_hits(html, url, allow_lang=allow_lang))
+
+
 def _extract_country_fingerprints(html, url=""):
     """按优先级返回国家。空串表示没识别到。"""
     country, _source = resolve_country_fingerprints(html, url, allow_lang=True)
     return country
+
+
+# 不是单一国家。写出这些，或什么都没写出时，置信为无。
+_NON_SPECIFIC_COUNTRY = frozenset({"欧洲", "阿拉伯语区", "东欧区"})
+_UNKNOWN_COUNTRY = frozenset({"", "未知", "其他", "unknown", "n/a", "-"})
+_COUNTRY_ALIAS = {"united kingdom": "UK", "uk": "UK"}
+_CONFIDENCE_LEVELS = frozenset({"高", "中", "低", "无"})
+_MANUAL_CONFIDENCE = "人工确认"
+
+
+def _canon_country(value):
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    return _COUNTRY_ALIAS.get(text.casefold(), text)
+
+
+def _is_specific_country(value):
+    text = _canon_country(value)
+    if text.casefold() in _UNKNOWN_COUNTRY:
+        return False
+    return text not in _NON_SPECIFIC_COUNTRY
+
+
+def _points_at(chosen, *values):
+    target = _canon_country(chosen)
+    if not target:
+        return False
+    return any(_canon_country(value) == target for value in values if value)
+
+
+def turkish_mark_country(text, marks):
+    """判型证据里的土耳其语特征。认到则国家为 Turkey。"""
+    folded = str(text or "").casefold()
+    if not folded:
+        return ""
+    for mark in marks or ():
+        token = str(mark or "").casefold()
+        if token and token in folded:
+            return "Turkey"
+    return ""
+
+
+def assess_region(hits=None, lead_phone="", domain="", tr_mark=""):
+    """国家仍按指纹、电话国家码、域名后缀、土耳其语证据这个顺序。
+
+    置信只统计指向这个国家的依据。电话只算一路，页脚和 meta 只算一路，
+    页面语言和土耳其语证据只算一路。软依据不能把中抬成高。
+    """
+    hits = hits or {}
+    lang = hits.get("lang") or ""
+    meta = hits.get("meta") or ""
+    footer = hits.get("footer") or ""
+    html_phone = hits.get("phone") or ""
+    url_path = hits.get("path") or ""
+    lead_phone = str(lead_phone or "").strip()
+    domain = str(domain or "").strip()
+    tr_mark = str(tr_mark or "").strip()
+    fingerprint_country, _source = _fingerprint_choice({
+        "lang": lang,
+        "meta": meta,
+        "footer": footer,
+        "phone": html_phone,
+        "path": url_path,
+    })
+    if fingerprint_country:
+        chosen = fingerprint_country
+    elif lead_phone:
+        chosen = lead_phone
+    elif domain:
+        chosen = domain
+    elif tr_mark:
+        chosen = tr_mark
+    else:
+        chosen = ""
+    return {
+        "chosen": chosen,
+        "confidence": _confidence_for(
+            chosen, lang, meta, footer, html_phone, url_path, lead_phone, domain, tr_mark,
+        ),
+    }
+
+
+def _confidence_for(chosen, lang, meta, footer, html_phone, url_path, lead_phone, domain, tr_mark):
+    if not _is_specific_country(chosen):
+        return "无"
+    hard = 0
+    if _points_at(chosen, html_phone, lead_phone):
+        hard += 1
+    if _points_at(chosen, domain):
+        hard += 1
+    if _points_at(chosen, meta, footer):
+        hard += 1
+    if _points_at(chosen, url_path):
+        hard += 1
+    if hard >= 2:
+        return "高"
+    if hard == 1:
+        return "中"
+    if _points_at(chosen, lang, tr_mark):
+        return "低"
+    return "无"
+
+
+def region_fields_if_allowed(existing_confidence, needs_country, chosen, confidence, collected):
+    """已是人工确认时，地区和地区置信都不返回。没收集依据时不写置信。"""
+    if str(existing_confidence or "").strip() == _MANUAL_CONFIDENCE:
+        return {}
+    fields = {}
+    country = str(chosen or "").strip()
+    if needs_country and country:
+        fields["地区"] = country
+    if collected:
+        level = confidence if confidence in _CONFIDENCE_LEVELS else "无"
+        fields["地区置信"] = level
+    return fields

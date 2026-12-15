@@ -5061,7 +5061,10 @@ def _country_from_tld(url: str) -> str:
 # 英国写 UK，与库里多数「欧洲 - UK」一致；United Kingdom 只在别名里折过去。
 from app.judge.country_fingerprint import (
     CALLING_CODE_COUNTRY as _CALLING_CODE_COUNTRY,
-    _extract_country_fingerprints,
+    assess_region,
+    collect_fingerprint_hits,
+    region_fields_if_allowed,
+    turkish_mark_country,
 )
 _COUNTRY_STORE_ALIAS = {
     "United Kingdom": "UK",
@@ -5129,12 +5132,25 @@ def _country_from_phone(raw: str) -> str:
 
 def _country_from_tr_evidence(text: str) -> str:
     """判型证据里的土耳其语特征词。只认土耳其，认不出返回空串。"""
-    folded = str(text or "").casefold()
-    if not folded:
-        return ""
-    for mark in _TR_EVIDENCE_MARKS:
-        if mark.casefold() in folded:
-            return "Turkey"
+    return turkish_mark_country(text, _TR_EVIDENCE_MARKS)
+
+
+def _lead_country_urls(loaded, site: str, current_site: str):
+    """补国家时看的地址：这次官网、库里的官网、搜索来源。去重保序。"""
+    urls = []
+    loaded = loaded or {}
+    for raw in (site, current_site, _tv(loaded.get("官网")), _tv(loaded.get("搜索来源"))):
+        url = str(raw or "").strip()
+        if url and url not in urls:
+            urls.append(url)
+    return urls
+
+
+def _first_domain_country(urls) -> str:
+    for url in urls or []:
+        country = _country_from_tld(url or "")
+        if country:
+            return country
     return ""
 
 
@@ -5167,11 +5183,7 @@ def _fill_unknown_region(record_id: str, fields: dict, site: str, current_site: 
     current = _tv(loaded.get("地区")).strip()
     if not _region_needs_country(current):
         return
-    urls = []
-    for raw in (site, current_site, _tv(loaded.get("官网")), _tv(loaded.get("搜索来源"))):
-        url = str(raw or "").strip()
-        if url and url not in urls:
-            urls.append(url)
+    urls = _lead_country_urls(loaded, site, current_site)
     country, _path = _infer_lead_country(_contact_text(loaded.get("电话")), urls, evidence or "")
     region = _format_lead_region(country)
     if region:
@@ -7544,7 +7556,8 @@ def _record_stored_site(rec: dict) -> str:
 
 def _write_judge_fields(record_id: str, verdict: str, role: str, evidence: str,
                         site: str = "", current_site: str = "",
-                        company: str = "", fingerprint_country: str = ""):
+                        company: str = "", fingerprint_country: str = "",
+                        region_hits=None):
     if verdict not in _JUDGE_VERDICTS:
         verdict = "待确认"
     if role not in _JUDGE_ROLES:
@@ -7560,15 +7573,34 @@ def _write_judge_fields(record_id: str, verdict: str, role: str, evidence: str,
     company = (company or "").strip()
     if company:
         fields["公司/机构"] = company
-    fingerprinted = False
-    region = _format_lead_region(fingerprint_country)
-    if region:
+    # 只有这次判型真的拆过页面指纹时才写地区置信。抓取失败、竞品、非目标不传 region_hits。
+    if region_hits is not None:
         loaded = _load_lead_fields(record_id)
-        if loaded is not None and _region_needs_country(_tv(loaded.get("地区")).strip()):
-            fields["地区"] = region
-            fingerprinted = True
-    if not fingerprinted:
-        _fill_unknown_region(record_id, fields, site, current_site, evidence)
+        if loaded is not None:
+            assessed = assess_region(
+                region_hits,
+                lead_phone=_country_from_phone(_contact_text(loaded.get("电话"))),
+                domain=_first_domain_country(_lead_country_urls(loaded, site, current_site)),
+                tr_mark=_country_from_tr_evidence(evidence or ""),
+            )
+            fields.update(region_fields_if_allowed(
+                _tv(loaded.get("地区置信")).strip(),
+                _region_needs_country(_tv(loaded.get("地区")).strip()),
+                _format_lead_region(assessed["chosen"]),
+                assessed["confidence"],
+                True,
+            ))
+    else:
+        loaded = _load_lead_fields(record_id)
+        manual = loaded is not None and str(_tv(loaded.get("地区置信")) or "").strip() == "人工确认"
+        if not manual:
+            fingerprinted = False
+            region = _format_lead_region(fingerprint_country)
+            if region and loaded is not None and _region_needs_country(_tv(loaded.get("地区")).strip()):
+                fields["地区"] = region
+                fingerprinted = True
+            if not fingerprinted:
+                _fill_unknown_region(record_id, fields, site, current_site, evidence)
     _update_leads_record(record_id, fields)
 
 
@@ -8067,20 +8099,21 @@ def _judge_one_lead(rec: dict, judge):
             pages.append(product_page)
         result = judge.judge({"domain": _judge_domain(home), "pages": pages})
         verdict = result.get("verdict") or ""
-        fingerprint_country = ""
+        evidence = _with_cert_note(result.get("evidence") or "", cert_bypassed)
+        region_hits = None
         try:
-            fingerprint_country = _extract_country_fingerprints(html, home)
+            region_hits = collect_fingerprint_hits(html, home)
         except Exception as fingerprint_err:
             print(f"[judge] 地区指纹提取失败 {record_id}: {fingerprint_err}")
         _write_judge_fields(
             record_id,
             verdict,
             result.get("role") or "",
-            _with_cert_note(result.get("evidence") or "", cert_bypassed),
+            evidence,
             home,
             current_site,
             company_fix,
-            fingerprint_country,
+            region_hits=region_hits,
         )
         _apply_judge_role_exclusion(record_id, home, result.get("role") or "")
         if verdict not in _JUDGE_VERDICTS:
