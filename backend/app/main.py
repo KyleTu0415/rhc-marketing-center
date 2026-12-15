@@ -3245,15 +3245,10 @@ def _login_account(user_info) -> dict:
 
 
 def _mail_visible_to_address(mail: dict, address: str) -> bool:
-    """本人可见：收件人列表含本人邮箱，或发件人就是本人邮箱。"""
-    mine = (address or "").strip().lower()
-    if not mine:
-        return False
-    sender = str((mail or {}).get("from") or "").strip().lower()
-    if sender == mine:
-        return True
-    raw = str((mail or {}).get("to") or "").replace("，", ",")
-    return any(part.strip().lower() == mine for part in raw.split(","))
+    """本人可见：发件人是绑定邮箱，或收件人邮箱（中英文逗号）里已有这个地址。"""
+    from app.mail_address import mail_visible
+    mail = mail or {}
+    return mail_visible(mail.get("from"), mail.get("to"), address)
 
 
 @app.get("/api/mails")

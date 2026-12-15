@@ -25,6 +25,13 @@ import imaplib
 import email
 from email.header import decode_header, make_header
 from email.utils import parseaddr
+
+from app.mail_address import (
+    associate_by_sender,
+    inbox_recipient_field,
+    known_message_plan,
+    outbound_stored_recipient,
+)
 from datetime import datetime, timezone, timedelta
 
 from app.main import _feishu_api, _tv  # 复用统一飞书请求与字段归一化
@@ -472,6 +479,22 @@ def create_mail(fields: dict):
     return _norm(rec, MAIL_FIELD_MAP) if rec else dict(fields)
 
 
+def update_mail_recipient(record_id: str, recipients: str) -> None:
+    """只改一封已有邮件的收件人邮箱。不改方向、主题、正文、状态和关联。"""
+    from app.main import FEISHU_ATK
+    record_id = (record_id or "").strip()
+    if not record_id:
+        return
+    tid = mails_table_id(create_if_missing=False)
+    if not tid:
+        return
+    _feishu_api(
+        "PUT",
+        f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records/{record_id}",
+        {"fields": {"收件人邮箱": recipients}})
+    _invalidate(_mail_cache)
+
+
 def delete_mail(record_id: str) -> None:
     """删除一条邮件记录。记录不存在抛 ValueError。"""
     from app.main import FEISHU_ATK
@@ -834,7 +857,7 @@ def send_email(to_addr: str, subject: str, body: str, lead_id: str = "",
     fields = {
         "方向": "发件",
         "发件人邮箱": frm,
-        "收件人邮箱": to_addr,
+        "收件人邮箱": outbound_stored_recipient(to_addr, cc_arg),
         "关联线索": lead_id or "",
         "关联客户": customer_id or "",
         "主题": record_subject,
@@ -924,7 +947,9 @@ def _message_plain_text(msg) -> str:
 def sync_inbox(email_address: str = "", email_auth_code: str = ""):
     """IMAP 拉取最近 30 天收件箱邮件，落「邮件记录」。
     凭证来自当前登录人的账号行；服务器参数仍用全局配置。
-    按发件人邮箱匹配线索「联系邮箱」/客户「邮箱」自动关联；消息ID 去重。
+    收件人邮箱写入 To 和 Cc 的全部地址，并带上本次 INBOX 的绑定邮箱。
+    按发件人邮箱匹配线索「联系邮箱」/客户「邮箱」自动关联；消息ID 已存在则跳过，
+    只在收件人邮箱里缺绑定邮箱时补这一个字段。
     返回 {"synced": n, "skipped": n}。未绑定抛 EmailNotConfigured。"""
     address = (email_address or "").strip()
     auth_code = (email_auth_code or "").strip()
@@ -932,12 +957,13 @@ def sync_inbox(email_address: str = "", email_auth_code: str = ""):
         raise EmailNotConfigured("请先在配置中心绑定邮箱")
     server = get_mail_server_settings()
     # 同步前确保邮件记录表存在（写路径，允许建表）；读取已有消息ID 集合（去重）
-    existing = set()
+    existing = {}
     try:
         mails_table_id(create_if_missing=True)
         for m in fetch_mails(force_refresh=True, create_if_missing=True):
-            if m.get("message_id"):
-                existing.add(m["message_id"].strip())
+            mid_key = str(m.get("message_id") or "").strip()
+            if mid_key and mid_key not in existing:
+                existing[mid_key] = m
     except Exception as e:
         print(f"[business] 读取已有邮件记录失败（继续同步）: {e}")
 
@@ -981,9 +1007,19 @@ def sync_inbox(email_address: str = "", email_auth_code: str = ""):
             mid = (msg.get("Message-ID") or "").strip()
             if mid and mid in existing:
                 skipped += 1
+                prior = existing[mid]
+                plan = known_message_plan(prior, address)
+                patch = plan["update"]
+                if patch and prior.get("record_id"):
+                    try:
+                        update_mail_recipient(prior["record_id"], patch["收件人邮箱"])
+                        prior["to"] = patch["收件人邮箱"]
+                    except Exception as e:
+                        print(f"[business] 补写收件人邮箱失败: {e}")
                 continue
             frm_addr = parseaddr(msg.get("From", ""))[1].strip().lower()
-            to_addr = parseaddr(msg.get("To", ""))[1].strip()
+            to_addr = inbox_recipient_field(
+                msg.get_all("To"), msg.get_all("Cc"), address)
             subject = _decode_mime(msg.get("Subject", ""))
             body_text = _message_plain_text(msg)
             date_hdr = msg.get("Date", "")
@@ -992,14 +1028,14 @@ def sync_inbox(email_address: str = "", email_auth_code: str = ""):
                 time_str = dt.astimezone(CST).strftime("%Y-%m-%d %H:%M:%S")
             except Exception:
                 time_str = datetime.now(CST).strftime("%Y-%m-%d %H:%M:%S")
-            lead_id = lead_by_email.get(frm_addr, "")
-            customer_id = cust_by_email.get(frm_addr, "")
+            lead_id, customer_id = associate_by_sender(
+                frm_addr, lead_by_email, cust_by_email)
             # 回信判定：主题含 Re: 且能关联到线索/客户
             is_reply = subject.lower().startswith("re:") and (lead_id or customer_id)
             fields = {
                 "方向": "收件",
                 "发件人邮箱": frm_addr,
-                "收件人邮箱": to_addr or address,
+                "收件人邮箱": to_addr,
                 "关联线索": lead_id,
                 "关联客户": customer_id,
                 "主题": subject[:200],
@@ -1010,9 +1046,15 @@ def sync_inbox(email_address: str = "", email_auth_code: str = ""):
                 "消息ID": mid,
             }
             try:
-                create_mail(fields)
+                created = create_mail(fields)
                 if mid:
-                    existing.add(mid)
+                    stored = created if isinstance(created, dict) else {}
+                    existing[mid] = {
+                        "record_id": stored.get("record_id") or "",
+                        "to": stored.get("to") or to_addr,
+                        "direction": "收件",
+                        "status": fields["状态"],
+                    }
                 synced += 1
                 if lead_id:
                     try:
