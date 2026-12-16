@@ -7621,7 +7621,6 @@ def _write_judge_fields(record_id: str, verdict: str, role: str, evidence: str,
             if not fingerprinted:
                 _fill_unknown_region(record_id, fields, site, current_site, evidence)
     _update_leads_record(record_id, fields)
-    _auto_claim_new_judge(record_id, fields, loaded)
 
 
 _JUDGE_FETCH_TIMEOUT = 30
@@ -9522,8 +9521,9 @@ class ClaimByRecordRequest(BaseModel):
     claimer: str = ""
 
 
-def _filter_public_leads(all_leads, verdict_filter: str = "all") -> list:
-    """信号库：未认领、未被系统排除，再按判型筛选。入池 30 天闸门已停用。"""
+def _filter_public_leads(all_leads, verdict_filter: str = "all", accounts=None, username: str = "") -> list:
+    """信号库：未认领、未被系统排除，且属于当前账号负责市场。入池 30 天闸门已停用。"""
+    from app.account_market import lead_in_signal_library
     mode = (verdict_filter or "all").strip().lower()
     if mode not in ("all", "qualified", "pending", "excluded"):
         mode = "all"
@@ -9546,6 +9546,8 @@ def _filter_public_leads(all_leads, verdict_filter: str = "all") -> list:
             continue
         if mode == "excluded" and verdict != "不相关":
             continue
+        if not lead_in_signal_library(ld, accounts, username):
+            continue
         leads.append(ld)
 
     def _sort_key(item):
@@ -9562,14 +9564,24 @@ def _filter_public_leads(all_leads, verdict_filter: str = "all") -> list:
 
 @app.get("/api/leads/public")
 async def api_leads_public(request: Request, verdict_filter: str = "all"):
-    """信号库：未认领线索。verdict_filter=all|qualified|pending|excluded。需JWT认证。"""
+    """信号库：当前账号负责市场里的未认领线索。verdict_filter=all|qualified|pending|excluded。需JWT认证。"""
+    from app.account_market import codes_in_stored
     token = _get_token_from_request(request)
-    if not token or not _verify_token(token):
+    user_info = _verify_token(token) if token else None
+    if not user_info:
         return JSONResponse({"ok": False, "message": "未登录或登录已过期"}, status_code=401)
     try:
+        accounts = _account_rows(_get_users())
+        username = str(user_info.get("username") or "").strip()
+        mine = next((row for row in accounts if str(row.get("username") or "") == username), {})
         all_leads = _apply_follow_decay(_fetch_leads())
-        leads = _filter_public_leads(all_leads, verdict_filter)
-        return {"ok": True, "items": leads, "stats": {"total": len(leads)}}
+        leads = _filter_public_leads(all_leads, verdict_filter, accounts, username)
+        return {
+            "ok": True,
+            "items": leads,
+            "stats": {"total": len(leads)},
+            "has_market": bool(codes_in_stored(mine.get("market"))),
+        }
     except Exception as e:
         print(f"[leads] 公海池读取失败: {e}")
         return JSONResponse({"ok": False, "message": f"读取公海池失败：{e}"}, status_code=502)
@@ -9641,6 +9653,13 @@ async def api_lead_feedback(record_id: str, req: LeadFeedbackRequest, request: R
         return JSONResponse({"ok": False, "message": "该线索已反馈"}, status_code=409)
     if str(_tv(fields.get("认领状态")) or "").strip() == "已认领":
         return JSONResponse({"ok": False, "message": "已认领线索不再反馈"}, status_code=409)
+    try:
+        denied = _signal_library_denial(user_info, fields)
+    except Exception as e:
+        print(f"[leads] 读取负责市场失败: {e}")
+        return JSONResponse({"ok": False, "message": f"读取负责市场失败：{e}"}, status_code=502)
+    if denied:
+        return denied
     now = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M")
     sales = _auth_display_name(user_info)
     ok = _update_leads_record(record_id, {
@@ -9905,12 +9924,16 @@ def _confirm_invalid_lead(record_id: str, fields: dict, user_info, tid: str) -> 
         "反馈时间": str(_tv(fields.get("反馈时间")) or "").strip() or now,
         "入池时间": str(_tv(fields.get("入池时间")) or "").strip(),
     })
-    if company or domain:
+    from app.account_market import region_skips_exclusion
+    region = str(_tv(fields.get("地区")) or "").strip()
+    blacklisted = False
+    if (company or domain) and not region_skips_exclusion(region):
         from app import business
         business.add_exclusion(company, domain, "人工确认")
+        blacklisted = True
     if not _delete_lead_record(record_id, tid):
         raise RuntimeError("主表删除失败")
-    return {"ok": True, "action": "确认无效", "domain": domain, "blacklisted": bool(company or domain)}
+    return {"ok": True, "action": "确认无效", "domain": domain, "blacklisted": blacklisted}
 
 
 def _restore_valid_lead(record_id: str, fields: dict, user_info, country: str):
@@ -9946,6 +9969,7 @@ def _restore_valid_lead(record_id: str, fields: dict, user_info, country: str):
         original = region or "其他 - 未知"
         updates["地区"] = stored
         updates["地区对照"] = f"{stored} vs {original}"
+        updates["地区置信"] = "人工确认"
     if not _update_leads_record(record_id, updates):
         return JSONResponse({"ok": False, "message": "打回有效失败"}, status_code=502)
     return {"ok": True, "action": "打回有效", "region": updates.get("地区", region), "compare": updates.get("地区对照", "")}
@@ -10064,7 +10088,7 @@ class RegionConfirmRequest(BaseModel):
 
 @app.get("/api/leads/region-queue")
 async def api_region_queue(request: Request):
-    """地区未知的补判队列。中置信优先，同档按入池时间倒序。仅管理员。"""
+    """进不了销售信号库的补判队列。中置信优先，同档按入池时间倒序。管理员和系统管理员可打开。"""
     token = _get_token_from_request(request)
     user_info = _verify_token(token) if token else None
     if not user_info:
@@ -10076,9 +10100,11 @@ async def api_region_queue(request: Request):
     try:
         tid = _ensure_production_lead_fields()
         leads, _from_cache = _cached_table_leads(tid)
+        accounts = _account_rows(_get_users())
     except Exception as exc:
         return JSONResponse({"ok": False, "message": f"读取补判队列失败：{exc}"}, status_code=502)
-    unknown = [ld for ld in leads if _region_needs_country(ld.get("地区"))]
+    from app.account_market import lead_in_region_queue
+    unknown = [ld for ld in leads if lead_in_region_queue(ld, accounts)]
     unknown.sort(key=lambda ld: (ld.get("入池时间") or "0000"), reverse=True)
     unknown.sort(key=lambda ld: _confidence_rank(ld.get("地区置信")))
     today = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
@@ -10114,7 +10140,7 @@ async def api_region_queue(request: Request):
 
 @app.post("/api/leads/{record_id}/region-confirm")
 async def api_region_confirm(record_id: str, req: RegionConfirmRequest, request: Request):
-    """补判地区：只接受当前仍未知的商机线索。写入国家、人工确认和回池。"""
+    """补判地区：可以改写已经有国家的线索。认领人和反馈结果保持空。"""
     token = _get_token_from_request(request)
     user_info = _verify_token(token) if token else None
     if not user_info:
@@ -10128,9 +10154,6 @@ async def api_region_confirm(record_id: str, req: RegionConfirmRequest, request:
     tid, fields, rejected = _production_lead_or_reject(record_id)
     if rejected:
         return rejected
-    region = str(_tv(fields.get("地区")) or "").strip()
-    if not _region_needs_country(region):
-        return JSONResponse({"ok": False, "message": "该线索地区已有结论"}, status_code=409)
     now = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M")
     stored = _format_lead_region(chosen)
     updates = {
@@ -10141,6 +10164,7 @@ async def api_region_confirm(record_id: str, req: RegionConfirmRequest, request:
         "认领状态": "未认领",
         "认领人": "",
         "认领时间": "",
+        "反馈结果": "",
     }
     if not _write_lead_on(tid, record_id, updates):
         return JSONResponse({"ok": False, "message": "补判地区失败"}, status_code=502)
@@ -10215,38 +10239,19 @@ _claim_locks_guard = threading.Lock()
 _claim_locks = {}
 
 
-def _auto_claim_new_judge(record_id: str, fields: dict, loaded):
-    """新判型写成可分配的国家时，按负责市场认领。不扫旧数据。
+def _lead_market_view(fields):
+    keys = ("系统排除", "认领状态", "认领人", "判型结果", "地区", "地区置信")
+    return {key: _tv((fields or {}).get(key)).strip() for key in keys}
 
-    这次没写地区置信就不分配。认领走和人工相同的记录锁。
-    """
-    if "地区置信" not in (fields or {}):
-        return
-    existing = ""
-    if loaded:
-        existing = _tv(loaded.get("认领人")).strip()
-    try:
-        accounts = _account_rows(_get_users())
-    except Exception as e:
-        print(f"[judge] 读取负责市场失败，未自动认领 {record_id}: {e}")
-        return
-    from app.account_market import claim_assignee
-    assignee = claim_assignee(
-        (fields or {}).get("判型结果"),
-        (fields or {}).get("地区"),
-        (fields or {}).get("地区置信"),
-        accounts,
-        existing,
-    )
-    if not assignee:
-        return
-    try:
-        result = _claim_lead_if_free(record_id, assignee)
-    except Exception as e:
-        print(f"[judge] 自动认领失败 {record_id}: {e}")
-        return
-    if not result.get("ok"):
-        print(f"[judge] 自动认领未写入 {record_id}: {result.get('message') or ''}")
+
+def _signal_library_denial(user_info, fields):
+    """不在当前账号信号库时返回中文错误，在库里返回 None。不写线索。"""
+    from app.account_market import lead_in_signal_library
+    accounts = _account_rows(_get_users())
+    username = str((user_info or {}).get("username") or "").strip()
+    if lead_in_signal_library(_lead_market_view(fields), accounts, username):
+        return None
+    return JSONResponse({"ok": False, "message": "该线索不在你的信号库"}, status_code=403)
 
 
 def _claim_record_lock(record_id: str):
@@ -10316,6 +10321,19 @@ async def api_leads_claim_by_record(record_id: str, req: ClaimByRecordRequest, r
     claimer = _auth_display_name(user_info)
     if not claimer:
         return JSONResponse({"ok": False, "message": "缺少认领人信息"}, status_code=400)
+    fields = _load_lead_fields(record_id)
+    if fields is not None:
+        status = _tv(fields.get("认领状态")).strip()
+        current_claimer = _tv(fields.get("认领人")).strip()
+        feedback = _tv(fields.get("反馈结果")).strip()
+        if not (status == "已认领" or current_claimer or feedback):
+            try:
+                denied = _signal_library_denial(user_info, fields)
+            except Exception as e:
+                print(f"[leads] 读取负责市场失败（{record_id}）: {e}")
+                return JSONResponse({"ok": False, "message": f"读取负责市场失败：{e}"}, status_code=502)
+            if denied:
+                return denied
     try:
         result = _claim_lead_if_free(record_id, claimer)
     except Exception as e:

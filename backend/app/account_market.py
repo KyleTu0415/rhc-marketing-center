@@ -1,10 +1,13 @@
 # -*- coding: utf-8 -*-
-"""账号负责市场。只算该存什么、以及新判型该认领给谁。不访问飞书，不写线索。"""
+"""账号负责市场。只算该存什么、信号库该给谁、补判队列该收谁。不访问飞书，不写线索。"""
 
 MARKET_FIELD = "负责市场"
 MARKET_ORDER = ("TR", "MX")
 MARKET_LABELS = {"TR": "土耳其", "MX": "墨西哥"}
 COUNTRY_MARKET = {"Turkey": "TR", "Mexico": "MX"}
+SIGNAL_VERDICTS = ("直接相关", "待确认", "不相关")
+SIGNAL_CONFIDENCE = ("中", "高", "人工确认")
+NON_SPECIFIC_REGIONS = ("", "未知", "欧洲", "阿拉伯语区", "东欧区")
 DEFAULT_MARKETS = {"Sales_002": "TR", "Sales_003": "MX"}
 ROLE_GROUP_ORDER = ("admin", "sales", "sysadmin")
 ADMIN_USERNAME_FIRST = ("Admin_001", "Admin_002", "Admin_003")
@@ -138,6 +141,86 @@ def claim_assignee(verdict, region, confidence, accounts, existing_claimer=""):
         return ""
     holder = holders[0]
     return str(holder.get("name") or "").strip() or str(holder.get("username") or "").strip()
+
+
+def country_of_region(region):
+    """去掉「其他 - 」这类前缀，只留国家名。国家名里的连字符保留。"""
+    text = str(region or "").strip()
+    parts = text.split(" - ", 1)
+    if len(parts) == 2:
+        return parts[1].strip()
+    return text
+
+
+def _lead_value(lead, key):
+    return str((lead or {}).get(key) or "").strip()
+
+
+def _open_unclaimed_lead(lead):
+    """未认领、未被系统排除，且判型是直接相关、待确认或不相关。"""
+    if _lead_value(lead, "系统排除"):
+        return False
+    if _lead_value(lead, "认领状态") != "未认领":
+        return False
+    if _lead_value(lead, "认领人"):
+        return False
+    return _lead_value(lead, "判型结果") in SIGNAL_VERDICTS
+
+
+def _enabled_market_holders(accounts, code):
+    holders = []
+    for item in accounts or []:
+        row = item or {}
+        if row.get("enabled", True) is False:
+            continue
+        if code not in codes_in_stored(row.get("market")):
+            continue
+        holders.append(row)
+    return holders
+
+
+def signal_library_owner(lead, accounts):
+    """能进信号库时，返回那一个启用中负责人的用户名。否则返回空。"""
+    if not _open_unclaimed_lead(lead):
+        return ""
+    if _lead_value(lead, "地区置信") not in SIGNAL_CONFIDENCE:
+        return ""
+    code = COUNTRY_MARKET.get(country_of_region((lead or {}).get("地区")))
+    if not code:
+        return ""
+    holders = _enabled_market_holders(accounts, code)
+    if len(holders) != 1:
+        return ""
+    return str(holders[0].get("username") or "").strip()
+
+
+def lead_in_signal_library(lead, accounts, username):
+    """当前登录账号就是这个市场唯一的启用中负责人时，线索才在他的信号库里。"""
+    owner = signal_library_owner(lead, accounts)
+    return bool(owner) and owner == str(username or "").strip()
+
+
+def lead_in_region_queue(lead, accounts):
+    """进不了任何销售信号库、仍要人工补判的未认领线索。
+
+    人工确认过的具体国家，如果没有唯一启用中负责人，离开队列，不进信号库。
+    """
+    if not _open_unclaimed_lead(lead):
+        return False
+    if signal_library_owner(lead, accounts):
+        return False
+    confidence = _lead_value(lead, "地区置信")
+    country = country_of_region((lead or {}).get("地区"))
+    if confidence in ("", "低", "无"):
+        return True
+    if country in NON_SPECIFIC_REGIONS:
+        return True
+    return confidence in ("中", "高")
+
+
+def region_skips_exclusion(region):
+    """确认无效时，这些地区只移出线索表，不把域名写入排除名单。"""
+    return country_of_region(region) in NON_SPECIFIC_REGIONS
 
 
 def locked_markets(accounts, username):

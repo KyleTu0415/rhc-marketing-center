@@ -621,7 +621,7 @@ function showAntibotGuide(opts){
     <a class="mail-bind-banner" id="mail-bind-banner" href="config.html?page=email">尚未绑定企业邮箱，部分功能受限 → 去绑定</a>
     <section class="page active" id="page-signals">
     <div class="page-header">
-      <div><h2>商机信号</h2><p>信号库 = 系统自动搜索并打标的待认领客户</p></div>
+      <div><h2>商机信号</h2><p>系统自动分配你负责市场里的待认领客户</p></div>
     </div>
     <div id="all-leads-slot"></div>
     <div class="card">
@@ -3157,9 +3157,10 @@ var myCustomersList=[];
 var publicPoolLoaded=false;
 var myCustomersLoaded=false;
 /* ===== 公海池缓存 & 补搜轮询 ===== */
-var publicPoolCache=null;  // {items: [...], timestamp: Date}
+var publicPoolCache=null;  // {items: [...], timestamp: Date, hasMarket}
+var publicPoolHasMarket=true;
 var poolEpoch=0;
-var POOL_LOCAL_KEY='rhc_public_pool_v1';
+var POOL_LOCAL_KEY='rhc_public_pool_v2';
 var MC_LOCAL_KEY='rhc_my_customers_v1';
 function readLocalCache(key){
   try{ var raw=localStorage.getItem(key); return raw?JSON.parse(raw):null; }catch(e){ return null; }
@@ -3199,12 +3200,14 @@ function loadPublicPool(forceRefresh, _retryAttempt, opts){
   if(!publicPoolCache){
     var storedPool=readLocalCache(POOL_LOCAL_KEY);
     if(storedPool&&storedPool.verdict==='all'&&Array.isArray(storedPool.items)){
-      publicPoolCache={items:storedPool.items,timestamp:storedPool.timestamp||0,verdict:'all'};
+      publicPoolCache={items:storedPool.items,timestamp:storedPool.timestamp||0,verdict:'all',hasMarket:storedPool.hasMarket!==false};
+      publicPoolHasMarket=publicPoolCache.hasMarket;
     }
   }
   var hasPoolCache=!!(publicPoolCache&&publicPoolCache.verdict==='all'&&Array.isArray(publicPoolCache.items));
   if(hasPoolCache){
     publicPoolLeads=publicPoolCache.items;
+    publicPoolHasMarket=publicPoolCache.hasMarket!==false;
     publicPoolLoaded=true;
     renderPublicPool(renderOpt);
     startEnrichmentPolling();
@@ -3228,10 +3231,11 @@ function loadPublicPool(forceRefresh, _retryAttempt, opts){
       if(seq!==publicPoolLoadSeq||epoch!==poolEpoch)return;
       if(!d||d.ok===false)throw new Error('bad payload');
       var items=Array.isArray(d.items)?d.items:(Array.isArray(d)?d:[]);
-      var same=hasPoolCache&&JSON.stringify(publicPoolCache.items)===JSON.stringify(items);
+      publicPoolHasMarket=!(d&&d.has_market===false);
+      var same=hasPoolCache&&publicPoolCache.hasMarket===publicPoolHasMarket&&JSON.stringify(publicPoolCache.items)===JSON.stringify(items);
       publicPoolLeads=items;
       publicPoolLoaded=true;
-      publicPoolCache={items:publicPoolLeads.slice(),timestamp:Date.now(),verdict:'all'};
+      publicPoolCache={items:publicPoolLeads.slice(),timestamp:Date.now(),verdict:'all',hasMarket:publicPoolHasMarket};
       writeLocalCache(POOL_LOCAL_KEY, publicPoolCache);
       if(!same)renderPublicPool(renderOpt);
       startEnrichmentPolling();
@@ -3672,7 +3676,7 @@ function renderPublicPool(opt){
   if(stats)stats.textContent=(!publicPoolLeads.length?'0':String(filtered.length))+' 条';
   var listEmpty=false;
   if(!publicPoolLeads.length){
-    el.innerHTML='<div class="empty-state"><div class="es-title">还没有信号。等系统跑一轮搜索。</div></div>';
+    el.innerHTML='<div class="empty-state"><div class="es-title">'+(publicPoolHasMarket?'暂无待处理信号':'当前账号未分配负责市场')+'</div></div>';
     listEmpty=true;
   }else if(!filtered.length){
     var q=((document.getElementById('public-pool-q')||{}).value||'').trim();
@@ -3843,8 +3847,9 @@ function startEnrichmentPolling(){
             ld['反馈时间']=prev['反馈时间']||'';
           }
         });
+        publicPoolHasMarket=!(d&&d.has_market===false);
         publicPoolLeads=items;
-        publicPoolCache={items:publicPoolLeads.slice(),timestamp:Date.now(),verdict:'all'};
+        publicPoolCache={items:publicPoolLeads.slice(),timestamp:Date.now(),verdict:'all',hasMarket:publicPoolHasMarket};
         renderPublicPool();
         // 有补搜在跑则继续；没有时，仅在手动搜索宽限窗口内继续观察，窗口结束即停
         if(!anyRunning() && Date.now()>enrichmentPollGraceUntil){

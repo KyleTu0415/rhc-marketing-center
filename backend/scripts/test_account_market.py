@@ -11,10 +11,13 @@ from app.account_market import (  # noqa: E402
     accounts_from_read,
     apply_default_markets,
     claim_assignee,
+    lead_in_region_queue,
+    lead_in_signal_library,
     market_for_role,
     plan_account_create,
     plan_account_update,
     locked_markets,
+    region_skips_exclusion,
     sort_accounts,
 )
 
@@ -384,6 +387,131 @@ def test_auto_claim_matches_enabled_market_owner():
     assert claim_assignee("直接相关", "Turkey", "高", accounts, existing_claimer="已有人") == ""
 
 
+def _lead(verdict, region, confidence, claim="未认领", claimer="", excluded=""):
+    return {
+        "判型结果": verdict,
+        "地区": region,
+        "地区置信": confidence,
+        "认领状态": claim,
+        "认领人": claimer,
+        "系统排除": excluded,
+    }
+
+
+def _main_function(name):
+    source = open(
+        os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                     "app", "main.py"),
+        encoding="utf-8").read()
+    tree = ast.parse(source)
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name:
+            return ast.get_source_segment(source, node) or ""
+    raise AssertionError(name)
+
+
+def test_signal_library_follows_enabled_market_owner():
+    accounts = [
+        _row("Sales_002", "甲", "sales", "TR"),
+        _row("Sales_003", "乙", "sales", "MX"),
+        _row("yx", "尹雄", "sales", ""),
+    ]
+    for verdict in ("待确认", "不相关", "直接相关"):
+        for level in ("中", "高"):
+            turkey = _lead(verdict, "Turkey", level)
+            mexico = _lead(verdict, "Mexico", level)
+            assert lead_in_signal_library(turkey, accounts, "Sales_002")
+            assert not lead_in_signal_library(turkey, accounts, "Sales_003")
+            assert not lead_in_signal_library(turkey, accounts, "yx")
+            assert not lead_in_region_queue(turkey, accounts)
+            assert lead_in_signal_library(mexico, accounts, "Sales_003")
+            assert not lead_in_signal_library(mexico, accounts, "yx")
+            assert not lead_in_region_queue(mexico, accounts)
+    prefixed = _lead("待确认", "其他 - Turkey", "高")
+    assert lead_in_signal_library(prefixed, accounts, "Sales_002")
+    assert not lead_in_region_queue(prefixed, accounts)
+    hyphen_name = _lead("待确认", "Guinea-Bissau", "中")
+    assert not lead_in_signal_library(hyphen_name, accounts, "Sales_002")
+    assert lead_in_region_queue(hyphen_name, accounts)
+    for level in ("低", "无", ""):
+        lead = _lead("直接相关", "Turkey", level)
+        assert not lead_in_signal_library(lead, accounts, "Sales_002")
+        assert not lead_in_signal_library(lead, accounts, "yx")
+        assert lead_in_region_queue(lead, accounts)
+    for region in ("欧洲", "未知", "", "阿拉伯语区", "东欧区", "其他 - 未知", "其他 - 欧洲"):
+        lead = _lead("待确认", region, "高")
+        assert not lead_in_signal_library(lead, accounts, "Sales_002")
+        assert lead_in_region_queue(lead, accounts)
+    for level in ("中", "高"):
+        spain = _lead("不相关", "Spain", level)
+        assert not lead_in_signal_library(spain, accounts, "Sales_002")
+        assert not lead_in_signal_library(spain, accounts, "Sales_003")
+        assert not lead_in_signal_library(spain, accounts, "yx")
+        assert lead_in_region_queue(spain, accounts)
+    disabled = [_row("Sales_002", "甲", "sales", "TR", enabled=False), _row("yx", "尹雄", "sales", "")]
+    parked = _lead("直接相关", "Turkey", "高")
+    assert not lead_in_signal_library(parked, disabled, "Sales_002")
+    assert not lead_in_signal_library(parked, disabled, "yx")
+    assert lead_in_region_queue(parked, disabled)
+    both = [
+        _row("Sales_002", "甲", "sales", "TR"),
+        _row("Sales_004", "丙", "admin", "TR,MX"),
+        _row("yx", "尹雄", "sales", ""),
+    ]
+    shared = _lead("待确认", "Turkey", "中")
+    assert not lead_in_signal_library(shared, both, "Sales_002")
+    assert not lead_in_signal_library(shared, both, "Sales_004")
+    assert not lead_in_signal_library(shared, both, "yx")
+    assert lead_in_region_queue(shared, both)
+    manual = _lead("直接相关", "Mexico", "人工确认")
+    assert lead_in_signal_library(manual, accounts, "Sales_003")
+    assert not lead_in_signal_library(manual, accounts, "Sales_002")
+    assert not lead_in_signal_library(manual, accounts, "yx")
+    assert not lead_in_region_queue(manual, accounts)
+    confirmed_spain = _lead("待确认", "Spain", "人工确认")
+    assert not lead_in_signal_library(confirmed_spain, accounts, "Sales_003")
+    assert not lead_in_region_queue(confirmed_spain, accounts)
+    claimed = _lead("直接相关", "Turkey", "高", claimer="甲")
+    claimed["认领状态"] = "已认领"
+    assert not lead_in_signal_library(claimed, accounts, "Sales_002")
+    assert not lead_in_region_queue(claimed, accounts)
+    excluded = _lead("直接相关", "Turkey", "高", excluded="竞品")
+    assert not lead_in_signal_library(excluded, accounts, "Sales_002")
+    assert not lead_in_region_queue(excluded, accounts)
+    assert region_skips_exclusion("")
+    assert region_skips_exclusion("未知")
+    assert region_skips_exclusion("其他 - 未知")
+    assert region_skips_exclusion("欧洲")
+    assert region_skips_exclusion("阿拉伯语区")
+    assert region_skips_exclusion("东欧区")
+    assert not region_skips_exclusion("Turkey")
+    assert not region_skips_exclusion("Spain")
+    assert not region_skips_exclusion("其他 - Mexico")
+    judge = _main_function("_write_judge_fields")
+    assert "_auto_claim_new_judge" not in judge
+    assert "认领人" not in judge
+    assert "认领状态" not in judge
+    assert "反馈结果" not in judge
+    assert "lead_in_signal_library" in _main_function("_filter_public_leads")
+    assert "has_market" in _main_function("api_leads_public")
+    queue = _main_function("api_region_queue")
+    assert "lead_in_region_queue" in queue
+    assert "_reviewer_or_403" in queue
+    confirm = _main_function("api_region_confirm")
+    assert "该线索地区已有结论" not in confirm
+    assert '"认领人": ""' in confirm
+    assert '"反馈结果": ""' in confirm
+    assert 'updates["地区置信"] = "人工确认"' in _main_function("_restore_valid_lead")
+    assert "region_skips_exclusion" in _main_function("_confirm_invalid_lead")
+    denial = _main_function("_signal_library_denial")
+    assert "该线索不在你的信号库" in denial
+    claim_src = _main_function("api_leads_claim_by_record")
+    feedback_src = _main_function("api_lead_feedback")
+    assert claim_src.index("_signal_library_denial") < claim_src.index("_claim_lead_if_free")
+    assert feedback_src.index("已认领线索不再反馈") < feedback_src.index("_signal_library_denial")
+    assert feedback_src.index("_signal_library_denial") < feedback_src.index("_update_leads_record")
+
+
 def test_role_change_keeps_market():
     account = _row("Sales_002", "甲", "sales", "TR")
     result = plan_account_update(account, [account], {"role": "admin"})
@@ -411,5 +539,6 @@ if __name__ == "__main__":
     test_locked_markets_skip_self_and_include_disabled()
     test_admin_market_request_is_market_only()
     test_auto_claim_matches_enabled_market_owner()
+    test_signal_library_follows_enabled_market_owner()
     test_role_change_keeps_market()
     print("ok")
