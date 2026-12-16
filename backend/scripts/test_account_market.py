@@ -110,6 +110,14 @@ def test_admin_roles_store_empty():
     assert market_for_role("sales", "") == ""
 
 
+def test_one_sales_can_hold_both_markets():
+    account = _row("Sales_004", "丙", "sales")
+    result = plan_account_update(account, [account], {"market": ["MX", "TR", "MX"]})
+    assert result["ok"] is True
+    assert result["market"] == "TR,MX"
+    assert result["fields"]["负责市场"] == "TR,MX"
+
+
 def test_second_sales_cannot_take_occupied_market():
     accounts = [
         _row("Sales_002", "甲", "sales", "TR", enabled=False),
@@ -128,6 +136,38 @@ def test_second_sales_cannot_take_occupied_market():
     assert taken_mx["fields"] == {}
     assert "Sales_003" in taken_mx["message"]
     assert "墨西哥" in taken_mx["message"]
+    holder = _row("Sales_002", "甲", "sales", "TR,MX", enabled=False)
+    blocked = plan_account_update(
+        _row("Sales_004", "丙", "sales"), [holder], {"market": "TR,MX"})
+    assert blocked["ok"] is False
+    assert blocked["fields"] == {}
+    assert "土耳其" in blocked["message"]
+    assert "墨西哥" in blocked["message"]
+    partial = plan_account_update(
+        _row("Sales_004", "丙", "sales"),
+        [_row("Sales_002", "甲", "sales", "TR"), _row("Sales_003", "乙", "sales", "MX")],
+        {"market": ["TR", "MX"]})
+    assert partial["ok"] is False
+    assert partial["fields"] == {}
+
+
+def test_market_order_and_illegal_list():
+    account = _row("Sales_004", "丙", "sales")
+    ordered = plan_account_update(account, [account], {"market": "MX, TR"})
+    assert ordered["ok"] is True
+    assert ordered["market"] == "TR,MX"
+    assert ordered["fields"]["负责市场"] == "TR,MX"
+    illegal = plan_account_update(account, [account], {"market": ["TR", "US"]})
+    assert illegal["ok"] is False
+    assert illegal["fields"] == {}
+    assert "US" in illegal["message"]
+    assert market_for_role("sales", ["MX", "TR"]) == "TR,MX"
+    assert market_for_role("admin", "TR,MX") == ""
+    cleared = plan_account_update(
+        _row("Sales_004", "丙", "sales", "TR,MX"), [account], {"market": []})
+    assert cleared["ok"] is True
+    assert cleared["market"] == ""
+    assert cleared["fields"]["负责市场"] == ""
 
 
 def test_illegal_market_rejected():
@@ -171,7 +211,9 @@ if __name__ == "__main__":
     test_read_does_not_change_existing_accounts()
     test_existing_market_not_overwritten()
     test_admin_roles_store_empty()
+    test_one_sales_can_hold_both_markets()
     test_second_sales_cannot_take_occupied_market()
+    test_market_order_and_illegal_list()
     test_illegal_market_rejected()
     test_rename_does_not_change_market()
     test_enabled_only_does_not_clear_market()

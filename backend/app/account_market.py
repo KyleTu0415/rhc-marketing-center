@@ -2,58 +2,75 @@
 """账号负责市场。只算该存什么，不访问飞书，不认领线索。"""
 
 MARKET_FIELD = "负责市场"
-ALLOWED_MARKETS = ("", "TR", "MX")
+MARKET_ORDER = ("TR", "MX")
 MARKET_LABELS = {"TR": "土耳其", "MX": "墨西哥"}
 DEFAULT_MARKETS = {"Sales_002": "TR", "Sales_003": "MX"}
 
 
+def _market_parts(value):
+    if value is None:
+        return []
+    if isinstance(value, (list, tuple)):
+        return list(value)
+    return str(value).split(",")
+
+
+def codes_in_stored(value):
+    """从已保存的文本里取出 TR、MX。不改原字符串，也无法识别的片段忽略。"""
+    found = []
+    for part in _market_parts(value):
+        token = str(part or "").strip().upper()
+        if token in MARKET_ORDER and token not in found:
+            found.append(token)
+    return [code for code in MARKET_ORDER if code in found]
+
+
 def normalize_market_code(value):
-    """只接受空、TR、MX。大小写和首尾空白不算另一种码。"""
-    text = str(value or "").strip().upper()
-    if text in ALLOWED_MARKETS:
-        return text
-    shown = str(value).strip()
-    raise ValueError(f"负责市场只允许空、TR、MX，不能填写「{shown}」")
+    """收成空、TR、MX 或 TR,MX。顺序固定，去掉重复和空格。有无法识别的代码就拒绝。"""
+    found = []
+    for part in _market_parts(value):
+        token = str(part or "").strip().upper()
+        if not token:
+            continue
+        if token not in MARKET_ORDER:
+            shown = str(part).strip()
+            raise ValueError(f"负责市场只允许空、TR、MX，不能填写「{shown}」")
+        if token not in found:
+            found.append(token)
+    return ",".join(code for code in MARKET_ORDER if code in found)
 
 
 def market_for_role(role, market):
-    """业务员保留市场码。系统管理员、管理员和其他角色存成空。非法码先拒绝。"""
+    """业务员保留规范字符串。系统管理员、管理员和其他角色存成空。非法码先拒绝。"""
     code = normalize_market_code(market)
     if str(role or "").strip().lower() != "sales":
         return ""
     return code
 
 
-def _stored_code(value):
-    text = str(value or "").strip()
-    upper = text.upper()
-    if upper in ("TR", "MX"):
-        return upper
-    return text
-
-
-def occupied_message(accounts, username, market_code):
-    """同一个 TR 或 MX 只能在一个用户名上，已停用的也算占用。空市场不冲突。"""
-    if market_code not in ("TR", "MX"):
+def occupied_message(accounts, username, market_value):
+    """每个国家同一时间只能在一个用户名上，已停用的也算占用。空市场不冲突。"""
+    wanted = codes_in_stored(market_value)
+    if not wanted:
         return ""
     owner = str(username or "")
-    for item in accounts or []:
-        other = str((item or {}).get("username") or "")
-        if not other or other == owner:
-            continue
-        if _stored_code((item or {}).get("market")) == market_code:
-            label = MARKET_LABELS[market_code]
-            return f"{label}已被用户名 {other} 占用"
-    return ""
+    messages = []
+    for code in wanted:
+        for item in accounts or []:
+            other = str((item or {}).get("username") or "")
+            if not other or other == owner:
+                continue
+            if code in codes_in_stored((item or {}).get("market")):
+                messages.append(f"{MARKET_LABELS[code]}已被用户名 {other} 占用")
+                break
+    return "；".join(messages)
 
 
 def apply_default_markets(accounts):
     """只给角色为业务员、市场仍为空的 Sales_002、Sales_003 填默认值。已有值不覆盖。"""
     taken = set()
     for item in accounts or []:
-        code = _stored_code((item or {}).get("market"))
-        if code in ("TR", "MX"):
-            taken.add(code)
+        taken.update(codes_in_stored((item or {}).get("market")))
     result = []
     for item in accounts or []:
         row = dict(item or {})
@@ -94,7 +111,7 @@ def plan_account_create(accounts, username, role, changes):
             provisional.append({"username": username, "role": role_key, "market": ""})
             for row in apply_default_markets(provisional):
                 if str(row.get("username") or "") == str(username or ""):
-                    chosen = _stored_code(row.get("market"))
+                    chosen = normalize_market_code(row.get("market"))
                     break
     message = occupied_message(accounts, username, chosen)
     if message:
@@ -112,7 +129,8 @@ def plan_account_update(account, accounts, changes):
     """
     account = account or {}
     changes = dict(changes or {})
-    old_market = _stored_code(account.get("market"))
+    old_market = str(account.get("market") or "").strip()
+    old_canonical = normalize_market_code(",".join(codes_in_stored(old_market)))
     old_role = str(account.get("role") or "").strip().lower()
     username = str(account.get("username") or "")
     fields = {}
@@ -134,13 +152,13 @@ def plan_account_update(account, accounts, changes):
 
     if new_role != "sales":
         resulting = ""
-        if old_market and ("role" in changes or "market" in changes):
+        if old_canonical and ("role" in changes or "market" in changes):
             fields[MARKET_FIELD] = ""
     elif requested is None:
         resulting = old_market
     else:
         resulting = requested
-        if resulting != old_market:
+        if resulting != old_canonical:
             fields[MARKET_FIELD] = resulting
     message = occupied_message(accounts, username, fields.get(MARKET_FIELD, ""))
     if message:

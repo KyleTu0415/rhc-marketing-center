@@ -208,6 +208,8 @@ td.col-url{width:200px;max-width:200px;overflow:hidden}
 .form-group input,.form-group select{width:100%;padding:9px 12px}
 .form-group input:disabled{background:var(--color-border-light);color:var(--color-text-tertiary);cursor:not-allowed}
 .form-hint{font-size:11.5px;color:var(--color-text-tertiary);margin-top:5px;line-height:1.6}
+.acc-market-checks{display:flex;align-items:center;gap:16px;min-height:32px}
+.acc-market-check{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--color-text)}
 
 @media(max-width:860px){
   .sidebar{width:56px;min-width:56px}
@@ -680,12 +682,11 @@ td.col-url{width:200px;max-width:200px;overflow:hidden}
         <div class="form-hint">角色修改后，该用户下次请求即按新角色生效。</div>
       </div>
       <div class="form-group">
-        <label class="form-label" for="acc-market">负责市场</label>
-        <select id="acc-market">
-          <option value="">未分配</option>
-          <option value="TR">土耳其</option>
-          <option value="MX">墨西哥</option>
-        </select>
+        <div class="form-label">负责市场</div>
+        <div id="acc-market-checks" class="acc-market-checks">
+          <label class="acc-market-check"><input type="checkbox" name="acc-market" value="TR"> 土耳其</label>
+          <label class="acc-market-check"><input type="checkbox" name="acc-market" value="MX"> 墨西哥</label>
+        </div>
         <div id="acc-market-locked" class="form-hint" style="display:none">不占市场</div>
         <div class="form-hint" id="acc-market-hint">一个市场只能由一个用户名负责，包括已停用的账号。</div>
       </div>
@@ -1498,23 +1499,54 @@ function loadAccounts(){
     renderAccounts();
   });
 }
+function accountMarketLabels(market){
+  var codes = String(market||'').split(',');
+  var labels = [];
+  var seen = {};
+  for(var i=0;i<codes.length;i++){
+    var code = codes[i].replace(/\s+/g,'').toUpperCase();
+    if(!code || seen[code]) continue;
+    seen[code] = true;
+    if(code==='TR') labels.push('土耳其');
+    else if(code==='MX') labels.push('墨西哥');
+  }
+  labels.sort(function(a,b){ return (a==='土耳其'?0:1)-(b==='土耳其'?0:1); });
+  return labels;
+}
 function accountMarketCell(account){
   if(!account || account.role!=='sales') return '不占市场';
-  if(account.market==='TR') return '土耳其';
-  if(account.market==='MX') return '墨西哥';
-  return '未分配';
+  var labels = accountMarketLabels(account.market);
+  return labels.length ? labels.join('、') : '未分配';
 }
 function syncAccountMarketField(){
   var roleEl = document.getElementById('acc-role');
-  var marketEl = document.getElementById('acc-market');
+  var checks = document.getElementById('acc-market-checks');
   var locked = document.getElementById('acc-market-locked');
   var hint = document.getElementById('acc-market-hint');
-  if(!roleEl || !marketEl) return;
+  if(!roleEl || !checks) return;
   var sales = roleEl.value==='sales';
-  marketEl.style.display = sales ? '' : 'none';
-  marketEl.disabled = !sales;
+  checks.style.display = sales ? '' : 'none';
+  var boxes = checks.querySelectorAll('input[name="acc-market"]');
+  for(var i=0;i<boxes.length;i++) boxes[i].disabled = !sales;
   if(locked) locked.style.display = sales ? 'none' : '';
   if(hint) hint.style.display = sales ? '' : 'none';
+}
+function setAccountMarketChecks(market){
+  var selected = {};
+  accountMarketLabels(market).forEach(function(label){
+    if(label==='土耳其') selected.TR = true;
+    if(label==='墨西哥') selected.MX = true;
+  });
+  var boxes = document.querySelectorAll('#acc-market-checks input[name="acc-market"]');
+  for(var i=0;i<boxes.length;i++) boxes[i].checked = !!selected[boxes[i].value];
+}
+function selectedAccountMarkets(){
+  var markets = [];
+  var boxes = document.querySelectorAll('#acc-market-checks input[name="acc-market"]');
+  for(var i=0;i<boxes.length;i++){
+    if(boxes[i].checked) markets.push(boxes[i].value);
+  }
+  return markets;
 }
 function accountBindCell(username){
   if(!MAILBOX_BINDS || !Object.prototype.hasOwnProperty.call(MAILBOX_BINDS, username)) return '—';
@@ -1582,8 +1614,7 @@ function openAccountModal(recordId){
   pwdInput.placeholder = u ? '留空表示不修改密码' : '请输入登录密码';
   document.getElementById('acc-password-hint').textContent = u ? '留空表示不修改；如需修改请输入新密码（至少 6 位）' : '至少 6 位';
   document.getElementById('acc-role').value = u ? u.role : 'sales';
-  var marketEl = document.getElementById('acc-market');
-  marketEl.value = (u && (u.market==='TR' || u.market==='MX')) ? u.market : '';
+  setAccountMarketChecks(u ? u.market : '');
   syncAccountMarketField();
   document.getElementById('btn-save-account').disabled = false;
   document.getElementById('modal-account').classList.add('show');
@@ -1599,7 +1630,7 @@ function submitAccount(){
   var name = document.getElementById('acc-name').value.trim();
   var password = document.getElementById('acc-password').value;
   var role = document.getElementById('acc-role').value;
-  var market = document.getElementById('acc-market').value;
+  var market = selectedAccountMarkets();
   if(!ACCOUNT_EDITING){
     if(!username){ showToast('请输入用户名','error'); return; }
     if(password.length<6){ showToast('密码至少 6 位','error'); return; }

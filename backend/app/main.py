@@ -727,14 +727,14 @@ class AdminAccountCreate(BaseModel):
     password: str = ""
     name: str = ""
     role: str = "sales"
-    market: Optional[str] = None
+    market: Optional[Any] = None
 
 class AdminAccountUpdate(BaseModel):
     name: Optional[str] = None
     role: Optional[str] = None
     password: Optional[str] = None
     enabled: Optional[bool] = None
-    market: Optional[str] = None
+    market: Optional[Any] = None
 
 @app.get("/api/admin/accounts")
 async def api_admin_accounts_list(request: Request):
