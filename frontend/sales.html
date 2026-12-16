@@ -61,15 +61,19 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 .page-header h2{font-size:18px;font-weight:700;color:var(--color-text);margin:0 0 4px}
 .page-header p{margin:0;font-size:14px;color:var(--color-text-secondary)}
 .page-header-actions{display:flex;align-items:center;gap:12px;flex-shrink:0}
-.pool-card-header{flex-wrap:wrap;align-items:center}
+.pool-card-header{flex-wrap:wrap;align-items:center;position:relative;z-index:3}
 .pool-card-tools{display:flex;align-items:center;justify-content:flex-end;gap:12px;margin-left:auto;flex:1 1 auto;min-width:0;flex-wrap:wrap}
 .pool-card-tools .sig-stats{white-space:nowrap;flex-shrink:0}
 .pool-search-actions{display:flex;align-items:center;gap:12px;flex-shrink:0}
 .pool-market-label{font-size:12px;color:var(--color-text-secondary);display:flex;align-items:center;gap:6px}
 .pool-market-label select{height:28px;border:1px solid var(--color-border);border-radius:6px;background:#fff;padding:0 6px;font-size:12px;color:var(--color-text)}
-.pool-market-picks{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--color-text)}
-.pool-market-picks label{display:inline-flex;align-items:center;gap:4px;cursor:pointer;white-space:nowrap}
-.pool-market-summary{font-size:12px;color:var(--color-text-secondary);white-space:nowrap}
+.pool-market-menu{position:relative;flex-shrink:0}
+.pool-market-menu>button{display:inline-flex;align-items:center;gap:8px}
+.pool-market-menu>button::after{content:'';width:0;height:0;border-left:4px solid transparent;border-right:4px solid transparent;border-top:5px solid currentColor;opacity:.7}
+.pool-market-panel{display:none;position:absolute;top:calc(100% + 4px);left:0;z-index:5;min-width:168px;max-height:220px;overflow-y:auto;padding:4px 0;background:var(--color-surface);border:1px solid var(--color-border);border-radius:8px;box-shadow:0 8px 24px rgba(15,23,42,.12)}
+.pool-market-menu.is-open .pool-market-panel{display:block}
+.pool-market-panel label{display:flex;align-items:center;gap:8px;padding:7px 12px;font-size:12px;color:var(--color-text);cursor:pointer;white-space:nowrap}
+.pool-market-panel label:hover{background:var(--color-primary-xlight)}
 .pool-search-actions:empty{display:none}
 .pool-search-actions .btn{white-space:nowrap}
 .search-progress-line{padding:10px 0 0;font-size:12px;line-height:1.5;color:var(--color-text-secondary)}
@@ -4775,11 +4779,40 @@ function mountAdminSearchCard(){
   if(document.getElementById('search-new-btn')) return;
   var slot=document.getElementById('pool-search-actions');
   if(!slot) return;
-  slot.innerHTML='<div class="pool-market-picks" id="search-market-picks"></div>'
-    +'<span class="pool-market-summary" id="search-market-summary">全部市场</span>'
+  slot.innerHTML='<div class="pool-market-menu" id="search-market-menu">'
+    +'<button type="button" class="btn btn-outline btn-sm" id="search-market-summary" aria-expanded="false" aria-haspopup="true" onclick="toggleSearchMarketMenu(event)">全部市场</button>'
+    +'<div class="pool-market-panel" id="search-market-picks"></div>'
+    +'</div>'
     +'<button class="btn btn-primary btn-sm" id="search-new-btn" onclick="searchNewLeads()">全网搜索</button>'
     +'<button class="btn btn-outline btn-sm" id="reset-search-btn" onclick="resetSearchState()">重置</button>';
+  bindSearchMarketOutside();
   loadSearchMarkets();
+}
+function bindSearchMarketOutside(){
+  if(window._searchMarketOutsideBound) return;
+  window._searchMarketOutsideBound=true;
+  document.addEventListener('click', function(ev){
+    var menu=document.getElementById('search-market-menu');
+    if(!menu||!menu.classList.contains('is-open')) return;
+    if(ev.target&&menu.contains(ev.target)) return;
+    closeSearchMarketMenu();
+  });
+}
+function toggleSearchMarketMenu(ev){
+  if(ev){ ev.preventDefault(); ev.stopPropagation(); }
+  var menu=document.getElementById('search-market-menu');
+  if(!menu) return;
+  var open=!menu.classList.contains('is-open');
+  menu.classList.toggle('is-open', open);
+  var btn=document.getElementById('search-market-summary');
+  if(btn) btn.setAttribute('aria-expanded', open?'true':'false');
+}
+function closeSearchMarketMenu(){
+  var menu=document.getElementById('search-market-menu');
+  if(!menu) return;
+  menu.classList.remove('is-open');
+  var btn=document.getElementById('search-market-summary');
+  if(btn) btn.setAttribute('aria-expanded','false');
 }
 function loadSearchMarkets(){
   var box=document.getElementById('search-market-picks');
@@ -4820,9 +4853,7 @@ function updateSearchMarketSummary(){
     el.textContent='未选市场';
     return;
   }
-  var names=[];
-  checked.forEach(function(node){ names.push(node.getAttribute('data-name')||node.value); });
-  el.textContent=names.join('、');
+  el.textContent='已选 '+checked.length+' 个市场';
 }
 function checkedSearchMarkets(){
   var codes=[];
