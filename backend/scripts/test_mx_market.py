@@ -19,10 +19,16 @@ from app.judge.country_fingerprint import (
 )
 from app.judge.judge_v30 import Judge
 from app.judge.markets import (
+    SearchMarketError,
+    configured_market_codes,
+    configured_markets,
     load_market,
     market_path,
+    normalize_market_code,
+    plan_search_markets,
     planned_search_terms,
     search_params,
+    search_selection_key,
     serp_query_params,
 )
 
@@ -250,6 +256,79 @@ def test_country_marks():
     assert country_fn("https://clinic.com.tr") == "Turkey"
 
 
+def _function_source(name):
+    source = open(MAIN_PATH, encoding="utf-8").read()
+    tree = ast.parse(source)
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name:
+            return ast.get_source_segment(source, node) or ""
+    raise AssertionError(name)
+
+
+def test_search_markets_do_not_fall_back_to_turkey():
+    assert normalize_market_code("") == "TR"
+    assert normalize_market_code("未知") == "TR"
+    for selected in (None, [], "", [""]):
+        try:
+            plan_search_markets(selected)
+        except SearchMarketError as exc:
+            assert "土耳其" not in str(exc)
+        else:
+            raise AssertionError(repr(selected))
+    assert plan_search_markets(["MX", "TR"]) == ["TR", "MX"]
+    assert search_selection_key(["MX", "TR"]) == "TR,MX"
+    assert search_selection_key(["TR"]) == "TR"
+    assert search_selection_key(["MX", "TR"]) != search_selection_key(["TR"])
+    for selected in (["ZZ"], ["MX", "ZZ"], ["MX", ""]):
+        try:
+            plan_search_markets(selected)
+        except SearchMarketError as exc:
+            assert "本次搜索已取消" in str(exc)
+        else:
+            raise AssertionError(repr(selected))
+    codes = configured_market_codes()
+    assert codes[:2] == ["TR", "MX"]
+    listed = configured_markets()
+    assert [item["code"] for item in listed][:2] == ["TR", "MX"]
+    assert listed[0]["name"] == "土耳其"
+    assert listed[1]["name"] == "墨西哥"
+    search_src = _function_source("api_leads_search")
+    assert "plan_search_markets" in search_src
+    assert "markets_key" in search_src
+    assert "normalize_market_code(_search_results_cache" not in search_src
+    job_src = _function_source("_run_lead_search_job")
+    assert "for code in codes" in job_src
+    assert "market_codes" in job_src
+    store_src = _function_source("_store_searched_leads")
+    assert "prior_leads" in store_src
+    assert "market_code=market_code" in store_src
+
+
+def test_scheduled_search_omits_market_list():
+    source = open(MAIN_PATH, encoding="utf-8").read()
+    tree = ast.parse(source)
+    fn = None
+    for node in tree.body:
+        if isinstance(node, ast.AsyncFunctionDef) and node.name == "_scheduled_leads_search":
+            fn = node
+    assert fn is not None
+    found = False
+    for node in ast.walk(fn):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        name = func.attr if isinstance(func, ast.Attribute) else (func.id if isinstance(func, ast.Name) else "")
+        if name != "to_thread":
+            continue
+        assert node.args and isinstance(node.args[0], ast.Name)
+        assert node.args[0].id == "_run_lead_search"
+        assert len(node.args) == 2
+        assert isinstance(node.args[1], ast.Constant) and node.args[1].value == 30
+        assert node.keywords == []
+        found = True
+    assert found
+
+
 def _load_tld_country():
     """只取出 main.py 里的后缀表和识别函数，不导入 main。"""
     tree = ast.parse(open(MAIN_PATH, encoding="utf-8").read())
@@ -274,4 +353,6 @@ if __name__ == "__main__":
     test_empty_local_company_does_not_use_turkey()
     test_preview_stays_on_turkey()
     test_country_marks()
+    test_search_markets_do_not_fall_back_to_turkey()
+    test_scheduled_search_omits_market_list()
     print("ok")

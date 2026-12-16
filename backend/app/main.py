@@ -4597,6 +4597,20 @@ def _search_locale(market_code=None):
     return search_params(load_market(market_code))
 
 
+def _market_phase(market_code, text):
+    """进度仍是一条。指定了市场时，阶段里写上这个市场的名字。"""
+    if not market_code:
+        return text
+    try:
+        from app.judge.markets import market_label
+        label = market_label(market_code)
+    except Exception:
+        label = ""
+    if not label:
+        return text
+    return f"{label}：{text}"
+
+
 def _serpapi_search(query: str, num: int = 10, start: int = 0, timeout: int = 20, locale=None) -> list:
     """SerpAPI Google 搜索。返回 [{title, url, snippet}]。异常不吞。"""
     import urllib.parse as _up
@@ -7033,7 +7047,8 @@ def _run_lead_search(max_results: int = 30, custom_queries: Optional[list] = Non
     deep_search_triggered = False
     try:
         _lead_search_job["total_queries"] = max_queries
-        _lead_search_job["phase"] = "正在全网搜索买家线索…"
+        _lead_search_job["done_queries"] = 0
+        _lead_search_job["phase"] = _market_phase(market_code, "正在全网搜索买家线索…")
     except Exception:
         pass
     # 熔断/免费回退/硬超时控制
@@ -7385,8 +7400,10 @@ class LeadSearchRequest(BaseModel):
     queries: Optional[list] = None
     # 仅管理员：充值后「强制跑一轮」——先复位 Brave 熔断再搜
     force_run: Optional[bool] = False
-    # 本轮市场。空值仍是土耳其。正式判型跟这一轮走，已有线索的再次判型不看它。
+    # 校准路径仍用单个市场。空值在 normalize_market_code 里仍是土耳其。
     market: Optional[str] = None
+    # 全网搜索复选框。空列表和无法识别的代码整次拒绝，不会改跑土耳其。
+    markets: Optional[list] = None
 
 
 @app.get("/api/leads/search/status")
@@ -7438,8 +7455,21 @@ async def api_admin_reset_search(request: Request):
         "phase": "", "done_queries": 0, "total_queries": 0,
         "result": None, "error": "", "ts": 0.0,
     }
-    _search_results_cache = {"ts": 0.0, "data": None, "query": "", "total": 0}
+    _search_results_cache = {"ts": 0.0, "data": None, "query": "", "total": 0, "markets_key": ""}
     return {"ok": True, "message": "搜索状态已重置，可以重新搜索"}
+
+
+@app.get("/api/leads/search/markets")
+async def api_leads_search_markets(request: Request):
+    """全网搜索的复选框。选项来自已配置的市场文件，顺序是 TR、MX，其后是新增文件。"""
+    token = _get_token_from_request(request)
+    user_info = _verify_token(token) if token else None
+    if not user_info:
+        return JSONResponse({"ok": False, "message": "未登录或登录已过期"}, status_code=401)
+    if canonical_role(user_info.get("role")) not in MANAGER_ROLES:
+        return JSONResponse({"ok": False, "message": "搜索仅管理员可用"}, status_code=403)
+    from app.judge.markets import configured_markets
+    return {"ok": True, "items": configured_markets()}
 
 
 @app.post("/api/leads/search")
@@ -7456,11 +7486,10 @@ async def api_leads_search(request: Request, req: Optional[LeadSearchRequest] = 
     if canonical_role(user_info.get("role")) not in MANAGER_ROLES:
         return JSONResponse({"ok": False, "message": "搜索仅管理员可用"}, status_code=403)
 
-    from app.judge.markets import normalize_market_code
+    from app.judge.markets import SearchMarketError, normalize_market_code, plan_search_markets
     max_results = 30
     force_refresh = False
     custom_queries = None
-    market_code = normalize_market_code(req.market if req else None)
     if req:
         max_results = min(req.max_results or 30, 2000)
         force_refresh = req.force_refresh or False
@@ -7479,11 +7508,29 @@ async def api_leads_search(request: Request, req: Optional[LeadSearchRequest] = 
             if _brave_breaker.get("open"):
                 reset_brave_breaker()
 
+    if custom_queries is not None:
+        # 校准仍按单个市场。空市场继续走原来的土耳其默认。
+        market_codes = [normalize_market_code(req.market if req else None)]
+    else:
+        present = _request_fields_set(req) if req is not None else set()
+        if req is not None and "markets" in present:
+            selected = req.markets
+        elif req is not None and "market" in present and str(req.market or "").strip():
+            selected = [req.market]
+        else:
+            return JSONResponse({"ok": False, "message": "请至少选择一个市场"}, status_code=400)
+        try:
+            market_codes = plan_search_markets(selected)
+        except SearchMarketError as exc:
+            return JSONResponse({"ok": False, "message": str(exc)}, status_code=400)
+    selection_key = ",".join(market_codes)
+
     # 30 秒内已有结果且未强制刷新：直接命中缓存，无需启动后台任务（自定义 query 不走缓存）
+    # 缓存键是这次勾选的市场组合。TR,MX 不能命中只搜过 TR 的结果。
     now = time.time()
-    cached_market = normalize_market_code(_search_results_cache.get("market"))
+    cached_key = str(_search_results_cache.get("markets_key") or "")
     if not force_refresh and custom_queries is None \
-            and market_code == cached_market \
+            and selection_key == cached_key \
             and _search_results_cache["data"] is not None \
             and now - _search_results_cache["ts"] < _SEARCH_CACHE_TTL:
         return {"ok": True, "status": "finished", "items": _search_results_cache["data"],
@@ -7500,13 +7547,14 @@ async def api_leads_search(request: Request, req: Optional[LeadSearchRequest] = 
     round_id = _search_round
     _lead_search_job.update({
         "running": True, "searching": True, "status": "running", "round": round_id,
-        "phase": "正在全网搜索买家线索…", "done_queries": 0, "total_queries": 0,
+        "phase": _market_phase(market_codes[0], "正在全网搜索买家线索…"),
+        "done_queries": 0, "total_queries": 0,
         "result": None, "error": "", "ts": time.time(),
     })
     threading.Thread(target=_run_lead_search_job,
                      args=(max_results,),
                      kwargs={"custom_queries": custom_queries, "round_id": round_id,
-                             "market_code": market_code},
+                             "market_codes": market_codes},
                      daemon=True).start()
     return {"ok": True, "status": "started",
             "message": "搜索已开始，请稍候查看结果"}
@@ -8211,10 +8259,121 @@ def _start_judge_background(lead_records, market_code=None):
         kwargs={"market_code": market_code}, daemon=True).start()
 
 
+def _store_searched_leads(raw_leads, market_code, prior_leads, round_id):
+    """去重并写入。后面的市场同时避开库里的线索和本轮前面刚写入的线索。
+
+    同一个网站只留一条。新线索用这个市场自己的判型文件。
+    """
+    search_diag = getattr(raw_leads, "_search_diag", None) or {}
+    _lead_search_job["searching"] = False
+    _lead_search_job["phase"] = _market_phase(market_code, "正在去重、评分并写入线索表…")
+    if search_diag.get("drop_samples"):
+        threading.Thread(
+            target=_persist_drop_logs, args=(search_diag, round_id),
+            daemon=True).start()
+    try:
+        existing_leads = _fetch_leads(force_refresh=True)
+    except Exception:
+        existing_leads = []
+    existing_leads = list(existing_leads) + list(prior_leads or [])
+    new_leads = _drop_excluded_search_leads(raw_leads)
+    new_leads = _dedup_with_existing_leads(new_leads, existing_leads)
+    new_leads, domain_dropped = _drop_duplicate_domain_leads(new_leads, existing_leads)
+    tid = _ensure_leads_table()
+    now_iso = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S")
+    leads_with_record_ids = []
+    company_count = 0
+    for lead in new_leads:
+        _pt_init = _rule_guess_page_type(
+            lead.get("website", ""), lead.get("page_title", ""), lead.get("page_snippet", ""))
+        _bt_init = _rule_guess_buyer_type(
+            lead.get("website", ""), lead.get("page_title", ""), lead.get("page_snippet", ""))
+        _pt_init, _bt_init = _apply_host_page_override(
+            _pt_init, _bt_init, lead.get("website", ""))
+        if _pt_init == "company":
+            company_count += 1
+        lead["入池时间"] = now_iso
+        fields = {
+            "线索标题": f"{lead.get('company_name', '')}（{lead.get('country', '')}）",
+            "商机类型": "渠道动态",
+            "公司/机构": lead.get("company_name", ""),
+            "摘要": (lead.get("ai_suggestion", "") or "")[:2000],
+            "来源": lead.get("source", "DuckDuckGo搜索")[:200],
+            "搜索来源": lead.get("website", ""),
+            "地区": lead.get("country", "") or "未知",
+            "发布日期": now_iso[:10],
+            "认领状态": "未认领",
+            "认领人": "",
+            "认领时间": "",
+            "状态": "跟进中",
+            "联系邮箱": "",
+            "跟进备注": "",
+            "邮箱来源": "",
+            "补搜状态": "未补搜",
+            "官网": "",
+            "行业": "",
+            "邮箱格式": "",
+            "决策人": "",
+            "LinkedIn": "",
+            "进口记录": "",
+            "入池时间": now_iso,
+            "页面类型": _pt_init,
+            "买家类型": _bt_init,
+            "电话": lead.get("phone", "") or "",
+        }
+        _ex_local = _local_exclude_reason(lead)
+        if _ex_local:
+            fields["系统排除"] = _ex_local
+            lead["_system_excluded"] = _ex_local
+        try:
+            resp = _feishu_api(
+                "POST",
+                f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records",
+                {"fields": fields})
+            record_id = resp.get("data", {}).get("record", {}).get("record_id", "")
+            lead["_record_id"] = record_id
+            leads_with_record_ids.append(lead)
+        except Exception as we:
+            print(f"[search] 写入线索表失败: {we}")
+    _invalidate_leads_cache()
+    _start_judge_background([
+        {
+            "record_id": lead.get("_record_id"),
+            "官网": lead.get("website") or "",
+            "联系邮箱": "",
+            "公司/机构": lead.get("company_name") or "",
+        }
+        for lead in leads_with_record_ids if lead.get("_record_id")
+    ], market_code=market_code)
+    return {
+        "new_leads": new_leads,
+        "domain_dropped": domain_dropped,
+        "written": leads_with_record_ids,
+        "company_count": company_count,
+        "diag": search_diag,
+    }
+
+
+def _merge_search_diags(diags):
+    """多市场合成一份诊断。空结果原因看整轮，不看最后一个市场。"""
+    rows = [item for item in diags or [] if item]
+    if not rows:
+        return {}
+    merged = dict(rows[-1])
+    merged["raw_results"] = sum(int(item.get("raw_results") or 0) for item in rows)
+    merged["raw_count"] = sum(int(item.get("raw_count") or item.get("raw_results") or 0) for item in rows)
+    query_list = []
+    for item in rows:
+        query_list.extend(item.get("query_list") or [])
+    merged["query_list"] = query_list
+    merged["queries"] = len(query_list) or sum(int(item.get("queries") or 0) for item in rows)
+    return merged
+
+
 def _run_lead_search_job(max_results: int = 30, custom_queries: Optional[list] = None,
-                         round_id: int = 0, market_code=None):
+                         round_id: int = 0, market_code=None, market_codes=None):
     """后台执行完整搜索管线（全网搜索→去重→写入飞书→启动判型）。
-    全程把进度/结果写入 _lead_search_job，供状态接口轮询；不向调用方抛异常。
+    一次点击只跑一轮。勾选的市场按已排好的顺序串行，进度仍是一条。
     round_id：轮次代号，过期轮次只更新飞书、不写全局状态，避免与新轮串台。"""
     global _search_in_progress
     global _search_task_started_at, _search_task_t0
@@ -8235,108 +8394,40 @@ def _run_lead_search_job(max_results: int = 30, custom_queries: Optional[list] =
     domain_dropped = 0
     coze_leads = []  # 评分线程已停用，不再占用搜索锁
     try:
+        if market_codes is not None:
+            codes = list(market_codes)
+            if not codes:
+                raise RuntimeError("请至少选择一个市场")
+        else:
+            codes = [market_code] if market_code else [None]
         _lead_search_job["searching"] = True
-        _lead_search_job["phase"] = "正在全网搜索买家线索…"
-
-        # 1) 执行基础搜索（本函数已在后台线程中，直接同步调用）
-        _lead_search_job["searching"] = True
-        _lead_search_job["phase"] = "正在全网搜索买家线索…"
-        raw_leads = _run_lead_search(
-            max_results, custom_queries=custom_queries, market_code=market_code)
-        # 搜索耗时较长：若期间已启动更新一轮，则本轮作废，只保留已写飞书的数据，不碰全局结果
-        if _stale():
-            print(f"[search] 轮次{round_id}已过期（当前{_current()}），放弃全局结果写入")
-            return
-        search_diag = getattr(raw_leads, "_search_diag", None) or {}
-        _lead_search_job["searching"] = False
-        _lead_search_job["phase"] = "正在去重、评分并写入线索表…"
-
-        # P2：丢弃明细异步落飞书「搜索丢弃日志」（best-effort，不阻塞搜索/不占用锁时间）
-        if search_diag.get("drop_samples"):
-            threading.Thread(
-                target=_persist_drop_logs, args=(search_diag, round_id),
-                daemon=True).start()
-
-        # 2) 与已有线索去重
-        try:
-            existing_leads = _fetch_leads(force_refresh=True)
-        except Exception:
-            existing_leads = []
-        new_leads = _drop_excluded_search_leads(raw_leads)
-        new_leads = _dedup_with_existing_leads(new_leads, existing_leads)
-        dedup_done = True
-        new_leads, domain_dropped = _drop_duplicate_domain_leads(new_leads, existing_leads)
-
-        # 3) 写入飞书线索表（补搜状态=未补搜），记录record_id供后台补搜使用
-        tid = _ensure_leads_table()
-        now_iso = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S")
-        leads_with_record_ids = []
-        _company_count = 0  # 规则初判为 company 主体的新线索数（供 stats 体检）
-        _rule_finalized_count = 0  # 评分已停用，不再按三档送 Coze
-        for lead in new_leads:
-            _pt_init = _rule_guess_page_type(
-                lead.get("website", ""), lead.get("page_title", ""), lead.get("page_snippet", ""))
-            _bt_init = _rule_guess_buyer_type(
-                lead.get("website", ""), lead.get("page_title", ""), lead.get("page_snippet", ""))
-            _pt_init, _bt_init = _apply_host_page_override(
-                _pt_init, _bt_init, lead.get("website", ""))
-            if _pt_init == "company":
-                _company_count += 1
-            lead["入池时间"] = now_iso
-            fields = {
-                "线索标题": f"{lead.get('company_name', '')}（{lead.get('country', '')}）",
-                "商机类型": "渠道动态",
-                "公司/机构": lead.get("company_name", ""),
-                "摘要": (lead.get("ai_suggestion", "") or "")[:2000],
-                "来源": lead.get("source", "DuckDuckGo搜索")[:200],
-                "搜索来源": lead.get("website", ""),
-                "地区": lead.get("country", "") or "未知",
-                "发布日期": now_iso[:10],
-                "认领状态": "未认领",
-                "认领人": "",
-                "认领时间": "",
-                "状态": "跟进中",
-                "联系邮箱": "",
-                "跟进备注": "",
-                "邮箱来源": "",
-                "补搜状态": "未补搜",
-                "官网": "",
-                "行业": "",
-                "邮箱格式": "",
-                "决策人": "",
-                "LinkedIn": "",
-                "进口记录": "",
-                "入池时间": now_iso,
-                # 页面/买家类型先用规则粗判写初值，Coze 返回后由 AI 覆盖
-                "页面类型": _pt_init,
-                "买家类型": _bt_init,
-                "电话": lead.get("phone", "") or "",
-            }
-            # 判型角色此时还没有，这里只可能命中标题和官网。角色两条在判型回写时补。
-            _ex_local = _local_exclude_reason(lead)
-            if _ex_local:
-                fields["系统排除"] = _ex_local
-                lead["_system_excluded"] = _ex_local
-            try:
-                resp = _feishu_api(
-                    "POST",
-                    f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records",
-                    {"fields": fields})
-                record_id = resp.get("data", {}).get("record", {}).get("record_id", "")
-                lead["_record_id"] = record_id
-                leads_with_record_ids.append(lead)
-            except Exception as we:
-                print(f"[search] 写入线索表失败: {we}")
-        _invalidate_leads_cache()
-        _start_judge_background([
-            {
-                "record_id": lead.get("_record_id"),
-                "官网": lead.get("website") or "",
-                "联系邮箱": "",
-                "公司/机构": lead.get("company_name") or "",
-            }
-            for lead in leads_with_record_ids if lead.get("_record_id")
-        ], market_code=market_code)
+        _lead_search_job["phase"] = _market_phase(codes[0] if codes else None, "正在全网搜索买家线索…")
+        diags = []
+        _company_count = 0
+        _rule_finalized_count = 0
+        search_diag = {}
+        # 一次点击只这一轮。市场按调用方排好的顺序跑，后一个避开前面刚写入的网站。
+        for code in codes:
+            if _stale():
+                print(f"[search] 轮次{round_id}已过期（当前{_current()}），放弃全局结果写入")
+                return
+            _lead_search_job["searching"] = True
+            raw = _run_lead_search(
+                max_results,
+                custom_queries=custom_queries if len(codes) == 1 else None,
+                market_code=code)
+            if _stale():
+                print(f"[search] 轮次{round_id}已过期（当前{_current()}），放弃全局结果写入")
+                return
+            raw_leads.extend(raw)
+            stored = _store_searched_leads(raw, code, new_leads, round_id)
+            dedup_done = True
+            new_leads.extend(stored["new_leads"])
+            leads_with_record_ids.extend(stored["written"])
+            domain_dropped += int(stored["domain_dropped"] or 0)
+            _company_count += int(stored["company_count"] or 0)
+            diags.append(stored["diag"])
+        search_diag = _merge_search_diags(diags)
         _lead_search_job["phase"] = "搜索完成，正在判型"
 
         # 4) 为每条新线索自动创建消息通知（后台线程，不阻塞返回）
@@ -8385,7 +8476,8 @@ def _run_lead_search_job(max_results: int = 30, custom_queries: Optional[list] =
             return
         _search_results_cache["data"] = new_leads
         _search_results_cache["ts"] = time.time()
-        _search_results_cache["market"] = market_code
+        _search_results_cache["markets_key"] = ",".join(code for code in codes if code)
+        _search_results_cache["market"] = _search_results_cache["markets_key"]
 
         # 统计
         a_count = sum(1 for l in new_leads if l.get("confidence") == "A")

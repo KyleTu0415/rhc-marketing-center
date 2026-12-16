@@ -67,6 +67,9 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 .pool-search-actions{display:flex;align-items:center;gap:12px;flex-shrink:0}
 .pool-market-label{font-size:12px;color:var(--color-text-secondary);display:flex;align-items:center;gap:6px}
 .pool-market-label select{height:28px;border:1px solid var(--color-border);border-radius:6px;background:#fff;padding:0 6px;font-size:12px;color:var(--color-text)}
+.pool-market-picks{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--color-text)}
+.pool-market-picks label{display:inline-flex;align-items:center;gap:4px;cursor:pointer;white-space:nowrap}
+.pool-market-summary{font-size:12px;color:var(--color-text-secondary);white-space:nowrap}
 .pool-search-actions:empty{display:none}
 .pool-search-actions .btn{white-space:nowrap}
 .search-progress-line{padding:10px 0 0;font-size:12px;line-height:1.5;color:var(--color-text-secondary)}
@@ -4772,12 +4775,61 @@ function mountAdminSearchCard(){
   if(document.getElementById('search-new-btn')) return;
   var slot=document.getElementById('pool-search-actions');
   if(!slot) return;
-  slot.innerHTML='<label class="pool-market-label">市场 <select id="search-market">'
-    +'<option value="TR" selected>土耳其</option>'
-    +'<option value="MX">墨西哥</option>'
-    +'</select></label>'
+  slot.innerHTML='<div class="pool-market-picks" id="search-market-picks"></div>'
+    +'<span class="pool-market-summary" id="search-market-summary">全部市场</span>'
     +'<button class="btn btn-primary btn-sm" id="search-new-btn" onclick="searchNewLeads()">全网搜索</button>'
     +'<button class="btn btn-outline btn-sm" id="reset-search-btn" onclick="resetSearchState()">重置</button>';
+  loadSearchMarkets();
+}
+function loadSearchMarkets(){
+  var box=document.getElementById('search-market-picks');
+  if(!box) return;
+  fetch('/api/leads/search/markets',{headers:authHeaders(),cache:'no-store'})
+    .then(function(r){ return r.json().then(function(d){ return {status:r.status,data:d||{}}; }); })
+    .then(function(res){
+      var items=(res.data&&res.data.items)||[];
+      if(res.status!==200||!(res.data&&res.data.ok)||!items.length){
+        box.innerHTML='';
+        updateSearchMarketSummary();
+        return;
+      }
+      box.innerHTML=items.map(function(item){
+        var code=esc(item.code||'');
+        var name=esc(item.name||item.code||'');
+        return '<label><input type="checkbox" name="search-market" value="'+code+'" data-name="'+name+'" checked>'+name+'</label>';
+      }).join('');
+      box.onchange=updateSearchMarketSummary;
+      updateSearchMarketSummary();
+    })
+    .catch(function(){ updateSearchMarketSummary(); });
+}
+function updateSearchMarketSummary(){
+  var all=document.querySelectorAll('#search-market-picks input[name="search-market"]');
+  var checked=document.querySelectorAll('#search-market-picks input[name="search-market"]:checked');
+  var el=document.getElementById('search-market-summary');
+  if(!el) return;
+  if(all.length&&checked.length===all.length){
+    el.textContent='全部市场';
+    return;
+  }
+  if(checked.length===1){
+    el.textContent=checked[0].getAttribute('data-name')||checked[0].value;
+    return;
+  }
+  if(!checked.length){
+    el.textContent='未选市场';
+    return;
+  }
+  var names=[];
+  checked.forEach(function(node){ names.push(node.getAttribute('data-name')||node.value); });
+  el.textContent=names.join('、');
+}
+function checkedSearchMarkets(){
+  var codes=[];
+  document.querySelectorAll('#search-market-picks input[name="search-market"]:checked').forEach(function(node){
+    if(node.value) codes.push(node.value);
+  });
+  return codes;
 }
 function searchNewLeads() {
   var btn = document.getElementById('search-new-btn');
@@ -4814,12 +4866,10 @@ function searchNewLeads() {
   // 1) 启动后台搜索任务（立即返回）。部署重启窗口可能连接被拒/502/503，自动重连最多 5 次
   var START_MAX_RETRY=5, START_GAP=3000, startAttempt=0;
   function startSearch(){
-    var marketSel=document.getElementById('search-market');
-    var market=marketSel&&marketSel.value?marketSel.value:'TR';
     fetch('/api/leads/search', {
       method:'POST',
       headers:{'Authorization':'Bearer '+token,'Content-Type':'application/json'},
-      body:JSON.stringify({target_markets:['南美','非洲','欧洲','东南亚'], industry:'veterinary', limit:10, market:market})
+      body:JSON.stringify({target_markets:['南美','非洲','欧洲','东南亚'], industry:'veterinary', limit:10, markets:checkedSearchMarkets()})
     })
     .then(function(r){
       // 5xx：服务重启中，可重试；401/4xx/2xx 正常解析业务响应

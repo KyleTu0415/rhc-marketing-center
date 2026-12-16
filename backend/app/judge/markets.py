@@ -29,8 +29,12 @@ _MARKET_ALIASES = {
 }
 
 
+class SearchMarketError(ValueError):
+    """勾选的市场不能开搜。不会改成土耳其。"""
+
+
 def normalize_market_code(code):
-    """空值和认不出的代码都当作土耳其。"""
+    """空值和认不出的代码都当作土耳其。全网搜索的复选框不要走这里。"""
     text = str(code or "").strip()
     if not text:
         return DEFAULT_MARKET
@@ -40,6 +44,81 @@ def normalize_market_code(code):
     if text in _MARKET_ALIASES:
         return _MARKET_ALIASES[text]
     return DEFAULT_MARKET
+
+
+def _known_market_code(code):
+    """只认已配置的市场。空值和认不出的代码返回空，不改成土耳其。"""
+    text = str(code or "").strip()
+    if not text:
+        return ""
+    upper = text.upper()
+    if upper in _MARKET_ALIASES:
+        found = _MARKET_ALIASES[upper]
+    elif text in _MARKET_ALIASES:
+        found = _MARKET_ALIASES[text]
+    else:
+        return ""
+    if found not in _MARKET_FILES:
+        return ""
+    return found
+
+
+def configured_market_codes():
+    """已配置市场的代码。TR、MX 在前，以后新增的文件排在后面。"""
+    head = [code for code in ("TR", "MX") if code in _MARKET_FILES]
+    tail = [code for code in _MARKET_FILES if code not in head]
+    return head + tail
+
+
+def configured_markets():
+    """供页面画复选框。名称来自各市场文件，不写死国家清单。"""
+    items = []
+    for code in configured_market_codes():
+        data = load_market(code)
+        items.append({"code": code, "name": str((data or {}).get("name") or code)})
+    return items
+
+
+def market_label(code):
+    """进度文案用的市场名。认不出就返回空。"""
+    key = _known_market_code(code)
+    if not key:
+        return ""
+    data = load_market(key)
+    return str((data or {}).get("name") or key)
+
+
+def plan_search_markets(selected):
+    """勾选了哪些市场就跑哪些，并按配置顺序排列。
+
+    空选择、空代码、无法识别的代码都拒绝整次请求，不会变成土耳其。
+    """
+    if isinstance(selected, str):
+        items = [selected]
+    elif isinstance(selected, (list, tuple)):
+        items = list(selected)
+    else:
+        raise SearchMarketError("请至少选择一个市场")
+    if not items:
+        raise SearchMarketError("请至少选择一个市场")
+    texts = [str(item or "").strip() for item in items]
+    if not any(texts):
+        raise SearchMarketError("请至少选择一个市场")
+    chosen = []
+    for text in texts:
+        code = _known_market_code(text)
+        if not code:
+            raise SearchMarketError(f"无法识别的市场「{text or '空'}」，本次搜索已取消")
+        if code not in chosen:
+            chosen.append(code)
+    if not chosen:
+        raise SearchMarketError("请至少选择一个市场")
+    return [code for code in configured_market_codes() if code in chosen]
+
+
+def search_selection_key(codes):
+    """30 秒缓存按这次勾选的组合区分。含土耳其也不等于只搜土耳其。"""
+    return ",".join(plan_search_markets(codes))
 
 
 def market_path(code=None):
