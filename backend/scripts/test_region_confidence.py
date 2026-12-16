@@ -108,6 +108,32 @@ def test_confidence_only_when_collected():
     check("collected run writes confidence", written["地区置信"] == "高" and written["地区"] == "Turkey")
 
 
+def test_spanish_language_does_not_pick_spain():
+    for html in ('<html lang="es"><body>equipo</body></html>', '<html lang="es-ES">'):
+        hits = collect_fingerprint_hits(html, "https://example.com/")
+        check("es lang writes no country", hits["lang"] == "")
+        result = assess_region(hits)
+        check("es lang leaves country empty", result["chosen"] == "" and result["confidence"] == "无")
+    locale = collect_fingerprint_hits(
+        '<html lang="en"><meta property="og:locale" content="es_ES"></html>',
+        "https://example.com/")
+    check("og locale es-ES writes no country", locale["meta"] == "")
+    mx = collect_fingerprint_hits('<html lang="es-MX">', "https://example.com/")
+    check("es-MX is still Mexico", mx["lang"] == "Mexico")
+    path_hits = collect_fingerprint_hits(
+        '<html lang="en">', "https://example.com/contacto")
+    check("contacto writes no country", path_hits["path"] == "")
+    empty = assess_region(path_hits)
+    check("contacto leaves country empty", empty["chosen"] == "" and empty["confidence"] == "无")
+    spain = collect_fingerprint_hits(
+        '<html lang="es"><footer>Madrid, Spain</footer></html>',
+        "https://example.com/contacto")
+    check("footer Spain is still Spain", spain["footer"] == "Spain" and spain["lang"] == "" and spain["path"] == "")
+    phone = collect_fingerprint_hits(
+        '<html lang="es"><a href="tel:+34 91 000 00 00">x</a></html>')
+    check("+34 is still Spain", phone["phone"] == "Spain")
+
+
 def test_fingerprint_order_unchanged():
     html = '<html lang="tr"><a href="tel:+49 30 111 22 33">x</a></html>'
     country, source = resolve_country_fingerprints(html, "https://example.de/")
@@ -125,5 +151,6 @@ if __name__ == "__main__":
     test_same_path_counts_once()
     test_manual_confirm_not_overwritten()
     test_confidence_only_when_collected()
+    test_spanish_language_does_not_pick_spain()
     test_fingerprint_order_unchanged()
     print("ALL PASS")

@@ -13,6 +13,8 @@ from app.judge.country_fingerprint import (
     _calling_country,
     _from_footer,
     _from_lang,
+    assess_region,
+    collect_fingerprint_hits,
     resolve_country_fingerprints,
 )
 from app.judge.judge_v30 import Judge
@@ -122,7 +124,6 @@ def test_mexico_search_plan():
     assert "hergom-medical.com" not in turkey_blacklist
     assert market.get("local_domains") == [
         "beracahmedica.mx",
-        "desego.com",
         "veteris.mx",
         "catalogomedico.mx",
         "xrgmed.com.mx",
@@ -204,8 +205,12 @@ def test_preview_stays_on_turkey():
 def test_country_marks():
     assert _from_lang('<html lang="es-MX">') == "Mexico"
     assert _from_lang("<html lang='es-mx'>") == "Mexico"
-    assert _from_lang('<html lang="es">') == "Spain"
-    assert _from_lang('<html lang="es-ES">') == "Spain"
+    assert _from_lang('<html lang="es">') == ""
+    assert _from_lang('<html lang="es-ES">') == ""
+    for html in ('<html lang="es">', '<html lang="es-ES">'):
+        bare = assess_region(collect_fingerprint_hits(html, "https://laciudadmedica.com/"))
+        assert bare["chosen"] == ""
+        assert bare["confidence"] == "无"
 
     footer = '<html lang="en"><footer>Av. Reforma, Ciudad de México</footer></html>'
     assert _from_footer(footer, whole_if_bare=False) == "Mexico"
@@ -222,11 +227,22 @@ def test_country_marks():
     assert country == "Mexico"
     assert source == "phone"
 
-    spain_html = '<html lang="en"><body>contacto</body></html>'
+    contacto_html = '<html lang="es"><body>contacto</body></html>'
     country, source = resolve_country_fingerprints(
-        spain_html, "https://example.com/contacto")
-    assert country == "Spain"
-    assert source == "path"
+        contacto_html, "https://laciudadmedica.com/contacto")
+    assert country == ""
+    assert source == ""
+    contacto = assess_region(collect_fingerprint_hits(
+        contacto_html, "https://laciudadmedica.com/contacto"))
+    assert contacto["chosen"] == ""
+    assert contacto["confidence"] == "无"
+
+    tr_hits = collect_fingerprint_hits(
+        '<html lang="tr"><body>Clinic</body></html>', "https://example.com/")
+    tr_only = assess_region(tr_hits)
+    assert tr_hits["lang"] == "Turkey"
+    assert tr_only["chosen"] == "Turkey"
+    assert tr_only["confidence"] == "低"
 
     country_fn = _load_tld_country()
     assert country_fn("https://vet.mx") == "Mexico"

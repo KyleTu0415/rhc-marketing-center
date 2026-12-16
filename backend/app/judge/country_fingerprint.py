@@ -44,11 +44,11 @@ CALLING_CODE_COUNTRY = {
     "95": "Myanmar",
 }
 
-# html lang 主语言。en 不映射。ar / ru 不是单一国家。
+# html lang 主语言。en、es 不映射。ar / ru 不是单一国家。
+# es-MX 在 _from_lang 里单独记为 Mexico，不从这里用前两位 es 推出 Spain。
 _LANG_MARKET = {
     "tr": "Turkey",
     "de": "Germany",
-    "es": "Spain",
     "fr": "France",
     "it": "Italy",
     "pt": "Portugal",
@@ -142,12 +142,12 @@ _COUNTRY_NAMES = (
     ("UK", "UK"),
 )
 
-# 现有联系页路径里，能单独指出语言的几条。/contact、/about 不加。
+# 现有联系页路径里，能单独指出语言的几条。/contact、/about、/contacto 不加。
+# contacto 在墨西哥网站里也用，不能据此写成 Spain。
 _PATH_RULES = (
     ("contactez-nous", "France"),
     ("impressum", "Germany"),
     ("contatti", "Italy"),
-    ("contacto", "Spain"),
     ("kontakt", "Germany"),
 )
 
@@ -216,9 +216,11 @@ def _from_lang(html):
     # en_US 是 CMS 默认语言，不代表注册地。
     if token == "en_us":
         return ""
-    # 单独的 es 仍是西班牙。只有带墨西哥地区的 es-MX 记为 Mexico。
+    # es-MX 是墨西哥。单独的 es、es-ES 和 en 一样，语言本身不写国家。
     if token == "es_mx":
         return "Mexico"
+    if token in ("es", "es_es"):
+        return ""
     return _LANG_MARKET.get(token[:2], "")
 
 
@@ -254,7 +256,8 @@ def _from_meta(html):
         elif name == "og:locale" and not locale:
             token = content.casefold().replace("-", "_")
             # en_US 是 CMS 默认 locale，视为没有这条证据。
-            if token == "en_us" or token.startswith("en_us_"):
+            # es、es-ES 同样不写国家。es-MX 继续走后面的国家码。
+            if token in ("en_us", "es", "es_es") or token.startswith(("en_us_", "es_es_")):
                 continue
             parts = re.split(r"[_-]", content)
             if len(parts) >= 2:
