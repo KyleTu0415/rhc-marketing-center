@@ -818,9 +818,12 @@ async def api_admin_account_update(record_id: str, req: AdminAccountUpdate, requ
     user_info = _verify_token(token) if token else None
     if not user_info:
         return JSONResponse({"ok": False, "message": "未登录或登录已过期"}, status_code=401)
-    denied = _require_role(user_info, ("sysadmin",), "仅系统管理员可修改账号")
-    if denied:
-        return denied
+    from app.account_market import market_edit_guard
+    actor = canonical_role(user_info.get("role"))
+    guard = market_edit_guard(actor, _request_fields_set(req))
+    if not guard["ok"]:
+        status = 400 if actor in MANAGER_ROLES else 403
+        return JSONResponse({"ok": False, "message": guard["message"]}, status_code=status)
 
     try:
         target_uname, target_user = _find_user_by_record_id(record_id)
@@ -884,7 +887,8 @@ async def api_admin_account_update(record_id: str, req: AdminAccountUpdate, requ
                 "market": current.get("market") or "",
             },
             _account_rows(users_now),
-            update_changes)
+            update_changes,
+            actor)
         if not decision["ok"]:
             return JSONResponse({"ok": False, "message": decision["message"]}, status_code=400)
         for key, value in decision["fields"].items():

@@ -214,7 +214,6 @@ button.acc-market-tag{border:none;cursor:pointer;font-family:inherit}
 .acc-market-check{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--color-text)}
 .acc-market-check.is-locked{color:var(--color-text-tertiary)}
 .acc-market-check.is-locked input{cursor:not-allowed}
-.acc-market-occupied{margin-left:2px}
 .modal-card.modal-market{max-width:360px}
 
 @media(max-width:860px){
@@ -581,7 +580,7 @@ button.acc-market-tag{border:none;cursor:pointer;font-family:inherit}
 
       <div class="perm-notice" id="accounts-readonly-notice" style="display:none">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-        <div>仅系统管理员可修改账号</div>
+        <div>仅系统管理员可新增、编辑、停用和删除账号。管理员也可以修改负责市场。</div>
       </div>
 
       <div class="card">
@@ -707,12 +706,10 @@ button.acc-market-tag{border:none;cursor:pointer;font-family:inherit}
         <label class="acc-market-check" data-market="TR">
           <input type="checkbox" name="acc-market-pick" value="TR">
           <span>土耳其</span>
-          <span class="acc-market-occupied" hidden>已被占用</span>
         </label>
         <label class="acc-market-check" data-market="MX">
           <input type="checkbox" name="acc-market-pick" value="MX">
           <span>墨西哥</span>
-          <span class="acc-market-occupied" hidden>已被占用</span>
         </label>
       </div>
     </div>
@@ -1413,6 +1410,11 @@ function canManageConfig(){
 function canWriteAccounts(){
   return !!(CURRENT_USER && CURRENT_USER.role==='sysadmin');
 }
+function canEditAccountMarket(){
+  var role = CURRENT_USER && CURRENT_USER.role;
+  if(role==='viewer') role = 'admin';
+  return role==='sysadmin' || role==='admin';
+}
 function applyConfigAccess(){
   var role = CURRENT_USER && CURRENT_USER.role;
   var sales = role==='sales';
@@ -1543,13 +1545,6 @@ function accountMarketCodes(market){
   if(found.MX) ordered.push('MX');
   return ordered;
 }
-function accountCanHoldMarket(account){
-  if(!account) return false;
-  var role = String(account.role||'').toLowerCase();
-  if(role==='viewer') role = 'admin';
-  if(role==='sales') return true;
-  return account.username==='Sales_001' && role==='admin';
-}
 function shownAccountMarket(account){
   if(!account) return '';
   var pending = Object.prototype.hasOwnProperty.call(ACCOUNT_MARKET_PENDING, account.record_id)
@@ -1561,7 +1556,6 @@ function accountMarketTag(text, tone, recordId, clickable){
   return '<button type="button" class="tag '+tone+' acc-market-tag" onclick="openAccountMarket(\''+recordId+'\')">'+escHtml(text)+'</button>';
 }
 function accountMarketCell(account, clickable){
-  if(!accountCanHoldMarket(account)) return '不占市场';
   var codes = accountMarketCodes(shownAccountMarket(account));
   var html = '<span class="acc-market-tags">';
   if(!codes.length){
@@ -1653,7 +1647,7 @@ function renderAccounts(){
       + '<td class="acc-name">'+nameCell+'</td>'
       + '<td>'+escHtml(a.username)+'</td>'
       + '<td class="col-mid">'+roleTag(a.role)+'</td>'
-      + '<td class="col-mid">'+accountMarketCell(a, writeAcc && !marketPending)+'</td>'
+      + '<td class="col-mid">'+accountMarketCell(a, canEditAccountMarket() && !marketPending)+'</td>'
       + '<td class="col-mid">'+accountBindCell(a.username)+'</td>'
       + '<td class="col-mid">'+statusTag+'</td>'
       + '<td class="col-ops">'+actions+'</td>'
@@ -1735,13 +1729,13 @@ function submitAccount(){
 
 var ACCOUNT_MARKET_RECORD = null;
 function openAccountMarket(recordId){
-  if(!canWriteAccounts()) return;
+  if(!canEditAccountMarket()) return;
   if(Object.prototype.hasOwnProperty.call(ACCOUNT_MARKET_PENDING, recordId)) return;
   var account = null;
   for(var i=0;i<ACCOUNT_LIST.length;i++){
     if(ACCOUNT_LIST[i].record_id===recordId){ account = ACCOUNT_LIST[i]; break; }
   }
-  if(!account || !accountCanHoldMarket(account)) return;
+  if(!account) return;
   ACCOUNT_MARKET_RECORD = recordId;
   var selected = {};
   accountMarketCodes(account.market).forEach(function(code){ selected[code] = true; });
@@ -1756,8 +1750,6 @@ function openAccountMarket(recordId){
     if(!label) continue;
     if(taken) label.classList.add('is-locked');
     else label.classList.remove('is-locked');
-    var note = label.querySelector('.acc-market-occupied');
-    if(note) note.hidden = !taken;
   }
   var btn = document.getElementById('btn-save-account-market');
   if(btn) btn.disabled = false;

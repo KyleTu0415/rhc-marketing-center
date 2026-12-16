@@ -5,7 +5,6 @@ MARKET_FIELD = "负责市场"
 MARKET_ORDER = ("TR", "MX")
 MARKET_LABELS = {"TR": "土耳其", "MX": "墨西哥"}
 DEFAULT_MARKETS = {"Sales_002": "TR", "Sales_003": "MX"}
-SALES_001 = "Sales_001"
 ROLE_GROUP_ORDER = ("admin", "sales", "sysadmin")
 ADMIN_USERNAME_FIRST = ("Admin_001", "Admin_002", "Admin_003")
 
@@ -50,20 +49,23 @@ def _role_key(role):
     return key
 
 
-def can_hold_market(username, role):
-    """业务员可以负责市场。用户名正好是 Sales_001 且角色仍是管理员时也可以。"""
-    role_key = _role_key(role)
-    if role_key == "sales":
-        return True
-    return str(username or "") == SALES_001 and role_key == "admin"
-
-
 def market_for_role(role, market, username=""):
-    """能负责市场的账号保留规范字符串。其他角色存成空。非法码先拒绝。"""
-    code = normalize_market_code(market)
-    if not can_hold_market(username, role):
-        return ""
-    return code
+    """任何角色都保留规范字符串。非法码先拒绝。"""
+    del role, username
+    return normalize_market_code(market)
+
+
+def market_edit_guard(actor_role, fields):
+    """系统管理员可改账号。管理员只能单独提交 market，多带别的字段就整次拒绝。"""
+    role = _role_key(actor_role)
+    present = set(fields or [])
+    if role == "sysadmin":
+        return {"ok": True, "message": ""}
+    if role != "admin":
+        return {"ok": False, "message": "仅系统管理员可修改账号"}
+    if present != {"market"}:
+        return {"ok": False, "message": "管理员只能单独修改负责市场"}
+    return {"ok": True, "message": ""}
 
 
 def sort_accounts(accounts):
@@ -175,28 +177,27 @@ def plan_account_create(accounts, username, role, changes):
     return {"ok": True, "message": "", "market": chosen}
 
 
-def plan_account_update(account, accounts, changes):
+def plan_account_update(account, accounts, changes, actor_role="sysadmin"):
     """算出这次要写入的字段。
 
     changes 里没有 market 时不改负责市场。
-    只有 enabled 时不写负责市场。
-    角色改成不能负责市场的角色时清空负责市场。
-    Sales_001 仍是管理员时，改姓名不清空。
+    改角色、改姓名、停用和启用都不清空负责市场。
+    管理员只能单独提交 market，多带别的字段则整次拒绝。
     冲突或非法市场码时 ok 为假，fields 为空，调用方不要保存。
     """
     account = account or {}
     changes = dict(changes or {})
     old_market = str(account.get("market") or "").strip()
     old_canonical = normalize_market_code(",".join(codes_in_stored(old_market)))
-    old_role = str(account.get("role") or "").strip().lower()
     username = str(account.get("username") or "")
+    gate = market_edit_guard(actor_role, changes.keys())
+    if not gate["ok"]:
+        return {"ok": False, "message": gate["message"], "fields": {}, "market": old_market}
     fields = {}
-    new_role = old_role
     if "name" in changes:
         fields["姓名"] = changes.get("name")
     if "role" in changes:
-        new_role = str(changes.get("role") or "").strip().lower()
-        fields["角色"] = new_role
+        fields["角色"] = str(changes.get("role") or "").strip().lower()
     if "enabled" in changes:
         fields["启用"] = "是" if changes.get("enabled") else "否"
 
@@ -207,11 +208,7 @@ def plan_account_update(account, accounts, changes):
         except ValueError as exc:
             return {"ok": False, "message": str(exc), "fields": {}, "market": old_market}
 
-    if not can_hold_market(username, new_role):
-        resulting = ""
-        if old_canonical and ("role" in changes or "market" in changes):
-            fields[MARKET_FIELD] = ""
-    elif requested is None:
+    if requested is None:
         resulting = old_market
     else:
         resulting = requested

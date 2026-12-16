@@ -104,10 +104,20 @@ def test_existing_market_not_overwritten():
     assert found["Sales_003"]["market"] == "TR"
 
 
-def test_admin_roles_store_empty():
-    assert market_for_role("admin", "TR") == ""
-    assert market_for_role("sysadmin", "MX") == ""
-    assert market_for_role("viewer", "TR") == ""
+def test_admin_and_sysadmin_can_save_market():
+    admin = _row("Admin_001", "甲", "admin")
+    saved = plan_account_update(admin, [admin], {"market": "TR"}, actor_role="admin")
+    assert saved["ok"] is True
+    assert saved["market"] == "TR"
+    assert saved["fields"]["负责市场"] == "TR"
+    sysadmin = _row("ella", "Ella", "sysadmin")
+    saved_sys = plan_account_update(sysadmin, [sysadmin], {"market": "TR"})
+    assert saved_sys["ok"] is True
+    assert saved_sys["market"] == "TR"
+    assert saved_sys["fields"]["负责市场"] == "TR"
+    assert market_for_role("admin", "TR") == "TR"
+    assert market_for_role("sysadmin", "MX") == "MX"
+    assert market_for_role("viewer", "TR") == "TR"
     assert market_for_role("sales", "MX") == "MX"
     assert market_for_role("sales", "") == ""
 
@@ -164,7 +174,7 @@ def test_market_order_and_illegal_list():
     assert illegal["fields"] == {}
     assert "US" in illegal["message"]
     assert market_for_role("sales", ["MX", "TR"]) == "TR,MX"
-    assert market_for_role("admin", "TR,MX") == ""
+    assert market_for_role("admin", "TR,MX") == "TR,MX"
     cleared = plan_account_update(
         _row("Sales_004", "丙", "sales", "TR,MX"), [account], {"market": []})
     assert cleared["ok"] is True
@@ -257,14 +267,14 @@ def test_sales_001_admin_can_save_market():
     assert created["market"] == ""
     assert plan_account_create([], "Sales_001", "sales", {})["market"] == ""
     admin = _row("Admin_001", "乙", "admin")
-    blocked_admin = plan_account_update(admin, [admin], {"market": "TR"})
-    assert blocked_admin["ok"] is True
-    assert blocked_admin["market"] == ""
-    assert blocked_admin["fields"].get("负责市场", "") == ""
-    assert market_for_role("admin", "TR", "Admin_001") == ""
+    saved_admin = plan_account_update(admin, [admin], {"market": "TR"}, actor_role="admin")
+    assert saved_admin["ok"] is True
+    assert saved_admin["market"] == "TR"
+    assert saved_admin["fields"]["负责市场"] == "TR"
+    assert market_for_role("admin", "TR", "Admin_001") == "TR"
     assert market_for_role("admin", "TR", "Sales_001") == "TR"
-    assert market_for_role("sysadmin", "MX", "Sales_001") == ""
-    assert market_for_role("admin", "TR", "sales_001") == ""
+    assert market_for_role("sysadmin", "MX", "Sales_001") == "MX"
+    assert market_for_role("admin", "TR", "sales_001") == "TR"
     holder = _row("Sales_001", "甲", "admin", "TR", enabled=False)
     other = plan_account_update(
         _row("Sales_002", "丙", "sales"),
@@ -291,13 +301,13 @@ def test_sales_001_admin_can_save_market():
     assert toggled["ok"] is True
     assert toggled["market"] == "MX"
     assert toggled["fields"] == {"启用": "否"}
-    cleared = plan_account_update(
+    kept_role = plan_account_update(
         _row("Sales_001", "甲", "admin", "TR"),
         [holder],
         {"role": "sysadmin"})
-    assert cleared["ok"] is True
-    assert cleared["market"] == ""
-    assert cleared["fields"]["负责市场"] == ""
+    assert kept_role["ok"] is True
+    assert kept_role["market"] == "TR"
+    assert "负责市场" not in kept_role["fields"]
 
 
 def test_locked_markets_skip_self_and_include_disabled():
@@ -310,12 +320,47 @@ def test_locked_markets_skip_self_and_include_disabled():
     assert locked_markets([disabled, other], "Sales_002") == []
 
 
-def test_non_sales_role_clears_market():
+def test_admin_market_request_is_market_only():
+    account = _row("Sales_004", "丙", "sales", "MX")
+    only = plan_account_update(account, [account], {"market": "TR"}, actor_role="admin")
+    assert only["ok"] is True
+    assert only["market"] == "TR"
+    assert only["fields"] == {"负责市场": "TR"}
+    for extra in ({"role": "sales"}, {"enabled": False}, {"name": "新名字"}, {"password": "secret1"}):
+        changes = {"market": "TR"}
+        changes.update(extra)
+        rejected = plan_account_update(account, [account], changes, actor_role="admin")
+        assert rejected["ok"] is False
+        assert rejected["fields"] == {}
+        assert rejected["market"] == "MX"
+    taken = plan_account_update(
+        _row("Admin_002", "乙", "admin"),
+        [_row("Sales_002", "甲", "sales", "TR", enabled=False), _row("Admin_002", "乙", "admin")],
+        {"market": "TR"},
+        actor_role="admin")
+    assert taken["ok"] is False
+    assert taken["fields"] == {}
+    assert "土耳其" in taken["message"]
+    source = open(
+        os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                     "app", "main.py"),
+        encoding="utf-8").read()
+    tree = ast.parse(source)
+    update = None
+    for node in tree.body:
+        if isinstance(node, ast.AsyncFunctionDef) and node.name == "api_admin_account_update":
+            update = node
+    segment = ast.get_source_segment(source, update)
+    assert "market_edit_guard" in segment
+
+
+def test_role_change_keeps_market():
     account = _row("Sales_002", "甲", "sales", "TR")
     result = plan_account_update(account, [account], {"role": "admin"})
     assert result["ok"] is True
-    assert result["market"] == ""
-    assert result["fields"]["负责市场"] == ""
+    assert result["market"] == "TR"
+    assert "负责市场" not in result["fields"]
+    assert result["fields"]["角色"] == "admin"
 
 
 if __name__ == "__main__":
@@ -324,7 +369,7 @@ if __name__ == "__main__":
     test_create_sales_002_without_market_gets_tr()
     test_read_does_not_change_existing_accounts()
     test_existing_market_not_overwritten()
-    test_admin_roles_store_empty()
+    test_admin_and_sysadmin_can_save_market()
     test_one_sales_can_hold_both_markets()
     test_second_sales_cannot_take_occupied_market()
     test_market_order_and_illegal_list()
@@ -334,5 +379,6 @@ if __name__ == "__main__":
     test_accounts_sorted_by_role_group_then_username()
     test_sales_001_admin_can_save_market()
     test_locked_markets_skip_self_and_include_disabled()
-    test_non_sales_role_clears_market()
+    test_admin_market_request_is_market_only()
+    test_role_change_keeps_market()
     print("ok")
