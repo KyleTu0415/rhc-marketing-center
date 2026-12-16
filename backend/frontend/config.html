@@ -208,12 +208,14 @@ td.col-url{width:200px;max-width:200px;overflow:hidden}
 .form-group input,.form-group select{width:100%;padding:9px 12px}
 .form-group input:disabled{background:var(--color-border-light);color:var(--color-text-tertiary);cursor:not-allowed}
 .form-hint{font-size:11.5px;color:var(--color-text-tertiary);margin-top:5px;line-height:1.6}
+.acc-market-tags{display:inline-flex;align-items:center;justify-content:center;gap:6px}
+button.acc-market-tag{border:none;cursor:pointer;font-family:inherit}
 .acc-market-checks{display:flex;align-items:center;gap:16px;min-height:32px}
 .acc-market-check{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--color-text)}
-.acc-market-btn{border:none;background:none;padding:2px 4px;border-radius:var(--radius-sm);color:var(--color-primary);font-weight:600;cursor:pointer;font-size:13px}
-.acc-market-btn:hover{background:var(--color-primary-xlight)}
-.acc-market-error{color:var(--color-danger);font-size:12px;line-height:1.6;margin-bottom:10px}
-.modal-card.modal-market{max-width:320px}
+.acc-market-check.is-locked{color:var(--color-text-tertiary)}
+.acc-market-check.is-locked input{cursor:not-allowed}
+.acc-market-occupied{margin-left:2px}
+.modal-card.modal-market{max-width:360px}
 
 @media(max-width:860px){
   .sidebar{width:56px;min-width:56px}
@@ -701,10 +703,17 @@ td.col-url{width:200px;max-width:200px;overflow:hidden}
       </button>
     </div>
     <div class="modal-body">
-      <div id="account-market-error" class="acc-market-error" style="display:none"></div>
       <div class="acc-market-checks">
-        <label class="acc-market-check"><input type="checkbox" name="acc-market-pick" value="TR"> 土耳其</label>
-        <label class="acc-market-check"><input type="checkbox" name="acc-market-pick" value="MX"> 墨西哥</label>
+        <label class="acc-market-check" data-market="TR">
+          <input type="checkbox" name="acc-market-pick" value="TR">
+          <span>土耳其</span>
+          <span class="acc-market-occupied" hidden>已被占用</span>
+        </label>
+        <label class="acc-market-check" data-market="MX">
+          <input type="checkbox" name="acc-market-pick" value="MX">
+          <span>墨西哥</span>
+          <span class="acc-market-occupied" hidden>已被占用</span>
+        </label>
       </div>
     </div>
     <div class="modal-footer">
@@ -930,6 +939,7 @@ var CURRENT_USER = null;       // {username, role, name}
 var ACCOUNT_LIST = [];         // 最新账号列表
 var ACCOUNT_EDITING = null;    // 正在编辑的 record_id（null=新增）
 var ACCOUNT_TOGGLE_PENDING = {}; // record_id -> {target:bool}，请求未返回前盖住列表里的旧状态
+var ACCOUNT_MARKET_PENDING = {}; // record_id -> {market}，确认后先显示刚选的标签，返回后再落定
 
 function accAuthHeaders(){
   var token = localStorage.getItem('rhc_auth_token');
@@ -1480,9 +1490,15 @@ function accountToggleInFlight(){
   }
   return false;
 }
+function accountMarketInFlight(){
+  for(var id in ACCOUNT_MARKET_PENDING){
+    if(Object.prototype.hasOwnProperty.call(ACCOUNT_MARKET_PENDING, id)) return true;
+  }
+  return false;
+}
 function loadAccounts(){
   var tbody = document.getElementById('accounts-tbody');
-  if(!accountToggleInFlight()){
+  if(!accountToggleInFlight() && !accountMarketInFlight()){
     tbody.innerHTML = '<tr><td class="cell-empty" colspan="7">正在加载账号…</td></tr>';
   }
   var accountsP = fetch('/api/admin/accounts',{headers:accAuthHeaders()})
@@ -1515,19 +1531,17 @@ function loadAccounts(){
     renderAccounts();
   });
 }
-function accountMarketLabels(market){
-  var codes = String(market||'').split(',');
-  var labels = [];
-  var seen = {};
-  for(var i=0;i<codes.length;i++){
-    var code = codes[i].replace(/\s+/g,'').toUpperCase();
-    if(!code || seen[code]) continue;
-    seen[code] = true;
-    if(code==='TR') labels.push('土耳其');
-    else if(code==='MX') labels.push('墨西哥');
+function accountMarketCodes(market){
+  var parts = String(market||'').split(',');
+  var found = {};
+  for(var i=0;i<parts.length;i++){
+    var code = parts[i].replace(/\s+/g,'').toUpperCase();
+    if(code==='TR' || code==='MX') found[code] = true;
   }
-  labels.sort(function(a,b){ return (a==='土耳其'?0:1)-(b==='土耳其'?0:1); });
-  return labels;
+  var ordered = [];
+  if(found.TR) ordered.push('TR');
+  if(found.MX) ordered.push('MX');
+  return ordered;
 }
 function accountCanHoldMarket(account){
   if(!account) return false;
@@ -1536,12 +1550,43 @@ function accountCanHoldMarket(account){
   if(role==='sales') return true;
   return account.username==='Sales_001' && role==='admin';
 }
-function accountMarketCell(account){
+function shownAccountMarket(account){
+  if(!account) return '';
+  var pending = Object.prototype.hasOwnProperty.call(ACCOUNT_MARKET_PENDING, account.record_id)
+    ? ACCOUNT_MARKET_PENDING[account.record_id] : null;
+  return pending ? pending.market : (account.market||'');
+}
+function accountMarketTag(text, tone, recordId, clickable){
+  if(!clickable) return '<span class="tag '+tone+'">'+escHtml(text)+'</span>';
+  return '<button type="button" class="tag '+tone+' acc-market-tag" onclick="openAccountMarket(\''+recordId+'\')">'+escHtml(text)+'</button>';
+}
+function accountMarketCell(account, clickable){
   if(!accountCanHoldMarket(account)) return '不占市场';
-  var labels = accountMarketLabels(account.market);
-  var text = labels.length ? labels.join('、') : '未分配';
-  if(!canWriteAccounts()) return escHtml(text);
-  return '<button type="button" class="acc-market-btn" onclick="openAccountMarket(\''+account.record_id+'\')">'+escHtml(text)+'</button>';
+  var codes = accountMarketCodes(shownAccountMarket(account));
+  var html = '<span class="acc-market-tags">';
+  if(!codes.length){
+    html += accountMarketTag('未分配', 'tag-gray', account.record_id, clickable);
+  }else{
+    for(var i=0;i<codes.length;i++){
+      if(codes[i]==='TR') html += accountMarketTag('土耳其', 'tag-primary', account.record_id, clickable);
+      else html += accountMarketTag('墨西哥', 'tag-info', account.record_id, clickable);
+    }
+  }
+  return html + '</span>';
+}
+function lockedMarketCodes(username){
+  var locked = [];
+  ['TR','MX'].forEach(function(code){
+    for(var i=0;i<ACCOUNT_LIST.length;i++){
+      var other = ACCOUNT_LIST[i];
+      if(!other || !other.username || other.username===username) continue;
+      if(accountMarketCodes(shownAccountMarket(other)).indexOf(code)>=0){
+        locked.push(code);
+        break;
+      }
+    }
+  });
+  return locked;
 }
 function compareAccounts(a, b){
   function group(role){
@@ -1585,6 +1630,7 @@ function renderAccounts(){
     var isSelf = CURRENT_USER && a.username===CURRENT_USER.username;
     var pending = Object.prototype.hasOwnProperty.call(ACCOUNT_TOGGLE_PENDING, a.record_id)
       ? ACCOUNT_TOGGLE_PENDING[a.record_id] : null;
+    var marketPending = Object.prototype.hasOwnProperty.call(ACCOUNT_MARKET_PENDING, a.record_id);
     var shownEnabled = pending ? !!pending.target : !!a.enabled;
     var statusTag = shownEnabled
       ? '<span class="tag tag-success">启用中</span>'
@@ -1607,7 +1653,7 @@ function renderAccounts(){
       + '<td class="acc-name">'+nameCell+'</td>'
       + '<td>'+escHtml(a.username)+'</td>'
       + '<td class="col-mid">'+roleTag(a.role)+'</td>'
-      + '<td class="col-mid">'+accountMarketCell(a)+'</td>'
+      + '<td class="col-mid">'+accountMarketCell(a, writeAcc && !marketPending)+'</td>'
       + '<td class="col-mid">'+accountBindCell(a.username)+'</td>'
       + '<td class="col-mid">'+statusTag+'</td>'
       + '<td class="col-ops">'+actions+'</td>'
@@ -1690,6 +1736,7 @@ function submitAccount(){
 var ACCOUNT_MARKET_RECORD = null;
 function openAccountMarket(recordId){
   if(!canWriteAccounts()) return;
+  if(Object.prototype.hasOwnProperty.call(ACCOUNT_MARKET_PENDING, recordId)) return;
   var account = null;
   for(var i=0;i<ACCOUNT_LIST.length;i++){
     if(ACCOUNT_LIST[i].record_id===recordId){ account = ACCOUNT_LIST[i]; break; }
@@ -1697,14 +1744,21 @@ function openAccountMarket(recordId){
   if(!account || !accountCanHoldMarket(account)) return;
   ACCOUNT_MARKET_RECORD = recordId;
   var selected = {};
-  accountMarketLabels(account.market).forEach(function(label){
-    if(label==='土耳其') selected.TR = true;
-    if(label==='墨西哥') selected.MX = true;
-  });
+  accountMarketCodes(account.market).forEach(function(code){ selected[code] = true; });
+  var locked = {};
+  lockedMarketCodes(account.username).forEach(function(code){ locked[code] = true; });
   var boxes = document.querySelectorAll('#modal-account-market input[name="acc-market-pick"]');
-  for(var j=0;j<boxes.length;j++) boxes[j].checked = !!selected[boxes[j].value];
-  var err = document.getElementById('account-market-error');
-  if(err){ err.style.display = 'none'; err.textContent = ''; }
+  for(var j=0;j<boxes.length;j++){
+    var taken = !!locked[boxes[j].value];
+    boxes[j].disabled = taken;
+    boxes[j].checked = !taken && !!selected[boxes[j].value];
+    var label = boxes[j].closest('label');
+    if(!label) continue;
+    if(taken) label.classList.add('is-locked');
+    else label.classList.remove('is-locked');
+    var note = label.querySelector('.acc-market-occupied');
+    if(note) note.hidden = !taken;
+  }
   var btn = document.getElementById('btn-save-account-market');
   if(btn) btn.disabled = false;
   document.getElementById('modal-account-market').classList.add('show');
@@ -1714,51 +1768,50 @@ function closeAccountMarketModal(){
   if(modal) modal.classList.remove('show');
   ACCOUNT_MARKET_RECORD = null;
 }
-function showAccountMarketError(message){
-  var err = document.getElementById('account-market-error');
-  if(!err) return;
-  err.textContent = message || '操作失败';
-  err.style.display = '';
-}
 function submitAccountMarket(){
   if(!ACCOUNT_MARKET_RECORD) return;
   var recordId = ACCOUNT_MARKET_RECORD;
+  if(Object.prototype.hasOwnProperty.call(ACCOUNT_MARKET_PENDING, recordId)) return;
   var markets = [];
   var boxes = document.querySelectorAll('#modal-account-market input[name="acc-market-pick"]');
   for(var i=0;i<boxes.length;i++){
-    if(boxes[i].checked) markets.push(boxes[i].value);
+    if(boxes[i].checked && !boxes[i].disabled) markets.push(boxes[i].value);
   }
-  var btn = document.getElementById('btn-save-account-market');
-  if(btn) btn.disabled = true;
+  var stored = [];
+  if(markets.indexOf('TR')>=0) stored.push('TR');
+  if(markets.indexOf('MX')>=0) stored.push('MX');
+  ACCOUNT_MARKET_PENDING[recordId] = {market: stored.join(',')};
+  closeAccountMarketModal();
+  renderAccounts();
   fetch('/api/admin/accounts/'+recordId,{
     method:'PUT',
     headers:Object.assign({'Content-Type':'application/json'},accAuthHeaders()),
-    body:JSON.stringify({market:markets})
+    body:JSON.stringify({market:stored})
   })
     .then(function(r){
       return r.json().then(function(d){ return d; }, function(){ return {ok:false, message:'操作失败'}; });
     })
     .then(function(d){
-      if(btn) btn.disabled = false;
       if(d&&d.ok){
-        var stored = [];
-        if(markets.indexOf('TR')>=0) stored.push('TR');
-        if(markets.indexOf('MX')>=0) stored.push('MX');
         for(var i=0;i<ACCOUNT_LIST.length;i++){
           if(ACCOUNT_LIST[i].record_id===recordId){
-            ACCOUNT_LIST[i].market = stored.join(',');
+            ACCOUNT_LIST[i].market = ACCOUNT_MARKET_PENDING[recordId]
+              ? ACCOUNT_MARKET_PENDING[recordId].market : stored.join(',');
             break;
           }
         }
-        closeAccountMarketModal();
+        delete ACCOUNT_MARKET_PENDING[recordId];
         renderAccounts();
         return;
       }
-      showAccountMarketError((d&&d.message)||'操作失败');
+      delete ACCOUNT_MARKET_PENDING[recordId];
+      renderAccounts();
+      showToast((d&&d.message)||'操作失败','error');
     })
     .catch(function(){
-      if(btn) btn.disabled = false;
-      showAccountMarketError('网络异常，操作失败');
+      delete ACCOUNT_MARKET_PENDING[recordId];
+      renderAccounts();
+      showToast('网络异常，操作失败','error');
     });
 }
 

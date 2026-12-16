@@ -107,6 +107,21 @@ def occupied_message(accounts, username, market_value):
     return "；".join(messages)
 
 
+def locked_markets(accounts, username):
+    """别的用户名已经占着的国家。自己占着的不算锁，已停用的也算锁。"""
+    owner = str(username or "")
+    locked = []
+    for code in MARKET_ORDER:
+        for item in accounts or []:
+            other = str((item or {}).get("username") or "")
+            if not other or other == owner:
+                continue
+            if code in codes_in_stored((item or {}).get("market")):
+                locked.append(code)
+                break
+    return locked
+
+
 def apply_default_markets(accounts):
     """只给角色为业务员、市场仍为空的 Sales_002、Sales_003 填默认值。已有值不覆盖。"""
     taken = set()

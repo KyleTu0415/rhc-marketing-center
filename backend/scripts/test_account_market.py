@@ -13,6 +13,7 @@ from app.account_market import (  # noqa: E402
     market_for_role,
     plan_account_create,
     plan_account_update,
+    locked_markets,
     sort_accounts,
 )
 
@@ -299,6 +300,16 @@ def test_sales_001_admin_can_save_market():
     assert cleared["fields"]["负责市场"] == ""
 
 
+def test_locked_markets_skip_self_and_include_disabled():
+    holder = _row("Sales_002", "甲", "sales", "TR")
+    other = _row("Sales_004", "丙", "sales")
+    assert locked_markets([holder, other], "Sales_004") == ["TR"]
+    assert locked_markets([holder, other], "Sales_002") == []
+    disabled = _row("Sales_002", "甲", "sales", "TR", enabled=False)
+    assert locked_markets([disabled, other], "Sales_004") == ["TR"]
+    assert locked_markets([disabled, other], "Sales_002") == []
+
+
 def test_non_sales_role_clears_market():
     account = _row("Sales_002", "甲", "sales", "TR")
     result = plan_account_update(account, [account], {"role": "admin"})
@@ -322,5 +333,6 @@ if __name__ == "__main__":
     test_enabled_only_does_not_clear_market()
     test_accounts_sorted_by_role_group_then_username()
     test_sales_001_admin_can_save_market()
+    test_locked_markets_skip_self_and_include_disabled()
     test_non_sales_role_clears_market()
     print("ok")
