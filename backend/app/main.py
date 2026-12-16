@@ -559,6 +559,7 @@ def _ensure_account_table():
          "property": {"options": [{"name": "是"}, {"name": "否"}]}},
         {"field_name": "email_address", "type": 1},
         {"field_name": "email_auth_code", "type": 1},
+        {"field_name": "负责市场", "type": 1},
     ]
     resp = _feishu_api("POST", f"/bitable/v1/apps/{FEISHU_ATK}/tables",
                        {"table": {"name": ACCOUNT_TABLE_NAME,
@@ -571,14 +572,14 @@ def _ensure_account_table():
     return _account_table_id
 
 def _ensure_account_mailbox_fields(tid):
-    """账号表补邮箱地址、邮箱授权码。已有则跳过，不改已有字段。"""
+    """账号表补邮箱地址、邮箱授权码和负责市场。已有则跳过，不改已有字段。"""
     global _account_mailbox_ready
     if _account_mailbox_ready:
         return
     resp = _feishu_api(
         "GET", f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/fields?page_size=100")
     names = {f.get("field_name", "") for f in resp.get("data", {}).get("items", [])}
-    for name in ("email_address", "email_auth_code"):
+    for name in ("email_address", "email_auth_code", "负责市场"):
         if name in names:
             continue
         _feishu_api(
@@ -634,6 +635,7 @@ def _fetch_users_from_feishu():
                 "_record_id": it.get("record_id", ""),
                 "email_address": _tv(fl.get("email_address")).strip(),
                 "email_auth_code": _tv(fl.get("email_auth_code")).strip(),
+                "market": _tv(fl.get("负责市场")).strip(),
             }
         if not data.get("has_more"):
             break
@@ -671,6 +673,26 @@ def _warmup_account_table():
     except Exception as e:
         print(f"[auth] 飞书账号表初始化失败（登录时将自动重试/回退兜底账号）: {e}")
 
+def _account_rows(users):
+    return [
+        {
+            "username": name,
+            "name": info.get("name") or "",
+            "role": info.get("role") or "",
+            "market": info.get("market") or "",
+            "enabled": info.get("enabled", True),
+        }
+        for name, info in (users or {}).items()
+    ]
+
+
+def _request_fields_set(model):
+    fields = getattr(model, "model_fields_set", None)
+    if fields is None:
+        fields = getattr(model, "__fields_set__", set())
+    return fields
+
+
 def _invalidate_users_cache():
     """写操作成功后调用：立即失效账号缓存并强制刷新，保证改完马上生效。
     刷新失败则置空缓存（下次读取会重新拉取；拉取失败仍回退兜底 USERS）。"""
@@ -705,12 +727,14 @@ class AdminAccountCreate(BaseModel):
     password: str = ""
     name: str = ""
     role: str = "sales"
+    market: Optional[str] = None
 
 class AdminAccountUpdate(BaseModel):
     name: Optional[str] = None
     role: Optional[str] = None
     password: Optional[str] = None
     enabled: Optional[bool] = None
+    market: Optional[str] = None
 
 @app.get("/api/admin/accounts")
 async def api_admin_accounts_list(request: Request):
@@ -732,6 +756,7 @@ async def api_admin_accounts_list(request: Request):
             "role": u.get("role", "sales"),
             "enabled": u.get("enabled", True),
             "record_id": u.get("_record_id", ""),
+            "market": u.get("market") or "",
         })
     return {"ok": True, "items": items, "total": len(items)}
 
@@ -760,9 +785,16 @@ async def api_admin_account_create(req: AdminAccountCreate, request: Request):
         users = _get_users(force_refresh=True)
         if username in users:
             return JSONResponse({"ok": False, "message": f"用户名「{username}」已存在，请更换"}, status_code=400)
+        from app.account_market import plan_account_create
+        create_changes = {}
+        if "market" in _request_fields_set(req):
+            create_changes["market"] = req.market
+        decision = plan_account_create(_account_rows(users), username, role, create_changes)
+        if not decision["ok"]:
+            return JSONResponse({"ok": False, "message": decision["message"]}, status_code=400)
         tid = _ensure_account_table()
         fields = {"用户名": username, "密码": password, "姓名": name,
-                  "角色": role, "启用": "是"}
+                  "角色": role, "启用": "是", "负责市场": decision["market"]}
         resp = _feishu_api(
             "POST", f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records",
             {"fields": fields})
@@ -772,6 +804,7 @@ async def api_admin_account_create(req: AdminAccountCreate, request: Request):
                 "record_id": rec.get("record_id", ""),
                 "account": {"username": username, "name": name,
                             "role": role, "enabled": True,
+                            "market": decision["market"],
                             "record_id": rec.get("record_id", "")}}
     except Exception as e:
         print(f"[admin] 新增账号失败（{username}）: {e}")
@@ -819,9 +852,9 @@ async def api_admin_account_update(record_id: str, req: AdminAccountUpdate, requ
         new_role = fields.get("角色", target_user.get("role"))
         new_enabled = fields.get("启用")
         new_enabled = True if new_enabled == "是" else (False if new_enabled == "否" else target_user.get("enabled", True))
+        users_now = _get_users(force_refresh=True)
         if new_role != "sysadmin" or not new_enabled:
             # 取最新全量账号模拟变更后统计
-            users_now = _get_users(force_refresh=True)
             remain = 0
             for uname, u in users_now.items():
                 r = new_role if uname == target_uname else u.get("role")
@@ -830,6 +863,32 @@ async def api_admin_account_update(record_id: str, req: AdminAccountUpdate, requ
                     remain += 1
             if remain < 1:
                 return JSONResponse({"ok": False, "message": "系统至少需保留一个启用中的系统管理员账号"}, status_code=400)
+
+        from app.account_market import plan_account_update
+        update_changes = {}
+        if req.name is not None:
+            update_changes["name"] = fields.get("姓名", req.name)
+        if req.role is not None:
+            update_changes["role"] = fields.get("角色", req.role)
+        if req.enabled is not None:
+            update_changes["enabled"] = req.enabled
+        if "market" in _request_fields_set(req):
+            update_changes["market"] = req.market
+        current = users_now.get(target_uname) or target_user
+        decision = plan_account_update(
+            {
+                "username": target_uname,
+                "role": current.get("role"),
+                "market": current.get("market") or "",
+            },
+            _account_rows(users_now),
+            update_changes)
+        if not decision["ok"]:
+            return JSONResponse({"ok": False, "message": decision["message"]}, status_code=400)
+        for key, value in decision["fields"].items():
+            if key in ("姓名", "角色", "启用"):
+                continue
+            fields[key] = value
 
         if not fields:
             return {"ok": True, "message": "无需要修改的内容"}

@@ -580,15 +580,16 @@ td.col-url{width:200px;max-width:200px;overflow:hidden}
         <div class="card-body acc-wrap">
           <table class="data-table acc-table">
             <colgroup>
-              <col style="width:18%">
               <col style="width:16%">
-              <col style="width:16%">
-              <col style="width:10%">
+              <col style="width:14%">
+              <col style="width:14%">
               <col style="width:12%">
-              <col style="width:28%">
+              <col style="width:10%">
+              <col style="width:10%">
+              <col style="width:24%">
             </colgroup>
             <thead>
-              <tr><th class="acc-name">姓名</th><th>用户名</th><th>角色</th><th>邮箱绑定</th><th>状态</th><th>操作</th></tr>
+              <tr><th class="acc-name">姓名</th><th>用户名</th><th>角色</th><th>负责市场</th><th>邮箱绑定</th><th>状态</th><th>操作</th></tr>
             </thead>
             <tbody id="accounts-tbody"></tbody>
           </table>
@@ -671,12 +672,22 @@ td.col-url{width:200px;max-width:200px;overflow:hidden}
       </div>
       <div class="form-group">
         <label class="form-label" for="acc-role">角色</label>
-        <select id="acc-role">
+        <select id="acc-role" onchange="syncAccountMarketField()">
           <option value="sysadmin">系统管理员</option>
           <option value="admin">管理员</option>
           <option value="sales" selected>业务员</option>
         </select>
         <div class="form-hint">角色修改后，该用户下次请求即按新角色生效。</div>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="acc-market">负责市场</label>
+        <select id="acc-market">
+          <option value="">未分配</option>
+          <option value="TR">土耳其</option>
+          <option value="MX">墨西哥</option>
+        </select>
+        <div id="acc-market-locked" class="form-hint" style="display:none">不占市场</div>
+        <div class="form-hint" id="acc-market-hint">一个市场只能由一个用户名负责，包括已停用的账号。</div>
       </div>
     </div>
     <div class="modal-footer">
@@ -1455,7 +1466,7 @@ function accountToggleInFlight(){
 function loadAccounts(){
   var tbody = document.getElementById('accounts-tbody');
   if(!accountToggleInFlight()){
-    tbody.innerHTML = '<tr><td class="cell-empty" colspan="6">正在加载账号…</td></tr>';
+    tbody.innerHTML = '<tr><td class="cell-empty" colspan="7">正在加载账号…</td></tr>';
   }
   var accountsP = fetch('/api/admin/accounts',{headers:accAuthHeaders()})
     .then(function(r){return r.json();})
@@ -1479,13 +1490,31 @@ function loadAccounts(){
     var accounts = res[0];
     if(!accounts.ok){
       var msg = accounts.network ? '网络异常，账号列表加载失败' : (accounts.message||'账号列表加载失败');
-      tbody.innerHTML = '<tr><td class="cell-empty" colspan="6">'+escHtml(msg)+'</td></tr>';
+      tbody.innerHTML = '<tr><td class="cell-empty" colspan="7">'+escHtml(msg)+'</td></tr>';
       return;
     }
     ACCOUNT_LIST = accounts.items;
     MAILBOX_BINDS = res[1];
     renderAccounts();
   });
+}
+function accountMarketCell(account){
+  if(!account || account.role!=='sales') return '不占市场';
+  if(account.market==='TR') return '土耳其';
+  if(account.market==='MX') return '墨西哥';
+  return '未分配';
+}
+function syncAccountMarketField(){
+  var roleEl = document.getElementById('acc-role');
+  var marketEl = document.getElementById('acc-market');
+  var locked = document.getElementById('acc-market-locked');
+  var hint = document.getElementById('acc-market-hint');
+  if(!roleEl || !marketEl) return;
+  var sales = roleEl.value==='sales';
+  marketEl.style.display = sales ? '' : 'none';
+  marketEl.disabled = !sales;
+  if(locked) locked.style.display = sales ? 'none' : '';
+  if(hint) hint.style.display = sales ? '' : 'none';
 }
 function accountBindCell(username){
   if(!MAILBOX_BINDS || !Object.prototype.hasOwnProperty.call(MAILBOX_BINDS, username)) return '—';
@@ -1498,7 +1527,7 @@ function renderAccounts(){
   var writeAcc = canWriteAccounts();
   var tbody = document.getElementById('accounts-tbody');
   if(!ACCOUNT_LIST.length){
-    tbody.innerHTML = '<tr><td class="cell-empty" colspan="6">暂无账号</td></tr>';
+    tbody.innerHTML = '<tr><td class="cell-empty" colspan="7">暂无账号</td></tr>';
     return;
   }
   var html='';
@@ -1528,6 +1557,7 @@ function renderAccounts(){
       + '<td class="acc-name">'+nameCell+'</td>'
       + '<td>'+escHtml(a.username)+'</td>'
       + '<td class="col-mid">'+roleTag(a.role)+'</td>'
+      + '<td class="col-mid">'+accountMarketCell(a)+'</td>'
       + '<td class="col-mid">'+accountBindCell(a.username)+'</td>'
       + '<td class="col-mid">'+statusTag+'</td>'
       + '<td class="col-ops">'+actions+'</td>'
@@ -1552,6 +1582,9 @@ function openAccountModal(recordId){
   pwdInput.placeholder = u ? '留空表示不修改密码' : '请输入登录密码';
   document.getElementById('acc-password-hint').textContent = u ? '留空表示不修改；如需修改请输入新密码（至少 6 位）' : '至少 6 位';
   document.getElementById('acc-role').value = u ? u.role : 'sales';
+  var marketEl = document.getElementById('acc-market');
+  marketEl.value = (u && (u.market==='TR' || u.market==='MX')) ? u.market : '';
+  syncAccountMarketField();
   document.getElementById('btn-save-account').disabled = false;
   document.getElementById('modal-account').classList.add('show');
   setTimeout(function(){ (u?document.getElementById('acc-name'):userInput).focus(); },50);
@@ -1566,6 +1599,7 @@ function submitAccount(){
   var name = document.getElementById('acc-name').value.trim();
   var password = document.getElementById('acc-password').value;
   var role = document.getElementById('acc-role').value;
+  var market = document.getElementById('acc-market').value;
   if(!ACCOUNT_EDITING){
     if(!username){ showToast('请输入用户名','error'); return; }
     if(password.length<6){ showToast('密码至少 6 位','error'); return; }
@@ -1580,10 +1614,12 @@ function submitAccount(){
     method = 'PUT';
     body = {name:name, role:role};
     if(password) body.password = password;
+    if(role==='sales') body.market = market;
   }else{
     url = '/api/admin/accounts';
     method = 'POST';
     body = {username:username, password:password, name:name, role:role};
+    if(role==='sales') body.market = market;
   }
   fetch(url,{
     method:method,

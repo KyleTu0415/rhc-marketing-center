@@ -1,0 +1,179 @@
+# -*- coding: utf-8 -*-
+"""账号负责市场。纯函数，不访问网络。"""
+
+import ast
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from app.account_market import (  # noqa: E402
+    accounts_from_read,
+    apply_default_markets,
+    market_for_role,
+    plan_account_create,
+    plan_account_update,
+)
+
+
+def _row(username, name, role, market="", enabled=True):
+    return {
+        "username": username,
+        "name": name,
+        "role": role,
+        "market": market,
+        "enabled": enabled,
+    }
+
+
+def _by_user(accounts):
+    return {item["username"]: item for item in accounts}
+
+
+def test_fill_empty_sales_by_username():
+    accounts = apply_default_markets([
+        _row("Sales_002", "甲", "sales"),
+        _row("Sales_003", "乙", "sales"),
+        _row("ella", "Ella", "sysadmin"),
+        _row("yx", "尹雄", "sales"),
+        _row("ylh", "杨利和", "sales"),
+        _row("yhp", "杨宏平", "admin"),
+    ])
+    found = _by_user(accounts)
+    assert found["Sales_002"]["market"] == "TR"
+    assert found["Sales_003"]["market"] == "MX"
+    assert found["ella"]["market"] == ""
+    assert found["yx"]["market"] == ""
+    assert found["ylh"]["market"] == ""
+    assert found["yhp"]["market"] == ""
+
+
+def test_non_sales_sales_002_does_not_get_tr():
+    for role in ("admin", "sysadmin", "viewer"):
+        accounts = apply_default_markets([_row("Sales_002", "甲", role)])
+        assert accounts[0]["market"] == ""
+        created = plan_account_create([], "Sales_002", role, {})
+        assert created["ok"] is True
+        assert created["market"] == ""
+
+
+def test_create_sales_002_without_market_gets_tr():
+    created = plan_account_create([], "Sales_002", "sales", {})
+    assert created["ok"] is True
+    assert created["market"] == "TR"
+    other = plan_account_create([], "Sales_003", "sales", {})
+    assert other["market"] == "MX"
+
+
+def test_read_does_not_change_existing_accounts():
+    rows = [
+        _row("Sales_002", "甲", "sales", ""),
+        _row("Sales_003", "乙", "sales", ""),
+        _row("ella", "Ella", "sysadmin", ""),
+    ]
+    read = accounts_from_read(rows)
+    assert [item["market"] for item in read] == ["", "", ""]
+    assert [item["market"] for item in rows] == ["", "", ""]
+    source = open(
+        os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                     "app", "main.py"),
+        encoding="utf-8").read()
+    tree = ast.parse(source)
+    names = []
+    fetch = None
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef):
+            names.append(node.name)
+            if node.name == "_fetch_users_from_feishu":
+                fetch = node
+    assert "_apply_default_account_markets" not in names
+    segment = ast.get_source_segment(source, fetch)
+    assert "_apply_default_account_markets" not in segment
+    assert "负责市场写为" not in segment
+
+
+def test_existing_market_not_overwritten():
+    accounts = apply_default_markets([
+        _row("Sales_002", "甲", "sales", "MX"),
+        _row("Sales_003", "乙", "sales", "TR"),
+    ])
+    found = _by_user(accounts)
+    assert found["Sales_002"]["market"] == "MX"
+    assert found["Sales_003"]["market"] == "TR"
+
+
+def test_admin_roles_store_empty():
+    assert market_for_role("admin", "TR") == ""
+    assert market_for_role("sysadmin", "MX") == ""
+    assert market_for_role("viewer", "TR") == ""
+    assert market_for_role("sales", "MX") == "MX"
+    assert market_for_role("sales", "") == ""
+
+
+def test_second_sales_cannot_take_occupied_market():
+    accounts = [
+        _row("Sales_002", "甲", "sales", "TR", enabled=False),
+        _row("Sales_003", "乙", "sales", "MX"),
+        _row("Sales_004", "丙", "sales"),
+    ]
+    taken_tr = plan_account_update(
+        accounts[2], accounts, {"market": "TR"})
+    assert taken_tr["ok"] is False
+    assert taken_tr["fields"] == {}
+    assert "Sales_002" in taken_tr["message"]
+    assert "土耳其" in taken_tr["message"]
+    taken_mx = plan_account_update(
+        accounts[2], accounts, {"role": "sales", "market": "MX"})
+    assert taken_mx["ok"] is False
+    assert taken_mx["fields"] == {}
+    assert "Sales_003" in taken_mx["message"]
+    assert "墨西哥" in taken_mx["message"]
+
+
+def test_illegal_market_rejected():
+    account = _row("Sales_004", "丙", "sales")
+    for bad in ("US", "土耳其", "Turkey", "MXN"):
+        result = plan_account_update(account, [account], {"market": bad})
+        assert result["ok"] is False
+        assert result["fields"] == {}
+        assert result["market"] == ""
+
+
+def test_rename_does_not_change_market():
+    account = _row("Sales_002", "甲", "sales", "TR")
+    result = plan_account_update(account, [account], {"name": "新名字"})
+    assert result["ok"] is True
+    assert result["market"] == "TR"
+    assert result["fields"] == {"姓名": "新名字"}
+    assert "负责市场" not in result["fields"]
+
+
+def test_enabled_only_does_not_clear_market():
+    account = _row("Sales_002", "甲", "sales", "TR")
+    result = plan_account_update(account, [account], {"enabled": False})
+    assert result["ok"] is True
+    assert result["market"] == "TR"
+    assert result["fields"] == {"启用": "否"}
+
+
+def test_non_sales_role_clears_market():
+    account = _row("Sales_002", "甲", "sales", "TR")
+    result = plan_account_update(account, [account], {"role": "admin"})
+    assert result["ok"] is True
+    assert result["market"] == ""
+    assert result["fields"]["负责市场"] == ""
+
+
+if __name__ == "__main__":
+    test_fill_empty_sales_by_username()
+    test_non_sales_sales_002_does_not_get_tr()
+    test_create_sales_002_without_market_gets_tr()
+    test_read_does_not_change_existing_accounts()
+    test_existing_market_not_overwritten()
+    test_admin_roles_store_empty()
+    test_second_sales_cannot_take_occupied_market()
+    test_illegal_market_rejected()
+    test_rename_does_not_change_market()
+    test_enabled_only_does_not_clear_market()
+    test_non_sales_role_clears_market()
+    print("ok")
