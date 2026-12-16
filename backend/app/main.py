@@ -758,6 +758,8 @@ async def api_admin_accounts_list(request: Request):
             "record_id": u.get("_record_id", ""),
             "market": u.get("market") or "",
         })
+    from app.account_market import sort_accounts
+    items = sort_accounts(items)
     return {"ok": True, "items": items, "total": len(items)}
 
 @app.post("/api/admin/accounts")

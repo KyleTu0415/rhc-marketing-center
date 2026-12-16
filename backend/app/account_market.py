@@ -5,6 +5,9 @@ MARKET_FIELD = "负责市场"
 MARKET_ORDER = ("TR", "MX")
 MARKET_LABELS = {"TR": "土耳其", "MX": "墨西哥"}
 DEFAULT_MARKETS = {"Sales_002": "TR", "Sales_003": "MX"}
+SALES_001 = "Sales_001"
+ROLE_GROUP_ORDER = ("admin", "sales", "sysadmin")
+ADMIN_USERNAME_FIRST = ("Admin_001", "Admin_002", "Admin_003")
 
 
 def _market_parts(value):
@@ -40,12 +43,50 @@ def normalize_market_code(value):
     return ",".join(code for code in MARKET_ORDER if code in found)
 
 
-def market_for_role(role, market):
-    """业务员保留规范字符串。系统管理员、管理员和其他角色存成空。非法码先拒绝。"""
+def _role_key(role):
+    key = str(role or "").strip().lower()
+    if key == "viewer":
+        return "admin"
+    return key
+
+
+def can_hold_market(username, role):
+    """业务员可以负责市场。用户名正好是 Sales_001 且角色仍是管理员时也可以。"""
+    role_key = _role_key(role)
+    if role_key == "sales":
+        return True
+    return str(username or "") == SALES_001 and role_key == "admin"
+
+
+def market_for_role(role, market, username=""):
+    """能负责市场的账号保留规范字符串。其他角色存成空。非法码先拒绝。"""
     code = normalize_market_code(market)
-    if str(role or "").strip().lower() != "sales":
+    if not can_hold_market(username, role):
         return ""
     return code
+
+
+def sort_accounts(accounts):
+    """先按管理员、业务员、系统管理员分组，同组按用户名排序，不看姓名。"""
+    rows = [dict(item or {}) for item in accounts or []]
+    rows.sort(key=_account_sort_key)
+    return rows
+
+
+def _account_sort_key(account):
+    account = account or {}
+    role_key = _role_key(account.get("role"))
+    if role_key not in ROLE_GROUP_ORDER:
+        role_key = "sales"
+    group = ROLE_GROUP_ORDER.index(role_key)
+    username = str(account.get("username") or "").casefold()
+    pin = len(ADMIN_USERNAME_FIRST)
+    if role_key == "admin":
+        for index, name in enumerate(ADMIN_USERNAME_FIRST):
+            if username == name.casefold():
+                pin = index
+                break
+    return (group, pin, username)
 
 
 def occupied_message(accounts, username, market_value):
@@ -101,7 +142,7 @@ def plan_account_create(accounts, username, role, changes):
     role_key = str(role or "").strip().lower()
     if "market" in changes:
         try:
-            chosen = market_for_role(role_key, changes.get("market"))
+            chosen = market_for_role(role_key, changes.get("market"), username)
         except ValueError as exc:
             return {"ok": False, "message": str(exc), "market": ""}
     else:
@@ -124,7 +165,8 @@ def plan_account_update(account, accounts, changes):
 
     changes 里没有 market 时不改负责市场。
     只有 enabled 时不写负责市场。
-    角色改成非业务员时清空负责市场。
+    角色改成不能负责市场的角色时清空负责市场。
+    Sales_001 仍是管理员时，改姓名不清空。
     冲突或非法市场码时 ok 为假，fields 为空，调用方不要保存。
     """
     account = account or {}
@@ -150,7 +192,7 @@ def plan_account_update(account, accounts, changes):
         except ValueError as exc:
             return {"ok": False, "message": str(exc), "fields": {}, "market": old_market}
 
-    if new_role != "sales":
+    if not can_hold_market(username, new_role):
         resulting = ""
         if old_canonical and ("role" in changes or "market" in changes):
             fields[MARKET_FIELD] = ""

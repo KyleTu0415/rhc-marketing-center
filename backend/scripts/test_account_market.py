@@ -13,6 +13,7 @@ from app.account_market import (  # noqa: E402
     market_for_role,
     plan_account_create,
     plan_account_update,
+    sort_accounts,
 )
 
 
@@ -196,6 +197,108 @@ def test_enabled_only_does_not_clear_market():
     assert result["fields"] == {"启用": "否"}
 
 
+def test_accounts_sorted_by_role_group_then_username():
+    rows = [
+        _row("ella", "Ella", "sysadmin"),
+        _row("SALES_003", "甲", "sales"),
+        _row("Sales", "乙", "sales"),
+        _row("sales_002", "丙", "sales"),
+        _row("Sales_001", "丁", "admin", "TR"),
+        _row("admin_002", "戊", "admin"),
+        _row("AAA", "己", "admin"),
+        _row("Admin_001", "庚", "admin"),
+        _row("Admin_003", "辛", "admin"),
+        _row("viewer1", "壬", "viewer"),
+    ]
+    ordered = sort_accounts(rows)
+    groups = []
+    for item in ordered:
+        role = str(item["role"]).lower()
+        group = "admin" if role in ("admin", "viewer") else role
+        if not groups or groups[-1] != group:
+            groups.append(group)
+    assert groups == ["admin", "sales", "sysadmin"]
+    admin_names = [item["username"] for item in ordered if str(item["role"]).lower() in ("admin", "viewer")]
+    assert admin_names[:3] == ["Admin_001", "admin_002", "Admin_003"]
+    assert admin_names.index("Admin_001") < admin_names.index("admin_002")
+    assert "Sales_001" in admin_names
+    assert admin_names.index("Admin_003") < admin_names.index("Sales_001")
+    assert admin_names.index("Admin_003") < admin_names.index("AAA")
+    sales_names = [item["username"] for item in ordered if str(item["role"]).lower() == "sales"]
+    assert sales_names == ["Sales", "sales_002", "SALES_003"]
+    assert "Sales_001" not in sales_names
+    assert ordered[-1]["username"] == "ella"
+    assert [item["username"] for item in rows][0] == "ella"
+    source = open(
+        os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                     "app", "main.py"),
+        encoding="utf-8").read()
+    tree = ast.parse(source)
+    listed = None
+    for node in tree.body:
+        if isinstance(node, ast.AsyncFunctionDef) and node.name == "api_admin_accounts_list":
+            listed = node
+    segment = ast.get_source_segment(source, listed)
+    assert "sort_accounts" in segment
+
+
+def test_sales_001_admin_can_save_market():
+    account = _row("Sales_001", "甲", "admin")
+    saved = plan_account_update(account, [account], {"market": "TR"})
+    assert saved["ok"] is True
+    assert saved["market"] == "TR"
+    assert saved["fields"]["负责市场"] == "TR"
+    both = plan_account_update(account, [account], {"market": "MX,TR"})
+    assert both["ok"] is True
+    assert both["market"] == "TR,MX"
+    created = plan_account_create([], "Sales_001", "admin", {})
+    assert created["ok"] is True
+    assert created["market"] == ""
+    assert plan_account_create([], "Sales_001", "sales", {})["market"] == ""
+    admin = _row("Admin_001", "乙", "admin")
+    blocked_admin = plan_account_update(admin, [admin], {"market": "TR"})
+    assert blocked_admin["ok"] is True
+    assert blocked_admin["market"] == ""
+    assert blocked_admin["fields"].get("负责市场", "") == ""
+    assert market_for_role("admin", "TR", "Admin_001") == ""
+    assert market_for_role("admin", "TR", "Sales_001") == "TR"
+    assert market_for_role("sysadmin", "MX", "Sales_001") == ""
+    assert market_for_role("admin", "TR", "sales_001") == ""
+    holder = _row("Sales_001", "甲", "admin", "TR", enabled=False)
+    other = plan_account_update(
+        _row("Sales_002", "丙", "sales"),
+        [holder, _row("Sales_002", "丙", "sales")],
+        {"market": "TR"})
+    assert other["ok"] is False
+    assert other["fields"] == {}
+    assert "Sales_001" in other["message"]
+    assert "土耳其" in other["message"]
+    illegal = plan_account_update(account, [account], {"market": ["TR", "US"]})
+    assert illegal["ok"] is False
+    assert illegal["fields"] == {}
+    renamed = plan_account_update(
+        _row("Sales_001", "甲", "admin", "TR"),
+        [holder],
+        {"name": "新名字", "role": "admin"})
+    assert renamed["ok"] is True
+    assert renamed["market"] == "TR"
+    assert "负责市场" not in renamed["fields"]
+    toggled = plan_account_update(
+        _row("Sales_001", "甲", "admin", "MX"),
+        [_row("Sales_001", "甲", "admin", "MX")],
+        {"enabled": False})
+    assert toggled["ok"] is True
+    assert toggled["market"] == "MX"
+    assert toggled["fields"] == {"启用": "否"}
+    cleared = plan_account_update(
+        _row("Sales_001", "甲", "admin", "TR"),
+        [holder],
+        {"role": "sysadmin"})
+    assert cleared["ok"] is True
+    assert cleared["market"] == ""
+    assert cleared["fields"]["负责市场"] == ""
+
+
 def test_non_sales_role_clears_market():
     account = _row("Sales_002", "甲", "sales", "TR")
     result = plan_account_update(account, [account], {"role": "admin"})
@@ -217,5 +320,7 @@ if __name__ == "__main__":
     test_illegal_market_rejected()
     test_rename_does_not_change_market()
     test_enabled_only_does_not_clear_market()
+    test_accounts_sorted_by_role_group_then_username()
+    test_sales_001_admin_can_save_market()
     test_non_sales_role_clears_market()
     print("ok")
