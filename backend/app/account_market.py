@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
-"""账号负责市场。只算该存什么，不访问飞书，不认领线索。"""
+"""账号负责市场。只算该存什么、以及新判型该认领给谁。不访问飞书，不写线索。"""
 
 MARKET_FIELD = "负责市场"
 MARKET_ORDER = ("TR", "MX")
 MARKET_LABELS = {"TR": "土耳其", "MX": "墨西哥"}
+COUNTRY_MARKET = {"Turkey": "TR", "Mexico": "MX"}
 DEFAULT_MARKETS = {"Sales_002": "TR", "Sales_003": "MX"}
 ROLE_GROUP_ORDER = ("admin", "sales", "sysadmin")
 ADMIN_USERNAME_FIRST = ("Admin_001", "Admin_002", "Admin_003")
@@ -107,6 +108,36 @@ def occupied_message(accounts, username, market_value):
                 messages.append(f"{MARKET_LABELS[code]}已被用户名 {other} 占用")
                 break
     return "；".join(messages)
+
+
+def claim_assignee(verdict, region, confidence, accounts, existing_claimer=""):
+    """新判型这次要写入的结果、地区和置信，决定认领给谁。
+
+    只有直接相关、置信为高、地区是 Turkey 或 Mexico 才分配。
+    启用中且负责市场包含该码的账号正好一个，用其姓名，姓名空则用用户名。
+    没有、多于一个、只有已停用，或已经有认领人，都返回空。
+    """
+    if str(existing_claimer or "").strip():
+        return ""
+    if str(verdict or "").strip() != "直接相关":
+        return ""
+    if str(confidence or "").strip() != "高":
+        return ""
+    code = COUNTRY_MARKET.get(str(region or "").strip())
+    if not code:
+        return ""
+    holders = []
+    for item in accounts or []:
+        row = item or {}
+        if row.get("enabled", True) is False:
+            continue
+        if code not in codes_in_stored(row.get("market")):
+            continue
+        holders.append(row)
+    if len(holders) != 1:
+        return ""
+    holder = holders[0]
+    return str(holder.get("name") or "").strip() or str(holder.get("username") or "").strip()
 
 
 def locked_markets(accounts, username):

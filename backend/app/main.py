@@ -7621,6 +7621,7 @@ def _write_judge_fields(record_id: str, verdict: str, role: str, evidence: str,
             if not fingerprinted:
                 _fill_unknown_region(record_id, fields, site, current_site, evidence)
     _update_leads_record(record_id, fields)
+    _auto_claim_new_judge(record_id, fields, loaded)
 
 
 _JUDGE_FETCH_TIMEOUT = 30
@@ -10212,6 +10213,40 @@ async def api_lead_feedback_review(record_id: str, req: LeadReviewRequest, reque
 
 _claim_locks_guard = threading.Lock()
 _claim_locks = {}
+
+
+def _auto_claim_new_judge(record_id: str, fields: dict, loaded):
+    """新判型写成可分配的国家时，按负责市场认领。不扫旧数据。
+
+    这次没写地区置信就不分配。认领走和人工相同的记录锁。
+    """
+    if "地区置信" not in (fields or {}):
+        return
+    existing = ""
+    if loaded:
+        existing = _tv(loaded.get("认领人")).strip()
+    try:
+        accounts = _account_rows(_get_users())
+    except Exception as e:
+        print(f"[judge] 读取负责市场失败，未自动认领 {record_id}: {e}")
+        return
+    from app.account_market import claim_assignee
+    assignee = claim_assignee(
+        (fields or {}).get("判型结果"),
+        (fields or {}).get("地区"),
+        (fields or {}).get("地区置信"),
+        accounts,
+        existing,
+    )
+    if not assignee:
+        return
+    try:
+        result = _claim_lead_if_free(record_id, assignee)
+    except Exception as e:
+        print(f"[judge] 自动认领失败 {record_id}: {e}")
+        return
+    if not result.get("ok"):
+        print(f"[judge] 自动认领未写入 {record_id}: {result.get('message') or ''}")
 
 
 def _claim_record_lock(record_id: str):

@@ -10,6 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from app.account_market import (  # noqa: E402
     accounts_from_read,
     apply_default_markets,
+    claim_assignee,
     market_for_role,
     plan_account_create,
     plan_account_update,
@@ -354,6 +355,35 @@ def test_admin_market_request_is_market_only():
     assert "market_edit_guard" in segment
 
 
+def test_auto_claim_matches_enabled_market_owner():
+    accounts = [
+        _row("Sales_002", "甲", "sales", "TR"),
+        _row("Sales_003", "乙", "sales", "MX"),
+    ]
+    assert claim_assignee("直接相关", "Turkey", "高", accounts) == "甲"
+    assert claim_assignee("直接相关", "Mexico", "高", accounts) == "乙"
+    named = [_row("Sales_002", "", "sales", "TR")]
+    assert claim_assignee("直接相关", "Turkey", "高", named) == "Sales_002"
+    for level in ("中", "低", "无", "人工确认", "", None):
+        assert claim_assignee("直接相关", "Turkey", level, accounts) == ""
+    assert claim_assignee("待确认", "Turkey", "高", accounts) == ""
+    assert claim_assignee("不相关", "Mexico", "高", accounts) == ""
+    assert claim_assignee("直接相关", "Spain", "高", accounts) == ""
+    assert claim_assignee("直接相关", "欧洲", "高", accounts) == ""
+    assert claim_assignee("直接相关", "阿拉伯语区", "高", accounts) == ""
+    assert claim_assignee("直接相关", "东欧区", "高", accounts) == ""
+    assert claim_assignee("直接相关", "", "高", accounts) == ""
+    assert claim_assignee("直接相关", "未知", "高", accounts) == ""
+    disabled = [_row("Sales_002", "甲", "sales", "TR", enabled=False)]
+    assert claim_assignee("直接相关", "Turkey", "高", disabled) == ""
+    both = [
+        _row("Sales_002", "甲", "sales", "TR"),
+        _row("Sales_004", "丙", "admin", "TR,MX"),
+    ]
+    assert claim_assignee("直接相关", "Turkey", "高", both) == ""
+    assert claim_assignee("直接相关", "Turkey", "高", accounts, existing_claimer="已有人") == ""
+
+
 def test_role_change_keeps_market():
     account = _row("Sales_002", "甲", "sales", "TR")
     result = plan_account_update(account, [account], {"role": "admin"})
@@ -380,5 +410,6 @@ if __name__ == "__main__":
     test_sales_001_admin_can_save_market()
     test_locked_markets_skip_self_and_include_disabled()
     test_admin_market_request_is_market_only()
+    test_auto_claim_matches_enabled_market_owner()
     test_role_change_keeps_market()
     print("ok")
