@@ -903,6 +903,13 @@ async def api_admin_account_update(record_id: str, req: AdminAccountUpdate, requ
             f"/bitable/v1/apps/{FEISHU_ATK}/tables/{_account_table_id}/records/{record_id}",
             {"fields": fields})
         _invalidate_users_cache()
+        from app.operation_log import account_operation_entries
+        for action_name, summary in account_operation_entries(
+                current.get("market") or "",
+                current.get("enabled", True),
+                fields,
+                req.enabled):
+            _record_operation(user_info, action_name, target_uname, summary)
         return {"ok": True, "message": "账号已更新"}
     except Exception as e:
         print(f"[admin] 修改账号失败（{record_id}）: {e}")
@@ -7556,6 +7563,8 @@ async def api_leads_search(request: Request, req: Optional[LeadSearchRequest] = 
                      kwargs={"custom_queries": custom_queries, "round_id": round_id,
                              "market_codes": market_codes},
                      daemon=True).start()
+    from app.operation_log import search_log_summary
+    _record_operation(user_info, "全网搜索", "", search_log_summary(selection_key))
     return {"ok": True, "status": "started",
             "message": "搜索已开始，请稍候查看结果"}
 
@@ -9767,6 +9776,7 @@ async def api_lead_feedback(record_id: str, req: LeadFeedbackRequest, request: R
     })
     if not ok:
         return JSONResponse({"ok": False, "message": "反馈保存失败"}, status_code=502)
+    _record_operation(user_info, result, record_id, "")
     return {"ok": True, "result": result, "reason": "", "time": now}
 
 
@@ -9967,6 +9977,55 @@ def _append_named_record(name: str, schema: list, fields: dict) -> str:
     if resp.get("code") not in (0, None) or not rec:
         raise RuntimeError(resp.get("msg") or f"写入{name}失败")
     return rec
+
+
+def _record_operation(user_info, action, target="", summary=""):
+    """成功之后补一条操作日志。写失败只打印，不改变原来的结果。"""
+    from app.operation_log import LOG_FIELDS, LOG_TABLE, build_operation_record
+    try:
+        _append_named_record(
+            LOG_TABLE, LOG_FIELDS,
+            build_operation_record(user_info, action, target, summary))
+    except Exception as exc:
+        print(f"[oplog] 写入操作日志失败: {exc}")
+
+
+def _load_operation_logs():
+    from app.operation_log import LOG_COLUMNS, LOG_FIELDS, LOG_TABLE, sort_operation_logs
+    tid = _ensure_named_table(LOG_TABLE, LOG_FIELDS)
+    rows = []
+    page_token = None
+    while True:
+        path = f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records?page_size=500"
+        if page_token:
+            path += f"&page_token={page_token}"
+        resp = _feishu_api("GET", path, timeout=20)
+        data = resp.get("data") or {}
+        for item in data.get("items") or []:
+            fields = item.get("fields") or {}
+            rows.append({key: _tv(fields.get(key)) for key in LOG_COLUMNS})
+        if not data.get("has_more"):
+            break
+        page_token = data.get("page_token")
+        if not page_token:
+            break
+    return sort_operation_logs(rows)
+
+
+@app.get("/api/admin/operation-logs")
+async def api_operation_logs(request: Request):
+    """操作日志。仅系统管理员按时间倒序查看，最多 200 条。管理员和业务员 403。"""
+    token = _get_token_from_request(request)
+    user_info = _verify_token(token) if token else None
+    denied = _require_role(user_info, ("sysadmin",), "仅系统管理员可查看操作日志")
+    if denied:
+        return denied
+    try:
+        items = _load_operation_logs()
+    except Exception as exc:
+        print(f"[oplog] 读取操作日志失败: {exc}")
+        return JSONResponse({"ok": False, "message": f"读取操作日志失败：{exc}"}, status_code=502)
+    return {"ok": True, "items": items, "total": len(items)}
 
 
 def _delete_lead_record(record_id: str, tid: str = "") -> bool:
@@ -10260,6 +10319,7 @@ async def api_region_confirm(record_id: str, req: RegionConfirmRequest, request:
     }
     if not _write_lead_on(tid, record_id, updates):
         return JSONResponse({"ok": False, "message": "补判地区失败"}, status_code=502)
+    _record_operation(user_info, "补判", record_id, stored)
     return {"ok": True, "region": stored, "confidence": "人工确认", "time": now}
 
 
@@ -10291,6 +10351,7 @@ async def api_region_undo(record_id: str, request: Request):
     }
     if not _write_lead_on(tid, record_id, updates):
         return JSONResponse({"ok": False, "message": "撤销补判失败"}, status_code=502)
+    _record_operation(user_info, "撤销补判", record_id, "其他 - 未知")
     return {"ok": True, "region": "其他 - 未知"}
 
 
@@ -10320,11 +10381,20 @@ async def api_lead_feedback_review(record_id: str, req: LeadReviewRequest, reque
         return pending
     try:
         if action == "确认无效":
-            return _confirm_invalid_lead(record_id, fields, user_info, prod_tid)
-        return _restore_valid_lead(record_id, fields, user_info, req.country or "")
+            result = _confirm_invalid_lead(record_id, fields, user_info, prod_tid)
+        else:
+            result = _restore_valid_lead(record_id, fields, user_info, req.country or "")
     except Exception as e:
         print(f"[review] {action} 失败: {e}")
         return JSONResponse({"ok": False, "message": f"{action}失败：{e}"}, status_code=502)
+    if isinstance(result, dict) and result.get("ok"):
+        from app.operation_log import confirm_invalid_summary
+        if action == "确认无效":
+            summary = confirm_invalid_summary(bool(result.get("blacklisted")))
+        else:
+            summary = ""
+        _record_operation(user_info, action, record_id, summary)
+    return result
 
 
 _claim_locks_guard = threading.Lock()
@@ -10437,6 +10507,7 @@ async def api_leads_claim_by_record(record_id: str, req: ClaimByRecordRequest, r
             {"ok": False, "message": result.get("message") or "该信号已被认领",
              "claimed_by": result.get("claimed_by") or ""},
             status_code=status)
+    _record_operation(user_info, "认领", record_id, "")
     return result
 
 
@@ -10483,6 +10554,7 @@ async def api_leads_release_by_record(record_id: str, req: ReleaseByRecordReques
                 "反馈销售": "",
             }})
         _invalidate_leads_cache()
+        _record_operation(user_info, "释放", record_id, "")
         return {"ok": True, "message": "已释放回信号池"}
     except Exception as e:
         print(f"[leads] 释放失败（{record_id}）: {e}")

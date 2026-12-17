@@ -366,6 +366,7 @@ button.acc-market-tag{border:none;cursor:pointer;font-family:inherit}
       <div class="nav-group-label">连接与账号</div>
       <div class="nav-item" data-page="email" onclick="switchPage('email',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg><span>邮箱管理</span></div>
       <div class="nav-item" data-page="accounts" onclick="switchPage('accounts',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span>账号管理</span></div>
+      <div class="nav-item" data-page="oplog" onclick="switchPage('oplog',this)" role="button" tabindex="0" style="display:none"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/></svg><span>操作日志</span></div>
     </div>
     <div class="nav-group" data-nav-group="switches">
       <div class="nav-group-label">运行开关</div>
@@ -604,6 +605,24 @@ button.acc-market-tag{border:none;cursor:pointer;font-family:inherit}
       </div>
     </section>
 
+    <section class="page" id="page-oplog">
+      <div class="page-header">
+        <div><h2>操作日志</h2><p>查看认领、审核、负责市场和搜索记录</p></div>
+      </div>
+      <div class="card">
+        <div class="card-body acc-wrap">
+          <table class="data-table">
+            <thead>
+              <tr><th>时间</th><th>操作人</th><th>用户名</th><th>动作</th><th>对象</th><th>摘要</th></tr>
+            </thead>
+            <tbody id="oplog-tbody">
+              <tr><td class="cell-empty" colspan="6">正在加载…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
     <section class="page" id="page-judge">
       <div class="page-header">
         <div>
@@ -724,6 +743,10 @@ button.acc-market-tag{border:none;cursor:pointer;font-family:inherit}
 var toastTimer=null;
 function showToast(msg,type){var t=document.getElementById('toast');t.textContent=msg;t.className='toast show'+(type?' toast-'+type:'');if(toastTimer)clearTimeout(toastTimer);toastTimer=setTimeout(function(){t.className='toast'+(type?' toast-'+type:'')},3200)}
 function switchPage(name,el){
+  if(name==='oplog' && !(CURRENT_USER && CURRENT_USER.role==='sysadmin')){
+    name='followup';
+    el=document.querySelector('.nav-item[data-page="followup"]');
+  }
   var pages=document.querySelectorAll('.page');
   for(var i=0;i<pages.length;i++)pages[i].classList.remove('active');
   document.getElementById('page-'+name).classList.add('active');
@@ -740,6 +763,7 @@ function switchPage(name,el){
   if(name==='followup'&&typeof loadFollowupConfig==='function') loadFollowupConfig();
   if(name==='switches'&&typeof loadSwitches==='function') loadSwitches();
   if(name==='review'&&typeof openReviewDesk==='function') openReviewDesk();
+  if(name==='oplog'&&typeof loadOperationLogs==='function') loadOperationLogs();
   document.querySelector('.content-area').scrollTop=0;
 }
 var MAIL_RULE_FIELDS=[
@@ -1225,7 +1249,6 @@ function renderFeedbackQueue(items){
     var website=reviewPick(ld,['官网']);
     var site=reviewLink(website)||'—';
     var human=reviewPick(ld,['反馈结果'])||'—';
-    if(human==='存疑')human='不确定';
     var person=reviewPick(ld,['反馈销售','认领人'])||'—';
     var region=reviewPick(ld,['地区'])||'—';
     var confidence=reviewPick(ld,['地区置信'])||'无';
@@ -1425,12 +1448,14 @@ function applyConfigAccess(){
   }
   var accountGroup = document.querySelector('[data-nav-group="account"]');
   var accountsItem = document.querySelector('.nav-item[data-page="accounts"]');
+  var oplogItem = document.querySelector('.nav-item[data-page="oplog"]');
   if(sales){
     if(accountGroup) accountGroup.style.display = 'block';
     if(accountsItem) accountsItem.style.display = 'none';
-  }else if(accountsItem){
-    accountsItem.style.display = '';
+  }else{
+    if(accountsItem) accountsItem.style.display = '';
   }
+  if(oplogItem) oplogItem.style.display = role==='sysadmin' ? '' : 'none';
   applyMailboxSections();
   var createBtn = document.getElementById('judge-create-btn');
   var previewBtn = document.getElementById('judge-preview-btn');
@@ -1443,6 +1468,13 @@ function applyConfigAccess(){
   }
   var notice = document.getElementById('accounts-readonly-notice');
   if(notice) notice.style.display = role==='admin' ? 'flex' : 'none';
+  if(role!=='sysadmin'){
+    var onLog = document.querySelector('.page.active');
+    if(onLog && onLog.id==='page-oplog'){
+      var logFallback = document.querySelector('.nav-item[data-page="followup"]');
+      if(logFallback) switchPage('followup', logFallback);
+    }
+  }
   if(sales){
     var active = document.querySelector('.page.active');
     var allowed = active && (active.id==='page-mail' || active.id==='page-followup' || active.id==='page-judge' || active.id==='page-email');
@@ -1483,6 +1515,38 @@ function initAccounts(){
       if(CURRENT_USER.role==='sysadmin' || CURRENT_USER.role==='admin') loadAccounts();
     })
     .catch(function(){ window.location.href='login.html'; });
+}
+function loadOperationLogs(){
+  var tbody = document.getElementById('oplog-tbody');
+  if(!tbody) return;
+  tbody.innerHTML = '<tr><td class="cell-empty" colspan="6">正在加载…</td></tr>';
+  fetch('/api/admin/operation-logs',{headers:accAuthHeaders(),cache:'no-store'})
+    .then(function(r){return r.json().then(function(d){return {status:r.status, data:d};});})
+    .then(function(res){
+      var data = res.data || {};
+      if(res.status===403 || !data.ok){
+        tbody.innerHTML = '<tr><td class="cell-empty" colspan="6">'+escHtml(data.message||'操作日志加载失败')+'</td></tr>';
+        return;
+      }
+      var items = data.items || [];
+      if(!items.length){
+        tbody.innerHTML = '<tr><td class="cell-empty" colspan="6">暂无操作日志</td></tr>';
+        return;
+      }
+      tbody.innerHTML = items.map(function(row){
+        return '<tr>'
+          +'<td>'+escHtml(row['时间']||'')+'</td>'
+          +'<td>'+escHtml(row['操作人']||'')+'</td>'
+          +'<td>'+escHtml(row['用户名']||'')+'</td>'
+          +'<td>'+escHtml(row['动作']||'')+'</td>'
+          +'<td>'+escHtml(row['对象']||'')+'</td>'
+          +'<td>'+escHtml(row['摘要']||'')+'</td>'
+          +'</tr>';
+      }).join('');
+    })
+    .catch(function(){
+      tbody.innerHTML = '<tr><td class="cell-empty" colspan="6">操作日志加载失败</td></tr>';
+    });
 }
 
 var MAILBOX_BINDS = null;
