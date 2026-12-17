@@ -18,11 +18,17 @@ from app.judge.country_fingerprint import (
     resolve_country_fingerprints,
 )
 from app.judge.judge_v30 import Judge
+import inspect
+
 from app.judge.markets import (
     SearchMarketError,
+    UnknownMarketError,
     configured_market_codes,
     configured_markets,
+    domain_rows,
+    keyword_rows,
     load_market,
+    market_config_view,
     market_path,
     normalize_market_code,
     plan_search_markets,
@@ -30,6 +36,7 @@ from app.judge.markets import (
     search_params,
     search_selection_key,
     serp_query_params,
+    view_market_code,
 )
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -304,6 +311,73 @@ def test_search_markets_do_not_fall_back_to_turkey():
     assert "market_code=market_code" in store_src
 
 
+def test_market_config_view_reads_the_selected_file():
+    mexico = market_config_view("MX")
+    planned = [text for _source, text in planned_search_terms("MX")]
+    shown = [row["词条"] for row in mexico["search_terms"]]
+    assert set(shown) == set(planned)
+    assert {text.casefold() for text in shown} == {line.casefold() for line in KEPT_MX_TERMS}
+    assert len(shown) == 5
+    assert {row["词类"] for row in mexico["search_terms"]} == {"动物"}
+    for row in mexico["search_terms"]:
+        assert row["启用"] is True
+    joined = "\n".join(text.casefold() for text in shown)
+    for token in ("mexico", "am70", "ark7"):
+        assert token not in joined
+
+    raw = load_market("MX")
+    keyword_text = {row["词条"] for row in mexico["keywords"]}
+    assert "veteriner" not in keyword_text
+    assert "anestezi" not in keyword_text
+    assert "anestesia" in keyword_text
+    by_class = {}
+    for row in mexico["keywords"]:
+        by_class.setdefault(row["词类"], []).append(row["词条"])
+    assert by_class["兽医标记"] == list(raw["judge_keywords"]["vet_marker"])
+    assert by_class["设备"] == [" ".join(str(word).split()) for word in raw["judge_keywords"]["device"]]
+    empty = keyword_rows({"device": [], "vet_marker": ["anestesia"]})
+    assert [row["词条"] for row in empty] == ["anestesia"]
+    assert keyword_rows({"device": [], "clinic": []}) == []
+    turkey_device = set(load_market("TR")["judge_keywords"]["device"])
+    assert "anestezi" in turkey_device
+    assert "anestezi" not in {row["词条"] for row in keyword_rows({"device": []})}
+
+    domains = [row["域名"] for row in mexico["domains"]]
+    assert domains[:7] == raw["local_domains"]
+    assert "hergom-medical.com" in domains
+    assert "medicalequipment-msl.com" not in domains
+    assert domain_rows({
+        "local_domains": [],
+        "brand_domains": [],
+        "content_blacklist": [],
+        "directories": [],
+        "china_vendor_domains": ["medicalequipment-msl.com"],
+    }) == []
+
+    turkey = market_config_view(None)
+    assert turkey["code"] == "TR"
+    assert turkey["name"] == "土耳其"
+    assert 1 <= len(turkey["search_terms"]) <= 25
+    assert market_config_view("")["code"] == "TR"
+    assert market_config_view("土耳其")["code"] == "TR"
+    assert [item["code"] for item in mexico["markets"]][:2] == ["TR", "MX"]
+    for code in ("ZZ", "未知", "西班牙"):
+        try:
+            market_config_view(code)
+        except UnknownMarketError as exc:
+            assert str(exc) == "无法识别的市场"
+        else:
+            raise AssertionError(code)
+    assert view_market_code(None) == "TR"
+    assert "normalize_market_code" not in inspect.getsource(view_market_code)
+    assert "normalize_market_code" not in inspect.getsource(market_config_view)
+    api_src = _function_source("api_judge_market_config")
+    assert "market_config_view" in api_src
+    assert "normalize_market_code" not in api_src
+    assert "fetch_judge_config" not in api_src
+    assert "build_market_config" in _function_source("judge_preview")
+
+
 def test_scheduled_search_omits_market_list():
     source = open(MAIN_PATH, encoding="utf-8").read()
     tree = ast.parse(source)
@@ -354,5 +428,6 @@ if __name__ == "__main__":
     test_preview_stays_on_turkey()
     test_country_marks()
     test_search_markets_do_not_fall_back_to_turkey()
+    test_market_config_view_reads_the_selected_file()
     test_scheduled_search_omits_market_list()
     print("ok")

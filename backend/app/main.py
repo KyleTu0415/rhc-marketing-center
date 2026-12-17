@@ -11205,6 +11205,33 @@ async def api_judge_config_get(request: Request):
         return JSONResponse({"ok": False, "message": f"判型配置读取失败：{e}"}, status_code=502)
 
 
+@app.get("/api/judge/market-config")
+async def api_judge_market_config(request: Request, market: str = ""):
+    """按市场查看正在使用的搜索词、判型词和域名。只读，不写飞书。"""
+    _user_info, err = _business_auth(request)
+    if err:
+        return err
+    try:
+        from app.judge.markets import UnknownMarketError, market_config_view
+        view = market_config_view(None if not str(market or "").strip() else market)
+    except UnknownMarketError as exc:
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=400)
+    except Exception as e:
+        print(f"[judge-config] 市场配置读取失败: {e}")
+        return JSONResponse({"ok": False, "message": f"市场配置读取失败：{e}"}, status_code=502)
+    return {
+        "ok": True,
+        "market": view["code"],
+        "name": view["name"],
+        "markets": view["markets"],
+        "config": {
+            "搜索词表": view["search_terms"],
+            "判型词表": view["keywords"],
+            "域名名单": view["domains"],
+        },
+    }
+
+
 class JudgeConfigWriteRequest(BaseModel):
     fields: Dict[str, Any] = {}
 

@@ -33,6 +33,10 @@ class SearchMarketError(ValueError):
     """勾选的市场不能开搜。不会改成土耳其。"""
 
 
+class UnknownMarketError(ValueError):
+    """配置页传入了认不出的市场。不会改成土耳其。"""
+
+
 def normalize_market_code(code):
     """空值和认不出的代码都当作土耳其。全网搜索的复选框不要走这里。"""
     text = str(code or "").strip()
@@ -77,6 +81,107 @@ def configured_markets():
         data = load_market(code)
         items.append({"code": code, "name": str((data or {}).get("name") or code)})
     return items
+
+
+def view_market_code(code=None):
+    """配置页查看用。没传市场时看土耳其。认不出就拒绝，不改成土耳其。"""
+    if code is None:
+        return DEFAULT_MARKET
+    text = str(code).strip()
+    if not text:
+        return DEFAULT_MARKET
+    found = _known_market_code(text)
+    if not found:
+        raise UnknownMarketError("无法识别的市场")
+    return found
+
+
+_TERM_CLASS_LABELS = {
+    "english": "英文词",
+    "competitor_model": "竞品型号",
+    "animal": "动物",
+    "slot": "造词",
+}
+_KEYWORD_CLASS_LABELS = {
+    "vet_marker": "兽医标记",
+    "device": "设备",
+    "accessory": "配件",
+    "consumable": "耗材",
+    "pharma": "药品",
+    "livestock": "畜牧",
+    "clinic": "诊所",
+    "platform": "平台",
+    "china_overseas": "中国海外",
+    "manufacturer_hard": "制造商硬词",
+    "manufacturer_soft": "制造商软词",
+    "gov_suffix": "政府后缀",
+}
+_DOMAIN_LIST_LABELS = (
+    ("local_domains", "本地域名"),
+    ("brand_domains", "品牌域名"),
+    ("content_blacklist", "内容黑名单"),
+    ("directories", "目录站"),
+)
+
+
+def search_term_rows(market_code):
+    """本轮搜索真正会用的词。市场代码必须已经认过。"""
+    rows = []
+    for source, text in planned_search_terms(market_code):
+        rows.append({
+            "词条": text,
+            "词类": _TERM_CLASS_LABELS.get(source, source),
+            "备注": "",
+            "启用": True,
+        })
+    return rows
+
+
+def keyword_rows(keywords):
+    """只展开这份词表里已有的词。空列表保持为空，不另找一份词表。"""
+    rows = []
+    if not isinstance(keywords, dict):
+        return rows
+    for key, words in keywords.items():
+        if not isinstance(words, (list, tuple)):
+            continue
+        label = _KEYWORD_CLASS_LABELS.get(key, str(key))
+        for word in words:
+            text = " ".join(str(word or "").split())
+            if not text:
+                continue
+            rows.append({"词条": text, "词类": label, "备注": "", "启用": True})
+    return rows
+
+
+def domain_rows(market):
+    """本地域名、品牌域名、内容黑名单、目录站。空列表保持为空。"""
+    rows = []
+    source = market or {}
+    for key, label in _DOMAIN_LIST_LABELS:
+        items = source.get(key) or []
+        if not isinstance(items, (list, tuple)):
+            continue
+        for item in items:
+            text = str(item or "").strip()
+            if not text:
+                continue
+            rows.append({"域名": text, "名单类型": label, "备注": "", "启用": True})
+    return rows
+
+
+def market_config_view(code=None):
+    """规则配置中心查看一个市场正在使用的搜索词、判型词和域名。只读文件。"""
+    key = view_market_code(code)
+    market = load_market(key)
+    return {
+        "code": key,
+        "name": str((market or {}).get("name") or key),
+        "markets": configured_markets(),
+        "search_terms": search_term_rows(key),
+        "keywords": keyword_rows((market or {}).get("judge_keywords") or {}),
+        "domains": domain_rows(market),
+    }
 
 
 def market_label(code):

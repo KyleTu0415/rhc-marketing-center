@@ -633,6 +633,9 @@ button.acc-market-tag{border:none;cursor:pointer;font-family:inherit}
       </div>
       <div class="judge-toolbar">
         <button class="btn btn-primary" id="judge-create-btn" onclick="judgeOpenCreate()">新增</button>
+        <label class="judge-filter-label" id="judge-market-label" for="judge-market" style="display:none">市场：
+          <select id="judge-market" class="judge-filter" aria-label="市场" onchange="judgeMarketPick()"><option value="TR">土耳其</option></select>
+        </label>
         <input type="text" id="judge-search" placeholder="搜索..." oninput="judgeRenderTable()">
         <label class="judge-filter-label" for="judge-filter-cat">分类：
           <select id="judge-filter-cat" class="judge-filter" aria-label="分类" onchange="judgeRenderTable()"><option value="">全部</option></select>
@@ -1459,7 +1462,7 @@ function applyConfigAccess(){
   applyMailboxSections();
   var createBtn = document.getElementById('judge-create-btn');
   var previewBtn = document.getElementById('judge-preview-btn');
-  if(createBtn) createBtn.style.display = canManageConfig() ? '' : 'none';
+  if(createBtn) createBtn.style.display = judgeWriteAllowed() ? '' : 'none';
   if(previewBtn) previewBtn.style.display = canManageConfig() ? '' : 'none';
   var addBtn = document.getElementById('btn-add-account');
   if(addBtn){
@@ -2198,6 +2201,8 @@ var JUDGE_API_KEYS = {
 };
 var judgeData = null;
 var judgeCurrent = 'keywords';
+var judgeMarket = 'TR';
+var judgeMarketSeq = 0;
 var judgeEditing = null;
 var judgeLoading = false;
 var judgeSaving = false;
@@ -2215,7 +2220,19 @@ function judgeFind(recordId){
   }
   return null;
 }
+var JUDGE_MARKET_PAGES = {search_terms:1, keywords:1, domains:1};
+var JUDGE_MARKET_SUB = '这里显示的是该市场正在用于搜索和判型的配置，此页不能修改。';
+function judgeMarketPage(){
+  return !!JUDGE_MARKET_PAGES[judgeCurrent];
+}
+function judgeWriteAllowed(){
+  return canManageConfig() && !judgeMarketPage();
+}
 function judgeLoad(){
+  judgeLoadFeishu();
+  judgeLoadMarket();
+}
+function judgeLoadFeishu(){
   if(judgeLoading) return;
   judgeLoading = true;
   var wrap = document.getElementById('judge-table-wrap');
@@ -2227,15 +2244,13 @@ function judgeLoad(){
       if(res.status===401){ window.location.href='login.html'; return; }
       if(!res.data || !res.data.ok){
         showToast(judgeDetail(res.data),'error');
-        if(wrap) wrap.innerHTML = '<div class="judge-empty">'+escHtml(judgeDetail(res.data))+'</div>';
+        if(wrap && !judgeMarketPage()) wrap.innerHTML = '<div class="judge-empty">'+escHtml(judgeDetail(res.data))+'</div>';
         return;
       }
       var cfg = res.data.config || {};
-      var next = {};
-      Object.keys(JUDGE_API_KEYS).forEach(function(key){
-        next[key] = cfg[JUDGE_API_KEYS[key]] || [];
-      });
-      judgeData = next;
+      if(!judgeData) judgeData = {};
+      judgeData.roles = cfg[JUDGE_API_KEYS.roles] || [];
+      judgeData.rules = cfg[JUDGE_API_KEYS.rules] || [];
       judgeRenderTables();
       judgeRenderTable();
     })
@@ -2243,6 +2258,66 @@ function judgeLoad(){
       judgeLoading = false;
       showToast('读取失败：网络异常','error');
     });
+}
+function judgeFillMarkets(items){
+  var sel = document.getElementById('judge-market');
+  if(!sel) return;
+  var list = items || [];
+  var seen = {};
+  var html = '';
+  for(var i=0;i<list.length;i++){
+    var code = String(list[i].code||'');
+    if(!code || seen[code]) continue;
+    seen[code] = 1;
+    html += '<option value="'+escHtml(code)+'">'+escHtml(list[i].name||code)+'</option>';
+  }
+  if(!html) html = '<option value="TR">土耳其</option>';
+  if(sel.getAttribute('data-sig')!==html){
+    sel.innerHTML = html;
+    sel.setAttribute('data-sig', html);
+  }
+  if(!seen[judgeMarket]) judgeMarket = seen.TR ? 'TR' : (sel.options[0] ? sel.options[0].value : 'TR');
+  sel.value = judgeMarket;
+}
+function judgeLoadMarket(){
+  var seq = ++judgeMarketSeq;
+  var wrap = document.getElementById('judge-table-wrap');
+  if(wrap && judgeMarketPage() && !(judgeData && judgeData[judgeCurrent])){
+    wrap.innerHTML = '<div class="judge-empty">读取中…</div>';
+  }
+  fetch('/api/judge/market-config?market='+encodeURIComponent(judgeMarket||'TR'),{headers:accAuthHeaders(),cache:'no-store'})
+    .then(function(r){return r.json().then(function(j){return {status:r.status,data:j}})})
+    .then(function(res){
+      if(seq!==judgeMarketSeq) return;
+      if(res.status===401){ window.location.href='login.html'; return; }
+      if(!res.data || !res.data.ok){
+        showToast(judgeDetail(res.data),'error');
+        if(wrap && judgeMarketPage()) wrap.innerHTML = '<div class="judge-empty">'+escHtml(judgeDetail(res.data))+'</div>';
+        return;
+      }
+      judgeFillMarkets(res.data.markets||[]);
+      if(res.data.market) judgeMarket = res.data.market;
+      var sel = document.getElementById('judge-market');
+      if(sel) sel.value = judgeMarket;
+      var cfg = res.data.config || {};
+      if(!judgeData) judgeData = {};
+      judgeData.search_terms = cfg['搜索词表'] || [];
+      judgeData.keywords = cfg['判型词表'] || [];
+      judgeData.domains = cfg['域名名单'] || [];
+      judgeRenderTables();
+      judgeRenderTable();
+    })
+    .catch(function(){
+      if(seq!==judgeMarketSeq) return;
+      showToast('读取失败：网络异常','error');
+    });
+}
+function judgeMarketPick(){
+  var sel = document.getElementById('judge-market');
+  var next = sel && sel.value ? sel.value : 'TR';
+  if(next===judgeMarket) return;
+  judgeMarket = next;
+  judgeLoadMarket();
 }
 var JUDGE_SYNC_NOTE = '页面修改暂不直接生效，需系统管理员同步后生效';
 var JUDGE_PAGE_SUB = {
@@ -2255,12 +2330,16 @@ function judgeSyncTitle(){
   var spec = JUDGE_TABLES[judgeCurrent];
   if(title && spec) title.textContent = spec.name;
   var sub = document.getElementById('judge-section-sub');
-  if(sub) sub.textContent = JUDGE_PAGE_SUB[judgeCurrent] || JUDGE_FOLD_SUB;
+  if(sub) sub.textContent = judgeMarketPage() ? JUDGE_MARKET_SUB : (JUDGE_PAGE_SUB[judgeCurrent] || JUDGE_FOLD_SUB);
   var note = document.getElementById('judge-doc-note');
   if(note){
-    note.hidden = false;
-    note.textContent = JUDGE_SYNC_NOTE;
+    note.hidden = judgeMarketPage();
+    if(!judgeMarketPage()) note.textContent = JUDGE_SYNC_NOTE;
   }
+  var marketLabel = document.getElementById('judge-market-label');
+  if(marketLabel) marketLabel.style.display = judgeMarketPage() ? '' : 'none';
+  var createBtn = document.getElementById('judge-create-btn');
+  if(createBtn) createBtn.style.display = judgeWriteAllowed() ? '' : 'none';
 }
 function judgeMarkNav(){
   var current = document.querySelector('.sidebar-nav .nav-item[data-judge="'+judgeCurrent+'"]');
@@ -2396,7 +2475,7 @@ function judgeRenderTable(){
     var thCls = judgeColClass(tableFields[c].name);
     html += '<th'+(thCls?' class="'+thCls+'"':'')+'>'+escHtml(tableFields[c].name)+'</th>';
   }
-  var judgeWrite = canManageConfig();
+  var judgeWrite = judgeWriteAllowed();
   html += (judgeWrite?'<th class="judge-col-ops">操作</th>':'')+'</tr></thead><tbody>';
   var colCount = tableFields.length + (showIndex?1:0) + (judgeWrite?1:0);
   if(!shown.length){
@@ -2473,8 +2552,8 @@ function judgeOpenForm(recordId){
   btn.textContent = '保存';
   document.getElementById('judge-modal').classList.add('open');
 }
-function judgeOpenCreate(){ if(!canManageConfig()) return; judgeOpenForm(null); }
-function judgeOpenEdit(recordId){ if(!canManageConfig()) return; judgeOpenForm(recordId); }
+function judgeOpenCreate(){ if(!judgeWriteAllowed()) return; judgeOpenForm(null); }
+function judgeOpenEdit(recordId){ if(!judgeWriteAllowed()) return; judgeOpenForm(recordId); }
 function judgeClose(){
   document.getElementById('judge-modal').classList.remove('open');
   judgeEditing = null;
@@ -2518,7 +2597,7 @@ function judgeRestoreSaveBtn(){
   btn.textContent = '保存';
 }
 function judgeSave(){
-  if(judgeSaving) return;
+  if(!judgeWriteAllowed() || judgeSaving) return;
   var collected = judgeCollect();
   if(collected.error){ showToast(collected.error,'error'); return; }
   var btn = document.getElementById('judge-save-btn');
@@ -2571,7 +2650,7 @@ function judgeSave(){
     });
 }
 function judgeDelete(btn, recordId){
-  if(judgeSaving) return;
+  if(!judgeWriteAllowed() || judgeSaving) return;
   if(!confirm('删除后不可恢复，确定删除吗？')) return;
   var rows = (judgeData && judgeData[judgeCurrent]) || [];
   var idx = -1;
@@ -2609,6 +2688,7 @@ function judgeDelete(btn, recordId){
     });
 }
 function judgeToggle(btn, recordId){
+  if(!judgeWriteAllowed()) return;
   var row = judgeFind(recordId);
   if(!row || judgeSaving) return;
   var next = !row['启用'];
