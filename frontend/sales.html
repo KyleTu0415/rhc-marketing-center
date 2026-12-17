@@ -505,13 +505,19 @@ function showAntibotGuide(opts){
 #all-leads-list .mc-table{table-layout:fixed}
 #all-leads-list .mc-table th{text-align:center}
 #all-leads-list col.all-leads-company{width:200px}
+#all-leads-list col.all-leads-verdict{width:112px}
 #all-leads-list col.all-leads-region{width:120px}
-#all-leads-list col.all-leads-site{width:150px}
+#all-leads-list col.all-leads-site{width:200px}
 #all-leads-list col.all-leads-claimer{width:120px}
 #all-leads-list col.all-leads-claimed{width:116px}
 #all-leads-list col.all-leads-pool{width:116px}
+#all-leads-list td.all-leads-verdict,
 #all-leads-list td.all-leads-role,
-#all-leads-list td.all-leads-region{text-align:center}
+#all-leads-list td.all-leads-region,
+#all-leads-list td.all-leads-claimer,
+#all-leads-list td.all-leads-claimed,
+#all-leads-list td.all-leads-pool{text-align:center}
+#all-leads-list td.all-leads-verdict{white-space:nowrap}
 #all-leads-list td.all-leads-company,
 #all-leads-list td.all-leads-site{text-align:left}
 #all-leads-list td.all-leads-site{overflow:hidden}
@@ -4599,10 +4605,23 @@ function allLeadsErr(res, fallback){
 function allLeadsRead(r){
   return r.json().then(function(d){return {status:r.status,data:d||{}}}).catch(function(){return {status:r.status,data:{}}});
 }
-function allLeadsDistinct(pick){
+var ALL_LEADS_REGION_ZH={
+  'Turkey':'土耳其','Mexico':'墨西哥','Spain':'西班牙','Brazil':'巴西','Argentina':'阿根廷',
+  'Egypt':'埃及','Netherlands':'荷兰','Poland':'波兰','Saudi Arabia':'沙特阿拉伯','South Africa':'南非',
+  'Tanzania':'坦桑尼亚','UK':'英国','United Kingdom':'英国','United Arab Emirates':'阿联酋',
+  'United States':'美国','Germany':'德国','France':'法国','Italy':'意大利','Australia':'澳大利亚',
+  'New Zealand':'新西兰','Canada':'加拿大','Japan':'日本','South Korea':'韩国','Qatar':'卡塔尔',
+  'Kuwait':'科威特','Oman':'阿曼','Thailand':'泰国','Vietnam':'越南','Indonesia':'印度尼西亚',
+  'Philippines':'菲律宾','Malaysia':'马来西亚','Myanmar':'缅甸','Colombia':'哥伦比亚','Chile':'智利',
+  'Ethiopia':'埃塞俄比亚','Uganda':'乌干达','Morocco':'摩洛哥','Senegal':'塞内加尔'
+};
+function allLeadsBase(){
+  return allLeadsRows.filter(function(ld){ return !leadPick(ld,['系统排除']); });
+}
+function allLeadsDistinct(rows, pick){
   var seen={};
   var out=[];
-  allLeadsRows.forEach(function(ld){
+  (rows||[]).forEach(function(ld){
     var text=String(pick(ld)||'').trim();
     if(!text||seen[text]) return;
     seen[text]=1;
@@ -4626,10 +4645,11 @@ function syncAllLeadsFilterOptions(){
     el.innerHTML=html;
     el.value=current;
   }
-  refill('all-leads-claim', allLeadsDistinct(function(ld){
+  var base=allLeadsBase();
+  refill('all-leads-claim', allLeadsDistinct(base, function(ld){
     return normalizeLead(ld).claimer;
   }), [{value:'__none__', label:'无认领人'}]);
-  refill('all-leads-region', allLeadsDistinct(function(ld){
+  refill('all-leads-region', allLeadsDistinct(base, function(ld){
     return allLeadsRegionText(ld);
   }));
 }
@@ -4637,18 +4657,14 @@ function allLeadsFiltered(){
   var verdict=(document.getElementById('all-leads-verdict')||{}).value||'';
   var claim=(document.getElementById('all-leads-claim')||{}).value||'';
   var regionFilter=(document.getElementById('all-leads-region')||{}).value||'';
-  var ex=(document.getElementById('all-leads-exclusion')||{}).value||'';
   var q=((document.getElementById('all-leads-q')||{}).value||'').trim().toLowerCase();
-  var rows=allLeadsRows.filter(function(ld){
+  var rows=allLeadsBase().filter(function(ld){
     var n=normalizeLead(ld);
     if(verdict&&n.verdict!==verdict) return false;
     var claimer=String(n.claimer||'').trim();
     if(claim==='__none__'){ if(claimer) return false; }
     else if(claim&&claimer!==claim) return false;
     if(regionFilter&&allLeadsRegionText(ld)!==regionFilter) return false;
-    var hidden=!!leadPick(ld,['系统排除']);
-    if(ex==='normal'&&hidden) return false;
-    if(ex==='hidden'&&!hidden) return false;
     if(q&&String(n.company||'').toLowerCase().indexOf(q)<0) return false;
     return true;
   });
@@ -4664,7 +4680,8 @@ function allLeadsRegionText(ld){
   var region=leadPick(ld,['地区']);
   var prefix='其他 - ';
   if(region.indexOf(prefix)===0) region=region.slice(prefix.length).trim();
-  return region;
+  if(!region) return '';
+  return ALL_LEADS_REGION_ZH[region]||region;
 }
 function allLeadsSiteHtml(ld){
   var url=normExternalUrl(leadPick(ld,['官网']))||normExternalUrl(leadPick(ld,['搜索来源']));
@@ -4684,8 +4701,8 @@ function renderAllLeads(){
   var count=document.getElementById('all-leads-count');
   if(!list) return;
   syncAllLeadsFilterOptions();
-  var total=allLeadsRows.length;
-  if(sub) sub.textContent='全表 '+total+' 条 · 含已认领与已隐藏';
+  var total=allLeadsBase().length;
+  if(sub) sub.textContent='全表 '+total+' 条 · 含已认领';
   var rows=allLeadsFiltered();
   if(count) count.textContent='共 '+total+' 条 · 当前显示 '+rows.length+' 条';
   if(!rows.length){
@@ -4745,13 +4762,12 @@ function mountAdminAllLeadsCard(){
   var slot=document.getElementById('all-leads-slot');
   if(!slot) return;
   slot.innerHTML='<div class="card" id="all-leads-card">'+
-    '<div class="card-header"><h3>信号总表</h3><span class="card-sub" id="all-leads-sub">全表 0 条 · 含已认领与已隐藏</span></div>'+
+    '<div class="card-header"><h3>信号总表</h3><span class="card-sub" id="all-leads-sub">全表 0 条 · 含已认领</span></div>'+
     '<div class="card-body">'+
       '<div class="mc-filters" id="all-leads-filters">'+
         '<label>判型结果 <select id="all-leads-verdict" onchange="renderAllLeads()"><option value="">全部</option><option value="直接相关">直接相关</option><option value="待确认">待确认</option><option value="不相关">不相关</option></select></label>'+
         '<label>认领人 <select id="all-leads-claim" onchange="renderAllLeads()"><option value="">全部</option><option value="__none__">无认领人</option></select></label>'+
         '<label>地区 <select id="all-leads-region" onchange="renderAllLeads()"><option value="">全部</option></select></label>'+
-        '<label>正常/已隐藏 <select id="all-leads-exclusion" onchange="renderAllLeads()"><option value="">全部</option><option value="normal">正常</option><option value="hidden">已隐藏</option></select></label>'+
         '<label>公司名 <input type="search" id="all-leads-q" placeholder="模糊匹配" oninput="renderAllLeads()"></label>'+
       '</div>'+
       '<div class="all-leads-count" id="all-leads-count">共 0 条 · 当前显示 0 条</div>'+
