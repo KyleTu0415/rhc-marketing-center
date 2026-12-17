@@ -9622,9 +9622,9 @@ class ClaimByRecordRequest(BaseModel):
     claimer: str = ""
 
 
-def _filter_public_leads(all_leads, verdict_filter: str = "all", accounts=None, username: str = "") -> list:
-    """信号库：未认领、未被系统排除，且属于当前账号负责市场。入池 30 天闸门已停用。"""
-    from app.account_market import lead_in_signal_library
+def _filter_public_leads(all_leads, verdict_filter: str = "all", accounts=None, username: str = "", role: str = "") -> list:
+    """信号库：未认领、未被系统排除。系统管理员看全部已分配市场，其他人只看自己的负责市场。"""
+    from app.account_market import lead_visible_in_signal_library
     mode = (verdict_filter or "all").strip().lower()
     if mode not in ("all", "qualified", "pending", "excluded"):
         mode = "all"
@@ -9647,7 +9647,7 @@ def _filter_public_leads(all_leads, verdict_filter: str = "all", accounts=None, 
             continue
         if mode == "excluded" and verdict != "不相关":
             continue
-        if not lead_in_signal_library(ld, accounts, username):
+        if not lead_visible_in_signal_library(ld, accounts, username, role):
             continue
         leads.append(ld)
 
@@ -9665,7 +9665,7 @@ def _filter_public_leads(all_leads, verdict_filter: str = "all", accounts=None, 
 
 @app.get("/api/leads/public")
 async def api_leads_public(request: Request, verdict_filter: str = "all"):
-    """信号库：当前账号负责市场里的未认领线索。verdict_filter=all|qualified|pending|excluded。需JWT认证。"""
+    """信号库。系统管理员看各市场待认领客户，其他人只看自己的负责市场。"""
     from app.account_market import codes_in_stored
     token = _get_token_from_request(request)
     user_info = _verify_token(token) if token else None
@@ -9674,14 +9674,15 @@ async def api_leads_public(request: Request, verdict_filter: str = "all"):
     try:
         accounts = _account_rows(_get_users())
         username = str(user_info.get("username") or "").strip()
+        role = canonical_role(user_info.get("role"))
         mine = next((row for row in accounts if str(row.get("username") or "") == username), {})
         all_leads = _apply_follow_decay(_fetch_leads())
-        leads = _filter_public_leads(all_leads, verdict_filter, accounts, username)
+        leads = _filter_public_leads(all_leads, verdict_filter, accounts, username, role)
         return {
             "ok": True,
             "items": leads,
             "stats": {"total": len(leads)},
-            "has_market": bool(codes_in_stored(mine.get("market"))),
+            "has_market": role == "sysadmin" or bool(codes_in_stored(mine.get("market"))),
         }
     except Exception as e:
         print(f"[leads] 公海池读取失败: {e}")

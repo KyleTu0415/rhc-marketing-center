@@ -646,7 +646,7 @@ function showAntibotGuide(opts){
     <a class="mail-bind-banner" id="mail-bind-banner" href="config.html?page=email">尚未绑定企业邮箱，部分功能受限 → 去绑定</a>
     <section class="page active" id="page-signals">
     <div class="page-header">
-      <div><h2>商机信号</h2><p>系统自动分配你负责市场里的待认领客户</p></div>
+      <div><h2>商机信号</h2><p id="signals-subtitle">系统自动分配你负责市场里的待认领客户</p></div>
     </div>
     <div id="all-leads-slot"></div>
     <div class="card">
@@ -1950,6 +1950,13 @@ function paintMailBindBanner(){
   if(!banner) return;
   banner.style.display=(currentUser&&currentUser.email_bound)?'none':'flex';
 }
+function paintSignalsSubtitle(){
+  var el=document.getElementById('signals-subtitle');
+  if(!el) return;
+  el.textContent=(currentUser&&currentUser.role==='sysadmin')
+    ? '查看各市场待认领客户。认领、无效和存疑仍由负责该市场的账号操作。'
+    : '系统自动分配你负责市场里的待认领客户';
+}
 function loadCurrentUser(){
   return fetch('/api/auth/me',{headers:authHeaders(),cache:'no-store'})
     .then(function(r){return r.ok?r.json():{ok:false}})
@@ -1957,6 +1964,7 @@ function loadCurrentUser(){
       if(d&&d.ok){
         currentUser=d.user;
         paintMailBindBanner();
+        paintSignalsSubtitle();
       }
       if(currentUser&&(currentUser.role==='sysadmin'||currentUser.role==='admin')){ mountAdminSearchCard(); mountAdminAllLeadsCard(); }
       return currentUser
@@ -3782,7 +3790,7 @@ function renderCompactPoolCard(ld,claimerName){
   if(!n.isClaimed){
     if(n.feedback){
       h+='<span class="fb-mark">审核中</span>';
-    }else{
+    }else if(!(currentUser&&currentUser.role==='sysadmin')){
       h+='<button type="button" class="btn btn-primary btn-sm" onclick="claimLead(\''+ridAttr+'\',this)">认领</button>';
       h+='<button type="button" class="btn btn-outline btn-sm" onclick="submitLeadFeedback(\''+ridAttr+'\',\'无效\',\'\',this)">无效</button>';
       h+='<button type="button" class="btn btn-outline btn-sm" onclick="submitLeadFeedback(\''+ridAttr+'\',\'存疑\',\'\',this)">存疑</button>';

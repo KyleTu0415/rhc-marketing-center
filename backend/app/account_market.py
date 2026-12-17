@@ -195,9 +195,19 @@ def signal_library_owner(lead, accounts):
 
 
 def lead_in_signal_library(lead, accounts, username):
-    """当前登录账号就是这个市场唯一的启用中负责人时，线索才在他的信号库里。"""
+    """当前登录账号就是这个市场唯一的启用中负责人时，才能认领或反馈。"""
     owner = signal_library_owner(lead, accounts)
     return bool(owner) and owner == str(username or "").strip()
+
+
+def lead_visible_in_signal_library(lead, accounts, username, role=""):
+    """信号库能看见的范围。系统管理员看全部已分配市场，其他人只看自己负责的市场。"""
+    owner = signal_library_owner(lead, accounts)
+    if not owner:
+        return False
+    if str(role or "").strip().lower() == "sysadmin":
+        return True
+    return owner == str(username or "").strip()
 
 
 def lead_in_region_queue(lead, accounts):

@@ -13,6 +13,7 @@ from app.account_market import (  # noqa: E402
     claim_assignee,
     lead_in_region_queue,
     lead_in_signal_library,
+    lead_visible_in_signal_library,
     market_for_role,
     plan_account_create,
     plan_account_update,
@@ -492,8 +493,10 @@ def test_signal_library_follows_enabled_market_owner():
     assert "认领人" not in judge
     assert "认领状态" not in judge
     assert "反馈结果" not in judge
-    assert "lead_in_signal_library" in _main_function("_filter_public_leads")
-    assert "has_market" in _main_function("api_leads_public")
+    assert "lead_visible_in_signal_library" in _main_function("_filter_public_leads")
+    public_src = _main_function("api_leads_public")
+    assert "has_market" in public_src
+    assert 'role == "sysadmin"' in public_src
     queue = _main_function("api_region_queue")
     assert "lead_in_region_queue" in queue
     assert "_reviewer_or_403" in queue
@@ -505,11 +508,49 @@ def test_signal_library_follows_enabled_market_owner():
     assert "region_skips_exclusion" in _main_function("_confirm_invalid_lead")
     denial = _main_function("_signal_library_denial")
     assert "该线索不在你的信号库" in denial
+    assert "lead_in_signal_library" in denial
+    assert "lead_visible_in_signal_library" not in denial
     claim_src = _main_function("api_leads_claim_by_record")
     feedback_src = _main_function("api_lead_feedback")
     assert claim_src.index("_signal_library_denial") < claim_src.index("_claim_lead_if_free")
     assert feedback_src.index("已认领线索不再反馈") < feedback_src.index("_signal_library_denial")
     assert feedback_src.index("_signal_library_denial") < feedback_src.index("_update_leads_record")
+
+
+def test_sysadmin_sees_assigned_markets_but_cannot_claim():
+    accounts = [
+        _row("Sales_002", "甲", "sales", "TR"),
+        _row("Sales_003", "乙", "sales", "MX"),
+        _row("keeper", "管理员", "admin", ""),
+        _row("root", "系统", "sysadmin", ""),
+    ]
+    turkey = _lead("直接相关", "Turkey", "高")
+    mexico = _lead("待确认", "Mexico", "中")
+    assert lead_visible_in_signal_library(turkey, accounts, "root", "sysadmin")
+    assert lead_visible_in_signal_library(mexico, accounts, "root", "sysadmin")
+    assert lead_visible_in_signal_library(turkey, accounts, "Sales_002", "sales")
+    assert not lead_visible_in_signal_library(mexico, accounts, "Sales_002", "sales")
+    assert not lead_visible_in_signal_library(turkey, accounts, "keeper", "admin")
+    assert not lead_visible_in_signal_library(mexico, accounts, "keeper", "admin")
+    spain = _lead("直接相关", "Spain", "高")
+    low = _lead("直接相关", "Turkey", "低")
+    none = _lead("直接相关", "Turkey", "无")
+    blank = _lead("直接相关", "Turkey", "")
+    claimed = _lead("直接相关", "Turkey", "高", claimer="甲")
+    claimed["认领状态"] = "已认领"
+    excluded = _lead("直接相关", "Mexico", "高", excluded="rule:directory")
+    for lead in (spain, low, none, blank, claimed, excluded):
+        assert not lead_visible_in_signal_library(lead, accounts, "root", "sysadmin")
+        assert not lead_in_signal_library(lead, accounts, "root")
+    assert not lead_in_signal_library(turkey, accounts, "root")
+    owned = [
+        _row("Sales_002", "甲", "sales", "TR"),
+        _row("root", "系统", "sysadmin", "MX"),
+    ]
+    assert lead_visible_in_signal_library(turkey, owned, "root", "sysadmin")
+    assert lead_visible_in_signal_library(_lead("直接相关", "Mexico", "高"), owned, "root", "sysadmin")
+    assert not lead_in_signal_library(turkey, owned, "root")
+    assert lead_in_signal_library(_lead("直接相关", "Mexico", "高"), owned, "root")
 
 
 def test_role_change_keeps_market():
@@ -540,5 +581,6 @@ if __name__ == "__main__":
     test_admin_market_request_is_market_only()
     test_auto_claim_matches_enabled_market_owner()
     test_signal_library_follows_enabled_market_owner()
+    test_sysadmin_sees_assigned_markets_but_cannot_claim()
     test_role_change_keeps_market()
     print("ok")
