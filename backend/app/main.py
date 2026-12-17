@@ -10029,6 +10029,241 @@ async def api_operation_logs(request: Request):
     return {"ok": True, "items": items, "total": len(items)}
 
 
+def _knowledge_actor(request: Request):
+    token = _get_token_from_request(request)
+    user_info = _verify_token(token) if token else None
+    if not user_info or not str(user_info.get("username") or "").strip():
+        return None, JSONResponse({"ok": False, "message": "未登录"}, status_code=401)
+    return user_info, None
+
+
+def _knowledge_error(exc):
+    from app.knowledge_submissions import KnowledgeError
+    if isinstance(exc, KnowledgeError):
+        return JSONResponse({"ok": False, "message": exc.message}, status_code=exc.status)
+    return None
+
+
+def _load_knowledge_rows():
+    from app.knowledge_submissions import ATTACHMENT_FIELD, TABLE_NAME, TEXT_COLUMNS, field_schema
+    tid = _ensure_named_table(TABLE_NAME, field_schema())
+    rows = []
+    page_token = None
+    while True:
+        path = f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records?page_size=500"
+        if page_token:
+            path += f"&page_token={page_token}"
+        resp = _feishu_api("GET", path, timeout=20)
+        data = resp.get("data") or {}
+        for item in data.get("items") or []:
+            fields = item.get("fields") or {}
+            row = {"record_id": item.get("record_id") or ""}
+            for key in TEXT_COLUMNS:
+                row[key] = _tv(fields.get(key)).strip()
+            row[ATTACHMENT_FIELD] = fields.get(ATTACHMENT_FIELD) or []
+            rows.append(row)
+        if not data.get("has_more"):
+            break
+        page_token = data.get("page_token")
+        if not page_token:
+            break
+    return rows
+
+
+def _update_knowledge_record(record_id: str, fields: dict):
+    from app.knowledge_submissions import TABLE_NAME, field_schema
+    tid = _ensure_named_table(TABLE_NAME, field_schema())
+    resp = _feishu_api(
+        "PUT",
+        f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records/{record_id}",
+        {"fields": fields},
+    )
+    if resp.get("code") not in (0, None):
+        raise RuntimeError(resp.get("msg") or "知识提交更新失败")
+
+
+def _knowledge_upload_body(boundary, filename, content, app_token):
+    line = b"\r\n"
+    safe_name = str(filename or "file").replace('"', "").replace("\r", "").replace("\n", "")
+    extra = json.dumps({"drive_route_token": app_token}, ensure_ascii=False)
+    fields = (
+        ("file_name", safe_name),
+        ("parent_type", "bitable_file"),
+        ("parent_node", app_token),
+        ("size", str(len(content))),
+        ("extra", extra),
+    )
+    chunks = []
+    for name, value in fields:
+        chunks.append(b"--" + boundary.encode())
+        chunks.append(f'Content-Disposition: form-data; name="{name}"'.encode())
+        chunks.append(b"")
+        chunks.append(str(value).encode())
+    chunks.append(b"--" + boundary.encode())
+    chunks.append(
+        f'Content-Disposition: form-data; name="file"; filename="{safe_name}"'.encode()
+    )
+    chunks.append(b"Content-Type: application/octet-stream")
+    chunks.append(b"")
+    chunks.append(content)
+    chunks.append(b"--" + boundary.encode() + b"--")
+    return line.join(chunks)
+
+
+def _upload_bitable_media(filename, content: bytes) -> str:
+    """把附件传到当前多维表格应用，返回 file_token。失败则抛错，不写记录。"""
+    import urllib.error as _ue
+    import urllib.request as _ur
+    import uuid
+    boundary = uuid.uuid4().hex
+    body = _knowledge_upload_body(boundary, filename, content, FEISHU_ATK)
+    request = _ur.Request(
+        "https://open.feishu.cn/open-apis/drive/v1/medias/upload_all",
+        data=body,
+        headers={
+            "Authorization": f"Bearer {_feishu_token()}",
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+        },
+        method="POST",
+    )
+    try:
+        with _ur.urlopen(request, timeout=60) as response:
+            data = json.loads(response.read())
+    except _ue.HTTPError as exc:
+        detail = ""
+        try:
+            detail = exc.read().decode()[:300]
+        except Exception:
+            pass
+        raise RuntimeError(detail or "附件上传失败")
+    if data.get("code") not in (0, None):
+        raise RuntimeError(data.get("msg") or "附件上传失败")
+    file_token = str((data.get("data") or {}).get("file_token") or "").strip()
+    if not file_token:
+        raise RuntimeError("附件上传失败")
+    return file_token
+
+
+@app.post("/api/knowledge/submissions")
+async def api_knowledge_submit(request: Request):
+    """登录用户提交知识资料。附件上传失败则整次失败，不写记录。"""
+    user_info, err = _knowledge_actor(request)
+    if err:
+        return err
+    from app.knowledge_submissions import TABLE_NAME, KnowledgeError, field_schema, prepare_submission
+    form = await request.form()
+    payload = {
+        "类型": form.get("类型") or form.get("type") or "",
+        "关联产品": form.get("关联产品") or form.get("product") or "",
+        "标题": form.get("标题") or form.get("title") or "",
+        "说明": form.get("说明") or form.get("detail") or "",
+        "链接": form.get("链接") or form.get("link") or "",
+    }
+    upload = form.get("file") or form.get("附件")
+    filename = ""
+    content = b""
+    if upload is not None and hasattr(upload, "read"):
+        filename = str(getattr(upload, "filename", "") or "")
+        content = await upload.read()
+    try:
+        prepared = prepare_submission(
+            user_info, payload, filename=filename, size=len(content))
+    except KnowledgeError as exc:
+        return _knowledge_error(exc)
+    fields = dict(prepared["fields"])
+    if prepared["needs_upload"]:
+        try:
+            file_token = _upload_bitable_media(filename, content)
+        except Exception as exc:
+            print(f"[knowledge] 附件上传失败: {exc}")
+            return JSONResponse({"ok": False, "message": "附件上传失败"}, status_code=502)
+        fields["附件"] = [{"file_token": file_token}]
+    try:
+        record_id = _append_named_record(TABLE_NAME, field_schema(), fields)
+    except Exception as exc:
+        print(f"[knowledge] 提交写入失败: {exc}")
+        return JSONResponse({"ok": False, "message": f"提交失败：{exc}"}, status_code=502)
+    return {"ok": True, "record_id": record_id}
+
+
+@app.get("/api/knowledge/submissions")
+async def api_knowledge_submissions(request: Request, status: str = ""):
+    """普通用户只看自己的提交。系统管理员可看全部，并可按状态筛选。"""
+    user_info, err = _knowledge_actor(request)
+    if err:
+        return err
+    from app.knowledge_submissions import KnowledgeError, visible_submissions
+    try:
+        rows = visible_submissions(_load_knowledge_rows(), user_info, status)
+    except KnowledgeError as exc:
+        return _knowledge_error(exc)
+    except Exception as exc:
+        print(f"[knowledge] 读取提交失败: {exc}")
+        return JSONResponse({"ok": False, "message": f"读取提交失败：{exc}"}, status_code=502)
+    return {"ok": True, "items": rows}
+
+
+@app.get("/api/knowledge/published")
+async def api_knowledge_published(request: Request):
+    """已通过的知识提交，供产品知识和品牌资产展示。"""
+    user_info, err = _knowledge_actor(request)
+    if err:
+        return err
+    from app.knowledge_submissions import published_submissions
+    try:
+        rows = published_submissions(_load_knowledge_rows())
+    except Exception as exc:
+        print(f"[knowledge] 读取已通过资料失败: {exc}")
+        return JSONResponse({"ok": False, "message": f"读取已通过资料失败：{exc}"}, status_code=502)
+    return {"ok": True, "items": rows}
+
+
+@app.post("/api/knowledge/submissions/{record_id}/review")
+async def api_knowledge_review(record_id: str, request: Request):
+    """系统管理员审核。不写产品表。日志失败只打印。"""
+    user_info, err = _knowledge_actor(request)
+    if err:
+        return err
+    from app.knowledge_submissions import KnowledgeError, prepare_review
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    if not isinstance(body, dict):
+        body = {}
+    try:
+        current = next(
+            (row for row in _load_knowledge_rows() if row.get("record_id") == record_id),
+            None,
+        )
+    except Exception as exc:
+        print(f"[knowledge] 读取待审资料失败: {exc}")
+        return JSONResponse({"ok": False, "message": f"读取待审资料失败：{exc}"}, status_code=502)
+    if not current:
+        return JSONResponse({"ok": False, "message": "记录不存在"}, status_code=404)
+    try:
+        decision = prepare_review(
+            user_info,
+            current,
+            body.get("action") or body.get("动作") or "",
+            body.get("reason") if body.get("reason") is not None else body.get("退回原因"),
+        )
+    except KnowledgeError as exc:
+        return _knowledge_error(exc)
+    try:
+        _update_knowledge_record(record_id, decision["fields"])
+    except Exception as exc:
+        print(f"[knowledge] 审核写入失败: {exc}")
+        return JSONResponse({"ok": False, "message": f"审核失败：{exc}"}, status_code=502)
+    _record_operation(
+        user_info,
+        decision["log_action"],
+        decision["log_target"],
+        decision["log_summary"],
+    )
+    return {"ok": True}
+
+
 def _delete_lead_record(record_id: str, tid: str = "") -> bool:
     tid = tid or _ensure_leads_table()
     resp = _feishu_api(

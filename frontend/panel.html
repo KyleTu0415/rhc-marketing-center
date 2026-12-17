@@ -696,6 +696,22 @@ button{font-family:var(--font-sans);cursor:pointer;border:none;background:none;f
       <span class="assistant-status status-active">立即进入</span>
     </div>
 
+    <!-- 知识中心 -->
+    <div class="assistant-card" onclick="enterModule('knowledge.html')" role="button" tabindex="0" onkeydown="if(event.key==='Enter')enterModule('knowledge.html')">
+      <svg class="card-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M5 12h14M12 5l7 7-7 7"/>
+      </svg>
+      <div class="assistant-icon icon-blue">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+          <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+        </svg>
+      </div>
+      <h3 class="assistant-name">知识中心</h3>
+      <p class="assistant-desc">产品知识、品牌资产、积累进度</p>
+      <span class="assistant-status status-active">立即进入</span>
+    </div>
+
     <!-- 规则配置中心 -->
     <div class="assistant-card" onclick="enterModule('config.html')" role="button" tabindex="0" onkeydown="if(event.key==='Enter')enterModule('config.html')">
       <svg class="card-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
