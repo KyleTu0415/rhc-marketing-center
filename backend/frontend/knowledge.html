@@ -47,11 +47,31 @@ input:disabled{background:var(--color-bg);color:var(--color-text-secondary)}
 .card-header{padding:14px 18px;border-bottom:1px solid var(--color-border-light);display:flex;align-items:center;justify-content:space-between;gap:10px}
 .card-header h3{font-size:14px;font-weight:600}
 .card-body{padding:16px 18px}
-.stat-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-bottom:16px}
-.stat-mini{background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-md);padding:14px 16px}
-.stat-mini .sm-val{font-size:22px;font-weight:700}
-.stat-mini .sm-val.is-fail{font-size:14px;font-weight:600;color:var(--color-text-secondary)}
-.stat-mini .sm-label{font-size:12px;color:var(--color-text-secondary);margin-top:2px}
+.metric-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;margin-bottom:28px}
+.metric-card{background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-md);padding:20px}
+.metric-card .metric-icon{width:40px;height:40px;border-radius:var(--radius-sm);display:flex;align-items:center;justify-content:center;margin-bottom:14px;background:var(--color-primary-light)}
+.metric-card .metric-value{font-size:28px;font-weight:700;color:var(--color-text);line-height:1.1;font-variant-numeric:tabular-nums}
+.metric-card .metric-value.is-fail{font-size:14px;font-weight:600;color:var(--color-text-secondary)}
+.metric-card .metric-label{font-size:13px;color:var(--color-text-secondary);margin-top:4px}
+.metric-card .metric-change{font-size:12px;color:var(--color-text-tertiary);margin-top:8px}
+.dashboard-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.dashboard-grid.single{grid-template-columns:1fr}
+.media-tabs{display:flex;gap:0;margin-bottom:20px;border-bottom:2px solid var(--color-border)}
+.media-tab{padding:10px 20px;font-size:13px;font-weight:500;color:var(--color-text-secondary);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-2px}
+.media-tab:hover{color:var(--color-text)}
+.media-tab.active{color:var(--color-primary);border-bottom-color:var(--color-primary);font-weight:600}
+.media-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:14px}
+.media-item{background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-md);overflow:hidden;cursor:pointer;text-align:left;padding:0;width:100%}
+.media-item:hover{box-shadow:var(--shadow-lg)}
+.media-item .media-thumb{width:100%;aspect-ratio:1;object-fit:contain;background:#FFFFFF;display:block}
+.media-item .media-meta{padding:10px 12px}
+.media-item .media-name{font-size:12px;font-weight:600;color:var(--color-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.media-item .media-tag{font-size:10px;color:var(--color-text-tertiary);margin-top:2px}
+.product-count{font-size:13px;color:var(--color-text-secondary);white-space:nowrap}
+.brand-pane{display:none}
+.brand-pane.active{display:block}
+.pane-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
+.pane-toolbar h3{font-size:14px;font-weight:600}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 14px;border-radius:var(--radius-sm);font-size:13px;font-weight:600}
 .btn-primary{background:var(--color-primary);color:#fff}
 .btn-primary:disabled{opacity:.55;cursor:not-allowed}
@@ -59,11 +79,7 @@ input:disabled{background:var(--color-bg);color:var(--color-text-secondary)}
 .btn-sm{padding:5px 10px;font-size:12px}
 .toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
 .toolbar input,.toolbar select{min-width:160px}
-.product-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
-.product-card{text-align:left;background:#fff;border:1px solid var(--color-border);border-radius:var(--radius-md);padding:14px;cursor:pointer}
-.product-card:hover{border-color:var(--color-primary)}
-.product-card strong{display:block;font-size:14px}
-.product-card span{display:block;margin-top:4px;color:var(--color-text-secondary);font-size:12px}
+.product-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:14px}
 .detail-grid{display:grid;grid-template-columns:180px 1fr;gap:14px}
 .detail-grid img{width:180px;height:180px;object-fit:contain;background:var(--color-bg);border-radius:var(--radius-sm)}
 .detail-line{margin:0 0 8px;font-size:13px}
@@ -101,6 +117,8 @@ input:disabled{background:var(--color-bg);color:var(--color-text-secondary)}
   .sidebar-logo img{height:28px}
   .sidebar .nav-section,.sidebar .nav-item span{display:none}
   .detail-grid{grid-template-columns:1fr}
+  .dashboard-grid{grid-template-columns:1fr}
+  .metric-grid{grid-template-columns:1fr 1fr}
 }
 </style>
 </head>
@@ -111,7 +129,7 @@ input:disabled{background:var(--color-bg);color:var(--color-text-secondary)}
   <div class="sidebar-nav">
     <div class="nav-section">知识中心</div>
     <div class="nav-item active" data-page="overview" onclick="switchPage('overview',this)" role="button" tabindex="0"><span>知识概览</span></div>
-    <div class="nav-item" data-page="products" onclick="switchPage('products',this)" role="button" tabindex="0"><span>产品知识</span></div>
+    <div class="nav-item" data-page="products" onclick="switchPage('products',this)" role="button" tabindex="0"><span>产品档案</span></div>
     <div class="nav-item" data-page="brand" onclick="switchPage('brand',this)" role="button" tabindex="0"><span>品牌资产</span></div>
     <div class="nav-item nav-item-back-home" onclick="window.location.href='panel.html'" role="button" tabindex="0"><span>返回门户</span></div>
   </div>
@@ -119,32 +137,35 @@ input:disabled{background:var(--color-bg);color:var(--color-text-secondary)}
 <div class="main-area">
 <main class="content-area">
   <section class="page active" id="page-overview">
-    <div class="page-header"><div><h2>知识概览</h2><p>产品知识、品牌资产、积累进度</p></div></div>
-    <div class="stat-strip">
-      <div class="stat-mini"><div class="sm-val" id="stat-products">—</div><div class="sm-label">产品数量</div></div>
-      <div class="stat-mini"><div class="sm-val" id="stat-images">—</div><div class="sm-label">已有图片</div></div>
-      <div class="stat-mini"><div class="sm-val" id="stat-specs">—</div><div class="sm-label">已有卖点或规格</div></div>
-      <div class="stat-mini"><div class="sm-val" id="stat-logos">—</div><div class="sm-label">Logo</div></div>
-      <div class="stat-mini"><div class="sm-val" id="stat-certs">—</div><div class="sm-label">证书</div></div>
-      <div class="stat-mini"><div class="sm-val" id="stat-cases">—</div><div class="sm-label">案例</div></div>
+    <div class="page-header"><div><h2>知识概览</h2><p>产品档案、品牌资产、积累进度</p></div></div>
+    <div class="metric-grid">
+      <div class="metric-card"><div class="metric-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--color-primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/></svg></div><div class="metric-value" id="stat-products">—</div><div class="metric-label">产品数量</div><div class="metric-change">产品档案中的产品</div></div>
+      <div class="metric-card"><div class="metric-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--color-primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg></div><div class="metric-value" id="stat-images">—</div><div class="metric-label">已有图片</div><div class="metric-change">已填写产品图片</div></div>
+      <div class="metric-card"><div class="metric-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--color-primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></div><div class="metric-value" id="stat-specs">—</div><div class="metric-label">已有卖点或规格</div><div class="metric-change">至少有一项卖点或规格</div></div>
+      <div class="metric-card"><div class="metric-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--color-primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></svg></div><div class="metric-value" id="stat-logos">—</div><div class="metric-label">Logo</div><div class="metric-change">固定标志和已发布标志</div></div>
+      <div class="metric-card"><div class="metric-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--color-primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 4v5c0 5-3.5 8-7 9-3.5-1-7-4-7-9V7z"/></svg></div><div class="metric-value" id="stat-certs">—</div><div class="metric-label">资质认证</div><div class="metric-change">已发布的资质认证</div></div>
+      <div class="metric-card"><div class="metric-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--color-primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></div><div class="metric-value" id="stat-cases">—</div><div class="metric-label">客户案例</div><div class="metric-change">已发布的客户案例</div></div>
     </div>
-    <div class="card" id="review-card" style="display:none">
-      <div class="card-header"><h3>待审核</h3><span id="review-count"></span></div>
-      <div class="card-body" id="review-list"></div>
-    </div>
-    <div class="card" id="mine-card">
-      <div class="card-header"><h3>我的反馈</h3></div>
-      <div class="card-body" id="mine-list"><p class="muted">正在加载…</p></div>
+    <div class="dashboard-grid" id="overview-columns">
+      <div class="card" id="review-card" style="display:none">
+        <div class="card-header"><h3>待审核</h3><span id="review-count"></span></div>
+        <div class="card-body" id="review-list"></div>
+      </div>
+      <div class="card" id="mine-card">
+        <div class="card-header"><h3>我的反馈</h3></div>
+        <div class="card-body" id="mine-list"><p class="muted">正在加载…</p></div>
+      </div>
     </div>
   </section>
 
   <section class="page" id="page-products">
     <div class="page-header">
-      <div><h2>产品知识</h2><p>查看产品资料。已通过的产品补充显示在对应产品下。</p></div>
+      <div><h2>产品档案</h2><p>查看产品资料。已通过的产品补充显示在对应产品下。</p></div>
     </div>
     <div class="toolbar">
       <input id="product-q" type="search" placeholder="搜索型号、名称、分类" oninput="renderProducts()">
       <select id="product-cat" aria-label="分类" onchange="renderProducts()"><option value="">全部分类</option></select>
+      <span class="product-count" id="product-count"></span>
     </div>
     <div class="product-grid" id="product-grid"></div>
     <div class="card" id="product-detail" style="display:none;margin-top:16px">
@@ -155,11 +176,25 @@ input:disabled{background:var(--color-bg);color:var(--color-text-secondary)}
 
   <section class="page" id="page-brand">
     <div class="page-header">
-      <div><h2>品牌资产</h2><p>Logo 和质量认证可以下载原文件。客户案例只供浏览。</p></div>
+      <div><h2>品牌资产</h2><p>Logo 和资质认证可以下载原文件。客户案例只供浏览。</p></div>
     </div>
-    <div class="card"><div class="card-header"><h3>Logo</h3><button class="btn btn-primary btn-sm asset-admin" type="button" onclick="openAsset('Logo')" style="display:none">新增 Logo</button></div><div class="card-body"><div class="logo-grid" id="logo-grid"></div></div></div>
-    <div class="card"><div class="card-header"><h3>质量认证</h3><button class="btn btn-primary btn-sm asset-admin" type="button" onclick="openAsset('质量认证')" style="display:none">新增证书</button></div><div class="card-body" id="cert-list"></div></div>
-    <div class="card"><div class="card-header"><h3>客户案例</h3><button class="btn btn-primary btn-sm asset-admin" type="button" onclick="openAsset('客户案例')" style="display:none">新增案例</button></div><div class="card-body" id="case-list"></div></div>
+    <div class="media-tabs" id="brand-tabs">
+      <div class="media-tab active" onclick="switchBrandTab('logo',this)" role="button" tabindex="0">Logo</div>
+      <div class="media-tab" onclick="switchBrandTab('cert',this)" role="button" tabindex="0">资质认证</div>
+      <div class="media-tab" onclick="switchBrandTab('case',this)" role="button" tabindex="0">客户案例</div>
+    </div>
+    <div class="brand-pane active" id="brand-logo">
+      <div class="pane-toolbar"><h3>Logo</h3><button class="btn btn-primary btn-sm asset-admin" type="button" onclick="openAsset('Logo')" style="display:none">新增 Logo</button></div>
+      <div class="logo-grid" id="logo-grid"></div>
+    </div>
+    <div class="brand-pane" id="brand-cert">
+      <div class="pane-toolbar"><h3>资质认证</h3><button class="btn btn-primary btn-sm asset-admin" type="button" onclick="openAsset('质量认证')" style="display:none">新增证书</button></div>
+      <div id="cert-list"></div>
+    </div>
+    <div class="brand-pane" id="brand-case">
+      <div class="pane-toolbar"><h3>客户案例</h3><button class="btn btn-primary btn-sm asset-admin" type="button" onclick="openAsset('客户案例')" style="display:none">新增案例</button></div>
+      <div id="case-list"></div>
+    </div>
   </section>
 </main>
 </div>
@@ -280,12 +315,24 @@ function fileName(row){
 }
 function syncRoleUi(){
   var admin=isSysadmin();
-  document.getElementById('mine-card').style.display=admin?'none':'';
+  document.getElementById('mine-card').style.display='';
+  document.getElementById('overview-columns').classList.toggle('single', !admin);
   document.querySelectorAll('.asset-admin').forEach(function(btn){btn.style.display=admin?'':'none';});
   renderReview();
   renderBrand();
   if(selectedProduct)openProductByModel(selectedModel);
 }
+function switchBrandTab(tab,el){
+  document.querySelectorAll('#brand-tabs .media-tab').forEach(function(node){node.classList.remove('active');});
+  if(el)el.classList.add('active');
+  document.querySelectorAll('.brand-pane').forEach(function(node){node.classList.remove('active');});
+  var pane=document.getElementById('brand-'+tab);
+  if(pane)pane.classList.add('active');
+}
+function placeholderSvg(name){
+  return 'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect fill="#FDE8EA" width="200" height="200"/><text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle" fill="#C8102E" font-size="14" font-family="sans-serif">'+name+'</text></svg>');
+}
+function assetLabel(kind){return kind==='质量认证'?'资质认证':kind;}
 function renderMine(){
   var box=document.getElementById('mine-list');
   if(!mine.length){box.innerHTML='<p class="muted">还没有反馈</p>';return;}
@@ -370,8 +417,10 @@ function renderBrandStats(){
 }
 function renderProducts(){
   var grid=document.getElementById('product-grid');
+  var count=document.getElementById('product-count');
   if(productsFailed||!Array.isArray(products)){
     grid.innerHTML='<p class="muted">暂时加载不了</p>';
+    if(count)count.textContent='暂时加载不了';
     return;
   }
   var q=filled(document.getElementById('product-q').value).toLowerCase();
@@ -382,9 +431,12 @@ function renderProducts(){
     var blob=[row.product_model,row.product_name,row.category].join(' ').toLowerCase();
     return blob.indexOf(q)!==-1;
   });
+  if(count)count.textContent=rows.length+' 个产品';
   if(!rows.length){grid.innerHTML='<p class="muted">没有匹配的产品</p>';grid._rows=[];return;}
   grid.innerHTML=rows.map(function(row,index){
-    return '<button class="product-card" type="button" onclick="openProduct('+index+')"><strong>'+esc(row.product_model||'—')+'</strong><span>'+esc(row.product_name||'—')+'</span><span>'+esc(row.category||'—')+'</span></button>';
+    var model=filled(row.product_model)||'—';
+    var img=filled(row.product_image_url)||placeholderSvg(model);
+    return '<button class="media-item" type="button" onclick="openProduct('+index+')"><img class="media-thumb" src="'+esc(img)+'" alt="'+esc(model)+'" onerror="this.onerror=null;this.src=placeholderSvg(this.alt)"><div class="media-meta"><div class="media-name">'+esc(model)+'</div><div class="media-tag">'+esc(row.product_name||'—')+'</div></div></button>';
   }).join('');
   grid._rows=rows;
 }
@@ -592,7 +644,7 @@ function openAsset(kind, recordId, fixedKey){
     row={类型:'Logo',标题:logo?logo.name:'',说明:'',链接:'',关联产品:fixedKey};
   }
   assetDraft={kind:kind,recordId:recordId||'',fixedKey:fixedKey||'',existing:!!recordId};
-  document.getElementById('asset-title').textContent=(recordId||fixedKey?'编辑':'新增')+kind;
+  document.getElementById('asset-title').textContent=(recordId||fixedKey?'编辑':'新增')+assetLabel(kind);
   document.getElementById('as-title').value=row?row['标题']||'':'';
   document.getElementById('as-detail').value=row?row['说明']||'':'';
   document.getElementById('as-link').value=row?row['链接']||'':'';
