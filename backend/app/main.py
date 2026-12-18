@@ -10150,23 +10150,17 @@ async def api_knowledge_submit(request: Request):
     user_info, err = _knowledge_actor(request)
     if err:
         return err
-    from app.knowledge_submissions import TABLE_NAME, KnowledgeError, field_schema, prepare_submission
+    from app.knowledge_submissions import TABLE_NAME, KnowledgeError, field_schema, prepare_feedback
     form = await request.form()
     payload = {
-        "类型": form.get("类型") or form.get("type") or "",
         "关联产品": form.get("关联产品") or form.get("product") or "",
         "标题": form.get("标题") or form.get("title") or "",
         "说明": form.get("说明") or form.get("detail") or "",
         "链接": form.get("链接") or form.get("link") or "",
     }
-    upload = form.get("file") or form.get("附件")
-    filename = ""
-    content = b""
-    if upload is not None and hasattr(upload, "read"):
-        filename = str(getattr(upload, "filename", "") or "")
-        content = await upload.read()
+    filename, content = await _knowledge_form_file(form)
     try:
-        prepared = prepare_submission(
+        prepared = prepare_feedback(
             user_info, payload, filename=filename, size=len(content))
     except KnowledgeError as exc:
         return _knowledge_error(exc)
@@ -10262,6 +10256,369 @@ async def api_knowledge_review(record_id: str, request: Request):
         decision["log_summary"],
     )
     return {"ok": True}
+
+
+async def _knowledge_form_file(form):
+    upload = form.get("file") or form.get("附件")
+    filename = ""
+    content = b""
+    if upload is not None and hasattr(upload, "read"):
+        filename = str(getattr(upload, "filename", "") or "")
+        content = await upload.read()
+    return filename, content
+
+
+def _knowledge_download_response(content, filename, media_type):
+    from fastapi.responses import Response
+    from urllib.parse import quote
+    safe = str(filename or "download").replace('"', "").replace("\r", "").replace("\n", "")
+    return Response(
+        content=content,
+        media_type=media_type or "application/octet-stream",
+        headers={
+            "Content-Disposition": "attachment; filename*=UTF-8''" + quote(safe),
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+def _download_bitable_media(file_token: str):
+    """从飞书取回附件原文件。"""
+    import urllib.error as _ue
+    import urllib.request as _ur
+    from app.knowledge_submissions import safe_file_token
+    token = safe_file_token(file_token)
+    if not token:
+        raise RuntimeError("文件暂时无法下载")
+    request = _ur.Request(
+        f"https://open.feishu.cn/open-apis/drive/v1/medias/{token}/download",
+        headers={"Authorization": f"Bearer {_feishu_token()}"},
+        method="GET",
+    )
+    try:
+        with _ur.urlopen(request, timeout=60) as response:
+            content = response.read()
+            media_type = response.headers.get("Content-Type") or "application/octet-stream"
+    except _ue.HTTPError as exc:
+        raise RuntimeError("文件暂时无法下载") from exc
+    if not content or content[:1] == b"{":
+        raise RuntimeError("文件暂时无法下载")
+    return content, media_type
+
+
+def _download_external_file(url: str):
+    import urllib.request as _ur
+    from app.knowledge_submissions import external_download_allowed
+    target = str(url or "").strip()
+    if not external_download_allowed(target):
+        raise RuntimeError("文件暂时无法下载")
+    request = _ur.Request(target, method="GET")
+    try:
+        with _ur.urlopen(request, timeout=30) as response:
+            content = response.read(20 * 1024 * 1024 + 1)
+            media_type = response.headers.get("Content-Type") or "application/octet-stream"
+    except Exception as exc:
+        raise RuntimeError("文件暂时无法下载") from exc
+    if not content or len(content) > 20 * 1024 * 1024:
+        raise RuntimeError("文件暂时无法下载")
+    return content, media_type
+
+
+def _read_local_logo(filename: str):
+    name = str(filename or "").strip()
+    if name not in ("rhc-logo-full.png", "rhc-logo-mark.png"):
+        raise RuntimeError("文件暂时无法下载")
+    roots = []
+    if static_dir:
+        roots.append(static_dir)
+    roots.append(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "frontend"))
+    roots.append(os.path.join(os.path.dirname(__file__), "frontend"))
+    for root in roots:
+        path = os.path.join(root, "assets", name)
+        if os.path.isfile(path):
+            with open(path, "rb") as handle:
+                return handle.read(), "image/png"
+    raise RuntimeError("文件暂时无法下载")
+
+
+def _attachment_token(row):
+    files = (row or {}).get("附件") or []
+    if not isinstance(files, list):
+        return "", ""
+    for item in files:
+        if isinstance(item, dict) and str(item.get("file_token") or "").strip():
+            return str(item.get("file_token")).strip(), str(item.get("name") or "").strip()
+    return "", ""
+
+
+def _update_knowledge_product(record_id: str, fields: dict):
+    """只更新知识中心允许改的产品字段。不改型号，不改价格档。"""
+    allowed = {
+        "product_name_cn",
+        "category",
+        "main_selling_point",
+        "animal_weight_range",
+        "tidal_volume",
+        "screen",
+        "driving_mechanism",
+        "certifications",
+        "product_image_url",
+    }
+    payload = {key: fields[key] for key in allowed if key in fields}
+    if "product_model" in payload or "price_tier" in payload:
+        raise RuntimeError("不能改型号或价格档")
+    resp = _feishu_api(
+        "PUT",
+        f"/bitable/v1/apps/{FEISHU_ATK}/tables/{FEISHU_TID}/records/{record_id}",
+        {"fields": payload},
+    )
+    if resp.get("code") not in (0, None):
+        raise RuntimeError(resp.get("msg") or "产品保存失败")
+    _invalidate_products_cache()
+
+
+def _delete_knowledge_record(record_id: str):
+    from app.knowledge_submissions import TABLE_NAME, field_schema
+    tid = _ensure_named_table(TABLE_NAME, field_schema())
+    resp = _feishu_api(
+        "DELETE",
+        f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records/{record_id}",
+    )
+    if resp.get("code") not in (0, None):
+        raise RuntimeError(resp.get("msg") or "删除失败")
+
+
+@app.put("/api/knowledge/products/{record_id}")
+async def api_knowledge_product_edit(record_id: str, request: Request):
+    """系统管理员编辑产品。图片先上传飞书，失败则不写产品表。"""
+    user_info, err = _knowledge_actor(request)
+    if err:
+        return err
+    from app.knowledge_submissions import KnowledgeError, prepare_product_edit
+    form = await request.form()
+    payload = {key: form.get(key) or "" for key in (
+        "product_name", "category", "main_selling_point", "animal_weight_range",
+        "tidal_volume", "screen", "driving_mechanism", "certifications",
+        "产品名称", "分类", "核心卖点", "适用体重", "潮气量", "屏幕", "驱动方式", "认证",
+    )}
+    filename, content = await _knowledge_form_file(form)
+    try:
+        prepared = prepare_product_edit(user_info, payload, filename=filename, size=len(content))
+    except KnowledgeError as exc:
+        return _knowledge_error(exc)
+    fields = dict(prepared["fields"])
+    if prepared["needs_upload"]:
+        try:
+            file_token = _upload_bitable_media(filename, content)
+        except Exception as exc:
+            print(f"[knowledge] 产品图片上传失败: {exc}")
+            return JSONResponse({"ok": False, "message": "附件上传失败"}, status_code=502)
+        fields["product_image_url"] = "/api/knowledge/media/" + file_token
+    try:
+        _update_knowledge_product(record_id, fields)
+    except Exception as exc:
+        print(f"[knowledge] 产品保存失败: {exc}")
+        return JSONResponse({"ok": False, "message": f"保存失败：{exc}"}, status_code=502)
+    return {"ok": True}
+
+
+@app.get("/api/knowledge/media/{file_token}")
+async def api_knowledge_media(file_token: str):
+    """产品图展示用。知识中心仍读取产品记录里的图片地址。"""
+    token = str(file_token or "").strip()
+    if not token or any(ch not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-" for ch in token):
+        return JSONResponse({"ok": False, "message": "文件暂时无法下载"}, status_code=404)
+    try:
+        content, media_type = _download_bitable_media(token)
+    except Exception as exc:
+        print(f"[knowledge] 读取产品图失败: {exc}")
+        return JSONResponse({"ok": False, "message": "文件暂时无法下载"}, status_code=502)
+    from fastapi.responses import Response
+    return Response(content=content, media_type=media_type, headers={"Cache-Control": "private, max-age=300"})
+
+
+async def _save_knowledge_asset(request: Request, record_id: str = ""):
+    user_info, err = _knowledge_actor(request)
+    if err:
+        return err
+    from app.knowledge_submissions import (
+        TABLE_NAME,
+        KnowledgeError,
+        field_schema,
+        prepare_asset_save,
+        replacement_for,
+    )
+    form = await request.form()
+    payload = {
+        "类型": form.get("类型") or form.get("type") or "",
+        "标题": form.get("标题") or form.get("title") or "",
+        "说明": form.get("说明") or form.get("detail") or "",
+        "链接": form.get("链接") or form.get("link") or "",
+        "固定标识": form.get("固定标识") or form.get("fixed_key") or "",
+    }
+    filename, content = await _knowledge_form_file(form)
+    try:
+        rows = _load_knowledge_rows()
+    except Exception as exc:
+        print(f"[knowledge] 读取品牌资产失败: {exc}")
+        return JSONResponse({"ok": False, "message": f"读取失败：{exc}"}, status_code=502)
+    existing = None
+    if record_id:
+        existing = next((row for row in rows if row.get("record_id") == record_id), None)
+        if not existing:
+            return JSONResponse({"ok": False, "message": "记录不存在"}, status_code=404)
+    elif payload["固定标识"]:
+        existing = replacement_for(rows, str(payload["固定标识"]).strip())
+        if existing:
+            record_id = existing.get("record_id") or ""
+    try:
+        prepared = prepare_asset_save(
+            user_info, payload, filename=filename, size=len(content), existing=existing)
+    except KnowledgeError as exc:
+        return _knowledge_error(exc)
+    fields = dict(prepared["fields"])
+    if prepared["needs_upload"]:
+        try:
+            file_token = _upload_bitable_media(filename, content)
+        except Exception as exc:
+            print(f"[knowledge] 品牌附件上传失败: {exc}")
+            return JSONResponse({"ok": False, "message": "附件上传失败"}, status_code=502)
+        fields["附件"] = [{"file_token": file_token}]
+    elif existing:
+        token, _name = _attachment_token(existing)
+        if token:
+            fields["附件"] = [{"file_token": token}]
+    try:
+        if record_id:
+            _update_knowledge_record(record_id, fields)
+        else:
+            record_id = _append_named_record(TABLE_NAME, field_schema(), fields)
+    except Exception as exc:
+        print(f"[knowledge] 品牌资产保存失败: {exc}")
+        return JSONResponse({"ok": False, "message": f"保存失败：{exc}"}, status_code=502)
+    return {"ok": True, "record_id": record_id}
+
+
+@app.post("/api/knowledge/assets")
+async def api_knowledge_asset_create(request: Request):
+    """系统管理员新增品牌资产，保存后直接生效。"""
+    return await _save_knowledge_asset(request)
+
+
+@app.put("/api/knowledge/assets/{record_id}")
+async def api_knowledge_asset_update(record_id: str, request: Request):
+    """系统管理员编辑品牌资产。"""
+    return await _save_knowledge_asset(request, record_id)
+
+
+@app.delete("/api/knowledge/assets/{record_id}")
+async def api_knowledge_asset_delete(record_id: str, request: Request):
+    user_info, err = _knowledge_actor(request)
+    if err:
+        return err
+    from app.knowledge_submissions import KnowledgeError, prepare_asset_delete
+    try:
+        current = next(
+            (row for row in _load_knowledge_rows() if row.get("record_id") == record_id),
+            None,
+        )
+    except Exception as exc:
+        print(f"[knowledge] 读取品牌资产失败: {exc}")
+        return JSONResponse({"ok": False, "message": f"读取失败：{exc}"}, status_code=502)
+    if not current:
+        return JSONResponse({"ok": False, "message": "记录不存在"}, status_code=404)
+    try:
+        prepare_asset_delete(user_info, current)
+    except KnowledgeError as exc:
+        return _knowledge_error(exc)
+    try:
+        _delete_knowledge_record(record_id)
+    except Exception as exc:
+        print(f"[knowledge] 删除品牌资产失败: {exc}")
+        return JSONResponse({"ok": False, "message": f"删除失败：{exc}"}, status_code=502)
+    return {"ok": True}
+
+
+def _knowledge_download_failed():
+    return JSONResponse({"ok": False, "message": "文件暂时无法下载"}, status_code=502)
+
+
+@app.get("/api/knowledge/download/logo/{logo_id}")
+async def api_knowledge_download_logo(logo_id: str, request: Request):
+    user_info, err = _knowledge_actor(request)
+    if err:
+        return err
+    from app.knowledge_submissions import KnowledgeError, download_guard, plan_logo_download
+    try:
+        download_guard(user_info, "Logo")
+    except KnowledgeError as exc:
+        return _knowledge_error(exc)
+    try:
+        rows = _load_knowledge_rows()
+        plan = plan_logo_download(logo_id, rows)
+    except KnowledgeError as exc:
+        return _knowledge_error(exc)
+    except Exception as exc:
+        print(f"[knowledge] 读取 Logo 失败: {exc}")
+        return _knowledge_download_failed()
+    try:
+        if plan["source"] == "feishu":
+            content, media_type = _download_bitable_media(plan["file_token"])
+        elif plan["source"] == "local":
+            content, media_type = _read_local_logo(plan["filename"])
+        elif plan["source"] == "fixed":
+            content, media_type = _download_external_file(plan["url"])
+        else:
+            raise RuntimeError("文件暂时无法下载")
+    except Exception as exc:
+        print(f"[knowledge] Logo 下载失败: {exc}")
+        return _knowledge_download_failed()
+    return _knowledge_download_response(content, plan["name"], media_type)
+
+
+@app.get("/api/knowledge/download/certificate/{record_id}")
+async def api_knowledge_download_certificate(record_id: str, request: Request):
+    user_info, err = _knowledge_actor(request)
+    if err:
+        return err
+    from app.knowledge_submissions import KnowledgeError, download_guard
+    try:
+        download_guard(user_info, "质量认证")
+    except KnowledgeError as exc:
+        return _knowledge_error(exc)
+    try:
+        current = next(
+            (row for row in _load_knowledge_rows() if row.get("record_id") == record_id),
+            None,
+        )
+    except Exception as exc:
+        print(f"[knowledge] 读取证书失败: {exc}")
+        return _knowledge_download_failed()
+    if not current or current.get("类型") != "质量认证" or current.get("状态") != "已通过":
+        return JSONResponse({"ok": False, "message": "记录不存在"}, status_code=404)
+    from app.knowledge_submissions import KnowledgeError, plan_certificate_download
+    try:
+        plan = plan_certificate_download(current)
+        content, media_type = _download_bitable_media(plan["file_token"])
+    except KnowledgeError as exc:
+        return _knowledge_error(exc)
+    except Exception as exc:
+        print(f"[knowledge] 证书下载失败: {exc}")
+        return _knowledge_download_failed()
+    return _knowledge_download_response(content, plan["name"], media_type)
+
+
+@app.get("/api/knowledge/download/case/{record_id}")
+async def api_knowledge_download_case(record_id: str, request: Request):
+    user_info, err = _knowledge_actor(request)
+    if err:
+        return err
+    from app.knowledge_submissions import KnowledgeError, download_guard
+    try:
+        download_guard(user_info, "客户案例")
+    except KnowledgeError as exc:
+        return _knowledge_error(exc)
+    return JSONResponse({"ok": False, "message": "客户案例不提供下载"}, status_code=403)
 
 
 def _delete_lead_record(record_id: str, tid: str = "") -> bool:

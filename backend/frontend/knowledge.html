@@ -25,6 +25,7 @@ button{font-family:var(--font-sans);cursor:pointer;border:none;background:none;f
 input,select,textarea{font-family:var(--font-sans);font-size:13px;border:1px solid var(--color-border);border-radius:var(--radius-sm);padding:8px 12px;color:var(--color-text);background:var(--color-surface);outline:none}
 textarea{resize:vertical;min-height:88px}
 input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-shadow:0 0 0 3px rgba(200,16,46,0.12)}
+input:disabled{background:var(--color-bg);color:var(--color-text-secondary)}
 .app-layout{display:flex;height:100vh;width:100vw}
 .sidebar{width:200px;min-width:200px;background:var(--color-surface);border-right:1px solid var(--color-border);display:flex;flex-direction:column;overflow-y:auto}
 .sidebar-logo{padding:15px 0 20px}
@@ -73,6 +74,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 .logo-card p{margin:8px 0 0;font-size:12px}
 .asset-item{padding:12px 0;border-top:1px solid var(--color-border-light)}
 .asset-item:first-child{border-top:none}
+.row-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 .muted{color:var(--color-text-secondary);font-size:13px}
 .tag{display:inline-flex;padding:2px 8px;border-radius:20px;font-size:11px;font-weight:600}
 .tag-wait{background:#FFF4E0;color:#B27A1B}
@@ -130,16 +132,15 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
       <div class="card-header"><h3>待审核</h3><span id="review-count"></span></div>
       <div class="card-body" id="review-list"></div>
     </div>
-    <div class="card">
-      <div class="card-header"><h3>我的提交</h3></div>
+    <div class="card" id="mine-card">
+      <div class="card-header"><h3>我的反馈</h3></div>
       <div class="card-body" id="mine-list"><p class="muted">正在加载…</p></div>
     </div>
   </section>
 
   <section class="page" id="page-products">
     <div class="page-header">
-      <div><h2>产品知识</h2><p>只读查看产品资料。补充内容审核通过后显示在对应产品下。</p></div>
-      <button class="btn btn-primary btn-sm" type="button" onclick="openSubmit()">提交资料</button>
+      <div><h2>产品知识</h2><p>查看产品资料。已通过的产品补充显示在对应产品下。</p></div>
     </div>
     <div class="toolbar">
       <input id="product-q" type="search" placeholder="搜索型号、名称、分类" oninput="renderProducts()">
@@ -147,40 +148,64 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
     </div>
     <div class="product-grid" id="product-grid"></div>
     <div class="card" id="product-detail" style="display:none;margin-top:16px">
-      <div class="card-header"><h3 id="detail-title">产品详情</h3><button class="btn btn-outline btn-sm" type="button" onclick="openSubmitForProduct()">提交资料</button></div>
+      <div class="card-header"><h3 id="detail-title">产品详情</h3><span id="detail-actions"></span></div>
       <div class="card-body" id="detail-body"></div>
     </div>
   </section>
 
   <section class="page" id="page-brand">
     <div class="page-header">
-      <div><h2>品牌资产</h2><p>Logo、质量认证和客户案例。</p></div>
-      <button class="btn btn-primary btn-sm" type="button" onclick="openSubmit()">提交资料</button>
+      <div><h2>品牌资产</h2><p>Logo 和质量认证可以下载原文件。客户案例只供浏览。</p></div>
     </div>
-    <div class="card"><div class="card-header"><h3>Logo</h3></div><div class="card-body"><div class="logo-grid" id="logo-grid"></div></div></div>
-    <div class="card"><div class="card-header"><h3>质量认证</h3></div><div class="card-body" id="cert-list"></div></div>
-    <div class="card"><div class="card-header"><h3>客户案例</h3></div><div class="card-body" id="case-list"></div></div>
+    <div class="card"><div class="card-header"><h3>Logo</h3><button class="btn btn-primary btn-sm asset-admin" type="button" onclick="openAsset('Logo')" style="display:none">新增 Logo</button></div><div class="card-body"><div class="logo-grid" id="logo-grid"></div></div></div>
+    <div class="card"><div class="card-header"><h3>质量认证</h3><button class="btn btn-primary btn-sm asset-admin" type="button" onclick="openAsset('质量认证')" style="display:none">新增证书</button></div><div class="card-body" id="cert-list"></div></div>
+    <div class="card"><div class="card-header"><h3>客户案例</h3><button class="btn btn-primary btn-sm asset-admin" type="button" onclick="openAsset('客户案例')" style="display:none">新增案例</button></div><div class="card-body" id="case-list"></div></div>
   </section>
 </main>
 </div>
 </div>
 
-<div class="modal-overlay" id="submit-modal" onclick="if(event.target===this)closeSubmit()">
+<div class="modal-overlay" id="feedback-modal" onclick="if(event.target===this)closeFeedback()">
   <div class="modal-card">
-    <div class="modal-header"><h3>提交资料</h3><button class="btn btn-outline btn-sm" type="button" onclick="closeSubmit()">关闭</button></div>
+    <div class="modal-header"><h3>反馈</h3><button class="btn btn-outline btn-sm" type="button" onclick="closeFeedback()">关闭</button></div>
     <div class="modal-body">
-      <div class="form-group"><label for="sub-type">类型</label>
-        <select id="sub-type" onchange="syncSubmitForm()"><option>产品补充</option><option>Logo</option><option>质量认证</option><option>客户案例</option></select>
-      </div>
-      <div class="form-group" id="sub-product-wrap"><label for="sub-product">关联产品</label>
-        <select id="sub-product"><option value="">请选择</option></select>
-      </div>
-      <div class="form-group"><label for="sub-title">标题</label><input id="sub-title" type="text"></div>
-      <div class="form-group"><label for="sub-detail">说明</label><textarea id="sub-detail"></textarea></div>
-      <div class="form-group"><label for="sub-link">链接</label><input id="sub-link" type="url" placeholder="https://"></div>
-      <div class="form-group"><label for="sub-file">附件</label><input id="sub-file" type="file" accept=".png,.jpg,.jpeg,.webp,.pdf"></div>
+      <div class="form-group"><label for="fb-detail">说明</label><textarea id="fb-detail"></textarea></div>
+      <div class="form-group"><label for="fb-link">链接（选填）</label><input id="fb-link" type="url" placeholder="https://"></div>
+      <div class="form-group"><label for="fb-file">本地文件（选填）</label><input id="fb-file" type="file" accept=".png,.jpg,.jpeg,.webp,.pdf"></div>
     </div>
-    <div class="modal-footer"><button class="btn btn-primary" type="button" id="sub-save" onclick="saveSubmit()">提交</button></div>
+    <div class="modal-footer"><button class="btn btn-primary" type="button" id="fb-save" onclick="saveFeedback()">提交</button></div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="edit-modal" onclick="if(event.target===this)closeEdit()">
+  <div class="modal-card">
+    <div class="modal-header"><h3>编辑产品</h3><button class="btn btn-outline btn-sm" type="button" onclick="closeEdit()">关闭</button></div>
+    <div class="modal-body">
+      <div class="form-group"><label for="ed-model">型号</label><input id="ed-model" type="text" disabled></div>
+      <div class="form-group"><label for="ed-name">产品名称</label><input id="ed-name" type="text"></div>
+      <div class="form-group"><label for="ed-category">分类</label><input id="ed-category" type="text"></div>
+      <div class="form-group"><label for="ed-selling">核心卖点</label><textarea id="ed-selling"></textarea></div>
+      <div class="form-group"><label for="ed-weight">适用体重</label><input id="ed-weight" type="text"></div>
+      <div class="form-group"><label for="ed-tidal">潮气量</label><input id="ed-tidal" type="text"></div>
+      <div class="form-group"><label for="ed-screen">屏幕</label><input id="ed-screen" type="text"></div>
+      <div class="form-group"><label for="ed-drive">驱动方式</label><input id="ed-drive" type="text"></div>
+      <div class="form-group"><label for="ed-cert">认证</label><input id="ed-cert" type="text"></div>
+      <div class="form-group"><label for="ed-file">产品图片（本地上传）</label><input id="ed-file" type="file" accept=".png,.jpg,.jpeg,.webp,.pdf"></div>
+    </div>
+    <div class="modal-footer"><button class="btn btn-primary" type="button" id="ed-save" onclick="saveEdit()">保存</button></div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="asset-modal" onclick="if(event.target===this)closeAsset()">
+  <div class="modal-card">
+    <div class="modal-header"><h3 id="asset-title">品牌资产</h3><button class="btn btn-outline btn-sm" type="button" onclick="closeAsset()">关闭</button></div>
+    <div class="modal-body">
+      <div class="form-group"><label for="as-title">标题</label><input id="as-title" type="text"></div>
+      <div class="form-group"><label for="as-detail">说明</label><textarea id="as-detail"></textarea></div>
+      <div class="form-group"><label for="as-link">链接（选填）</label><input id="as-link" type="url" placeholder="https://"></div>
+      <div class="form-group"><label for="as-file" id="as-file-label">本地文件</label><input id="as-file" type="file" accept=".png,.jpg,.jpeg,.webp,.pdf"></div>
+    </div>
+    <div class="modal-footer"><button class="btn btn-primary" type="button" id="as-save" onclick="saveAsset()">保存</button></div>
   </div>
 </div>
 
@@ -197,11 +222,11 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 <script>
 if(!localStorage.getItem('rhc_auth_token')) location.replace('login.html');
 var FIXED_LOGOS=[
-  {name:'RHC 主Logo（透明底）',url:'https://iili.io/CZ0tVNn.png'},
-  {name:'RHC 圆形头像',url:'https://iili.io/CthILR2.jpg'},
-  {name:'RHC 主Logo（白底）',url:'https://iili.io/CZ19Hcx.jpg'},
-  {name:'RHC 横版',url:'assets/rhc-logo-full.png'},
-  {name:'RHC 标',url:'assets/rhc-logo-mark.png'}
+  {key:'fixed-0',name:'RHC 主Logo（透明底）',url:'https://iili.io/CZ0tVNn.png'},
+  {key:'fixed-1',name:'RHC 圆形头像',url:'https://iili.io/CthILR2.jpg'},
+  {key:'fixed-2',name:'RHC 主Logo（白底）',url:'https://iili.io/CZ19Hcx.jpg'},
+  {key:'fixed-3',name:'RHC 横版',url:'assets/rhc-logo-full.png'},
+  {key:'fixed-4',name:'RHC 标',url:'assets/rhc-logo-mark.png'}
 ];
 var DETAIL_KEYS=['main_selling_point','animal_weight_range','tidal_volume','screen','driving_mechanism','certifications'];
 var currentUser=null;
@@ -211,11 +236,14 @@ var published=[];
 var mine=[];
 var pending=[];
 var selectedModel='';
+var selectedProduct=null;
 var rejectId='';
+var assetDraft=null;
 function authHeaders(){
   var token=localStorage.getItem('rhc_auth_token')||'';
   return token?{'Authorization':'Bearer '+token}:{};
 }
+function isSysadmin(){return !!(currentUser&&currentUser.role==='sysadmin');}
 function showToast(msg,type){
   var el=document.getElementById('toast');
   el.textContent=msg||'';
@@ -246,27 +274,30 @@ function statusTag(status){
   var cls=status==='已通过'?'tag-ok':(status==='已退回'?'tag-back':'tag-wait');
   return '<span class="tag '+cls+'">'+esc(status||'')+'</span>';
 }
-function fileLinks(row){
-  var parts=[];
-  (row['附件']||[]).forEach(function(file){
-    if(file.url)parts.push('<a href="'+esc(file.url)+'" target="_blank" rel="noopener">'+esc(file.name||'附件')+'</a>');
-    else if(file.name)parts.push(esc(file.name));
-  });
-  if(filled(row['链接']))parts.push('<a href="'+esc(row['链接'])+'" target="_blank" rel="noopener">'+esc(row['链接'])+'</a>');
-  return parts.join(' · ')||'';
+function fileName(row){
+  var file=(row['附件']||[])[0];
+  return file&&file.name?file.name:'';
+}
+function syncRoleUi(){
+  var admin=isSysadmin();
+  document.getElementById('mine-card').style.display=admin?'none':'';
+  document.querySelectorAll('.asset-admin').forEach(function(btn){btn.style.display=admin?'':'none';});
+  renderReview();
+  renderBrand();
+  if(selectedProduct)openProductByModel(selectedModel);
 }
 function renderMine(){
   var box=document.getElementById('mine-list');
-  if(!mine.length){box.innerHTML='<p class="muted">还没有提交</p>';return;}
+  if(!mine.length){box.innerHTML='<p class="muted">还没有反馈</p>';return;}
   box.innerHTML=mine.map(function(row){
     var reason=row['状态']==='已退回'&&filled(row['退回原因'])?'<div class="muted">退回原因：'+esc(row['退回原因'])+'</div>':'';
-    return '<div class="sub-row"><strong>'+esc(row['标题'])+'</strong> '+statusTag(row['状态'])
-      +'<div class="muted">'+esc(row['类型'])+(row['关联产品']?' · '+esc(row['关联产品']):'')+'</div>'+reason+'</div>';
+    return '<div class="sub-row"><strong>'+esc(row['关联产品']||row['标题'])+'</strong> '+statusTag(row['状态'])
+      +'<div class="muted">'+esc(row['说明'])+'</div>'+reason+'</div>';
   }).join('');
 }
 function renderReview(){
   var card=document.getElementById('review-card');
-  if(!currentUser||currentUser.role!=='sysadmin'){card.style.display='none';return;}
+  if(!isSysadmin()){card.style.display='none';return;}
   card.style.display='';
   document.getElementById('review-count').textContent=String(pending.length);
   var box=document.getElementById('review-list');
@@ -275,7 +306,7 @@ function renderReview(){
     var id=esc(row.record_id);
     return '<div class="sub-row"><strong>'+esc(row['标题'])+'</strong> <span class="muted">'+esc(row['类型'])+' · '+esc(row['提交人姓名']||row['提交人账号'])+'</span>'
       +'<div class="muted">'+esc(row['说明'])+'</div>'
-      +'<div style="margin-top:8px;display:flex;gap:8px"><button class="btn btn-primary btn-sm" type="button" onclick="reviewItem(\''+id+'\',\'通过\')">通过</button>'
+      +'<div class="row-actions"><button class="btn btn-primary btn-sm" type="button" onclick="reviewItem(\''+id+'\',\'通过\')">通过</button>'
       +'<button class="btn btn-outline btn-sm" type="button" onclick="openReject(\''+id+'\')">退回</button></div></div>';
   }).join('');
 }
@@ -299,8 +330,38 @@ function renderProductStats(){
   setStat('stat-images',stats.image,false);
   setStat('stat-specs',stats.detail,false);
 }
+function mediaUrl(row){
+  var files=(row&&row['附件'])||[];
+  for(var i=0;i<files.length;i++){
+    var url=String((files[i]&&files[i].url)||'');
+    if(url.indexOf('/api/knowledge/media/')===0)return url;
+  }
+  return '';
+}
+function logoRows(){
+  var rows=[];
+  FIXED_LOGOS.forEach(function(logo){
+    var replacement=published.find(function(row){return row['类型']==='Logo'&&row['关联产品']===logo.key;});
+    rows.push({
+      key:logo.key,
+      record_id:replacement?replacement.record_id:'',
+      name:replacement?replacement['标题']:logo.name,
+      url:replacement?mediaUrl(replacement):logo.url,
+      detail:replacement?replacement['说明']:'',
+      link:'',
+      replaced:!!replacement,
+      fixed:true
+    });
+  });
+  published.filter(function(row){
+    return row['类型']==='Logo'&&FIXED_LOGOS.every(function(logo){return logo.key!==row['关联产品'];});
+  }).forEach(function(row){
+    rows.push({key:row.record_id,record_id:row.record_id,name:row['标题'],url:mediaUrl(row),detail:row['说明'],link:'',replaced:false,fixed:false});
+  });
+  return rows;
+}
 function renderBrandStats(){
-  var logos=FIXED_LOGOS.length+published.filter(function(row){return row['类型']==='Logo';}).length;
+  var logos=logoRows().length;
   var certs=published.filter(function(row){return row['类型']==='质量认证';}).length;
   var cases=published.filter(function(row){return row['类型']==='客户案例';}).length;
   setStat('stat-logos',logos,false);
@@ -321,7 +382,7 @@ function renderProducts(){
     var blob=[row.product_model,row.product_name,row.category].join(' ').toLowerCase();
     return blob.indexOf(q)!==-1;
   });
-  if(!rows.length){grid.innerHTML='<p class="muted">没有匹配的产品</p>';return;}
+  if(!rows.length){grid.innerHTML='<p class="muted">没有匹配的产品</p>';grid._rows=[];return;}
   grid.innerHTML=rows.map(function(row,index){
     return '<button class="product-card" type="button" onclick="openProduct('+index+')"><strong>'+esc(row.product_model||'—')+'</strong><span>'+esc(row.product_name||'—')+'</span><span>'+esc(row.category||'—')+'</span></button>';
   }).join('');
@@ -341,15 +402,26 @@ function fillCategories(){
   sel.innerHTML=html;
   if(seen[prev])sel.value=prev;
 }
+function openProductByModel(model){
+  var rows=document.getElementById('product-grid')._rows||[];
+  var index=rows.findIndex(function(row){return filled(row.product_model)===model;});
+  if(index>=0)openProduct(index);
+}
 function openProduct(index){
   var row=(document.getElementById('product-grid')._rows||[])[index];
   if(!row)return;
+  selectedProduct=row;
   selectedModel=filled(row.product_model);
   var box=document.getElementById('product-detail');
   box.style.display='';
   document.getElementById('detail-title').textContent=selectedModel||'产品详情';
+  document.getElementById('detail-actions').innerHTML=isSysadmin()
+    ?'<button class="btn btn-primary btn-sm" type="button" onclick="openEdit()">编辑</button>'
+    :'<button class="btn btn-outline btn-sm" type="button" onclick="openFeedback()">反馈</button>';
   var image=filled(row.product_image_url);
   var lines=[
+    ['产品名称',row.product_name],
+    ['分类',row.category],
     ['核心卖点',row.main_selling_point],
     ['适用体重',row.animal_weight_range],
     ['潮气量',row.tidal_volume],
@@ -365,86 +437,215 @@ function openProduct(index){
   });
   html+='<h3 style="margin:16px 0 8px;font-size:14px">已通过的产品补充</h3>';
   html+=extras.length?extras.map(function(item){
-    return '<div class="asset-item"><strong>'+esc(item['标题'])+'</strong><div class="muted">'+esc(item['说明'])+'</div><div>'+fileLinks(item)+'</div></div>';
+    return '<div class="asset-item"><strong>'+esc(item['标题'])+'</strong><div class="muted">'+esc(item['说明'])+'</div></div>';
   }).join(''):'<p class="muted">暂无</p>';
   document.getElementById('detail-body').innerHTML=html;
 }
-function assetBlock(rows){
-  if(!rows.length)return '<p class="muted">暂无</p>';
-  return rows.map(function(row){
-    return '<div class="asset-item"><strong>'+esc(row['标题'])+'</strong><div class="muted">'+esc(row['说明'])+'</div><div>'+fileLinks(row)+'</div></div>';
-  }).join('');
+function adminAssetButtons(kind, recordId, fixedKey){
+  if(!isSysadmin())return '';
+  var html='<div class="row-actions">';
+  html+='<button class="btn btn-outline btn-sm" type="button" onclick="openAsset(\''+kind+'\',\''+esc(recordId||'')+'\',\''+esc(fixedKey||'')+'\')">编辑</button>';
+  if(recordId)html+='<button class="btn btn-outline btn-sm" type="button" onclick="deleteAsset(\''+esc(recordId)+'\')">删除</button>';
+  html+='</div>';
+  return html;
 }
 function renderBrand(){
-  var logos=FIXED_LOGOS.slice();
-  published.filter(function(row){return row['类型']==='Logo';}).forEach(function(row){
-    var file=(row['附件']||[]).find(function(item){return item.url;});
-    logos.push({name:row['标题'],url:(file&&file.url)||row['链接']||''});
-  });
+  var logos=logoRows();
   document.getElementById('logo-grid').innerHTML=logos.map(function(logo){
     var img=logo.url?'<img src="'+esc(logo.url)+'" alt="'+esc(logo.name)+'">':'';
-    return '<div class="logo-card">'+img+'<p>'+esc(logo.name)+'</p></div>';
+    return '<div class="logo-card">'+img+'<p>'+esc(logo.name)+'</p>'
+      +'<div class="row-actions"><button class="btn btn-outline btn-sm" type="button" data-download="logo" data-id="'+esc(logo.key)+'" data-name="'+esc(logo.name)+'">下载原图</button></div>'
+      +adminAssetButtons('Logo',logo.record_id,logo.fixed?logo.key:'')
+      +'</div>';
   }).join('');
-  document.getElementById('cert-list').innerHTML=assetBlock(published.filter(function(row){return row['类型']==='质量认证';}));
-  document.getElementById('case-list').innerHTML=assetBlock(published.filter(function(row){return row['类型']==='客户案例';}));
+  var certs=published.filter(function(row){return row['类型']==='质量认证';});
+  document.getElementById('cert-list').innerHTML=certs.length?certs.map(function(row){
+    return '<div class="asset-item"><strong>'+esc(row['标题'])+'</strong><div class="muted">'+esc(row['说明'])+'</div>'
+      +(fileName(row)?'<div class="muted">'+esc(fileName(row))+'</div>':'')
+      +'<div class="row-actions"><button class="btn btn-outline btn-sm" type="button" data-download="certificate" data-id="'+esc(row.record_id)+'" data-name="'+esc(row['标题'])+'">下载证书</button></div>'
+      +adminAssetButtons('质量认证',row.record_id,'')
+      +'</div>';
+  }).join(''):'<p class="muted">暂无</p>';
+  var cases=published.filter(function(row){return row['类型']==='客户案例';});
+  document.getElementById('case-list').innerHTML=cases.length?cases.map(function(row){
+    return '<div class="asset-item"><strong>'+esc(row['标题'])+'</strong><div class="muted">'+esc(row['说明'])+'</div>'
+      +adminAssetButtons('客户案例',row.record_id,'')
+      +'</div>';
+  }).join(''):'<p class="muted">暂无</p>';
 }
-function fillProductOptions(preferred){
-  var sel=document.getElementById('sub-product');
-  var html='<option value="">请选择</option>';
-  (products||[]).forEach(function(row){
-    var model=filled(row.product_model);
-    if(!model)return;
-    html+='<option value="'+esc(model)+'">'+esc(model)+'</option>';
-  });
-  sel.innerHTML=html;
-  if(preferred)sel.value=preferred;
+document.addEventListener('click',function(event){
+  var btn=event.target.closest('[data-download]');
+  if(!btn)return;
+  var kind=btn.getAttribute('data-download');
+  var id=btn.getAttribute('data-id')||'';
+  var path=kind==='logo'
+    ?'/api/knowledge/download/logo/'+encodeURIComponent(id)
+    :'/api/knowledge/download/certificate/'+encodeURIComponent(id);
+  downloadAsset(path, btn.getAttribute('data-name')||'download');
+});
+function downloadAsset(path, filename){
+  fetch(path,{headers:authHeaders(),cache:'no-store'}).then(function(r){
+    var type=r.headers.get('content-type')||'';
+    if(!r.ok||type.indexOf('application/json')!==-1){
+      return r.json().then(function(j){throw new Error((j&&j.message)||'文件暂时无法下载');});
+    }
+    return r.blob().then(function(blob){
+      var a=document.createElement('a');
+      a.href=URL.createObjectURL(blob);
+      a.download=filename||'download';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function(){URL.revokeObjectURL(a.href);},1000);
+    });
+  }).catch(function(err){showToast((err&&err.message)||'文件暂时无法下载','error');});
 }
-function syncSubmitForm(){
-  document.getElementById('sub-product-wrap').style.display=document.getElementById('sub-type').value==='产品补充'?'':'none';
+function openFeedback(){
+  if(isSysadmin()||!selectedModel)return;
+  document.getElementById('fb-detail').value='';
+  document.getElementById('fb-link').value='';
+  document.getElementById('fb-file').value='';
+  document.getElementById('feedback-modal').classList.add('show');
 }
-function openSubmit(){
-  document.getElementById('sub-type').value='产品补充';
-  document.getElementById('sub-title').value='';
-  document.getElementById('sub-detail').value='';
-  document.getElementById('sub-link').value='';
-  document.getElementById('sub-file').value='';
-  fillProductOptions('');
-  syncSubmitForm();
-  document.getElementById('submit-modal').classList.add('show');
+function closeFeedback(){document.getElementById('feedback-modal').classList.remove('show');}
+function checkedFile(input){
+  var file=input.files[0];
+  if(file&&file.size>20*1024*1024){showToast('单个文件不能超过 20MB','error');return null;}
+  return file||false;
 }
-function openSubmitForProduct(){
-  openSubmit();
-  document.getElementById('sub-type').value='产品补充';
-  fillProductOptions(selectedModel);
-  syncSubmitForm();
-}
-function closeSubmit(){document.getElementById('submit-modal').classList.remove('show');}
-function saveSubmit(){
-  var btn=document.getElementById('sub-save');
+function saveFeedback(){
+  var detail=filled(document.getElementById('fb-detail').value);
+  if(!detail){showToast('请填写说明','error');return;}
+  var file=checkedFile(document.getElementById('fb-file'));
+  if(file===null)return;
+  var btn=document.getElementById('fb-save');
   var data=new FormData();
-  data.append('类型',document.getElementById('sub-type').value);
-  data.append('关联产品',document.getElementById('sub-product').value);
-  data.append('标题',document.getElementById('sub-title').value.trim());
-  data.append('说明',document.getElementById('sub-detail').value.trim());
-  data.append('链接',document.getElementById('sub-link').value.trim());
-  var file=document.getElementById('sub-file').files[0];
-  if(file){
-    if(file.size>20*1024*1024){showToast('单个文件不能超过 20MB','error');return;}
-    data.append('file',file,file.name);
-  }
+  data.append('关联产品',selectedModel);
+  data.append('说明',detail);
+  data.append('链接',filled(document.getElementById('fb-link').value));
+  if(file)data.append('file',file,file.name);
   btn.disabled=true;
   fetch('/api/knowledge/submissions',{method:'POST',headers:authHeaders(),body:data})
     .then(function(r){return r.json().then(function(j){return {status:r.status,data:j};});})
     .then(function(res){
       btn.disabled=false;
       if(res.status===200&&res.data&&res.data.ok){
-        closeSubmit();
+        closeFeedback();
         showToast('已提交，等待审核','success');
         loadSubmissions();
         return;
       }
       showToast((res.data&&res.data.message)||'提交失败','error');
     }).catch(function(){btn.disabled=false;showToast('提交失败','error');});
+}
+function openEdit(){
+  if(!isSysadmin()||!selectedProduct)return;
+  var row=selectedProduct;
+  document.getElementById('ed-model').value=row.product_model||'';
+  document.getElementById('ed-name').value=row.product_name||'';
+  document.getElementById('ed-category').value=row.category||'';
+  document.getElementById('ed-selling').value=row.main_selling_point||'';
+  document.getElementById('ed-weight').value=row.animal_weight_range||'';
+  document.getElementById('ed-tidal').value=row.tidal_volume||'';
+  document.getElementById('ed-screen').value=row.screen||'';
+  document.getElementById('ed-drive').value=row.driving_mechanism||'';
+  document.getElementById('ed-cert').value=row.certifications||'';
+  document.getElementById('ed-file').value='';
+  document.getElementById('edit-modal').classList.add('show');
+}
+function closeEdit(){document.getElementById('edit-modal').classList.remove('show');}
+function saveEdit(){
+  if(!selectedProduct||!selectedProduct.record_id)return;
+  var file=checkedFile(document.getElementById('ed-file'));
+  if(file===null)return;
+  var btn=document.getElementById('ed-save');
+  var data=new FormData();
+  data.append('product_name',filled(document.getElementById('ed-name').value));
+  data.append('category',filled(document.getElementById('ed-category').value));
+  data.append('main_selling_point',filled(document.getElementById('ed-selling').value));
+  data.append('animal_weight_range',filled(document.getElementById('ed-weight').value));
+  data.append('tidal_volume',filled(document.getElementById('ed-tidal').value));
+  data.append('screen',filled(document.getElementById('ed-screen').value));
+  data.append('driving_mechanism',filled(document.getElementById('ed-drive').value));
+  data.append('certifications',filled(document.getElementById('ed-cert').value));
+  if(file)data.append('file',file,file.name);
+  btn.disabled=true;
+  fetch('/api/knowledge/products/'+encodeURIComponent(selectedProduct.record_id),{method:'PUT',headers:authHeaders(),body:data})
+    .then(function(r){return r.json().then(function(j){return {status:r.status,data:j};});})
+    .then(function(res){
+      btn.disabled=false;
+      if(res.status===200&&res.data&&res.data.ok){
+        closeEdit();
+        showToast('已保存','success');
+        loadProducts().then(function(){openProductByModel(selectedModel);});
+        return;
+      }
+      showToast((res.data&&res.data.message)||'保存失败','error');
+    }).catch(function(){btn.disabled=false;showToast('保存失败','error');});
+}
+function openAsset(kind, recordId, fixedKey){
+  if(!isSysadmin())return;
+  var row=null;
+  if(recordId)row=published.find(function(item){return item.record_id===recordId;})||null;
+  if(!row&&fixedKey){
+    var logo=FIXED_LOGOS.find(function(item){return item.key===fixedKey;});
+    row={类型:'Logo',标题:logo?logo.name:'',说明:'',链接:'',关联产品:fixedKey};
+  }
+  assetDraft={kind:kind,recordId:recordId||'',fixedKey:fixedKey||'',existing:!!recordId};
+  document.getElementById('asset-title').textContent=(recordId||fixedKey?'编辑':'新增')+kind;
+  document.getElementById('as-title').value=row?row['标题']||'':'';
+  document.getElementById('as-detail').value=row?row['说明']||'':'';
+  document.getElementById('as-link').value=row?row['链接']||'':'';
+  document.getElementById('as-file').value='';
+  document.getElementById('as-file-label').textContent=(kind==='客户案例')?'本地文件（选填）':'本地文件';
+  document.getElementById('asset-modal').classList.add('show');
+}
+function closeAsset(){document.getElementById('asset-modal').classList.remove('show');assetDraft=null;}
+function saveAsset(){
+  if(!assetDraft)return;
+  var file=checkedFile(document.getElementById('as-file'));
+  if(file===null)return;
+  var kind=assetDraft.kind;
+  if((kind==='Logo'||kind==='质量认证')&&!file&&!assetDraft.existing){
+    showToast('请上传本地文件','error');
+    return;
+  }
+  var btn=document.getElementById('as-save');
+  var data=new FormData();
+  data.append('类型',kind);
+  data.append('标题',filled(document.getElementById('as-title').value));
+  data.append('说明',filled(document.getElementById('as-detail').value));
+  data.append('链接',filled(document.getElementById('as-link').value));
+  if(assetDraft.fixedKey)data.append('固定标识',assetDraft.fixedKey);
+  if(file)data.append('file',file,file.name);
+  var method=assetDraft.recordId?'PUT':'POST';
+  var url=assetDraft.recordId?'/api/knowledge/assets/'+encodeURIComponent(assetDraft.recordId):'/api/knowledge/assets';
+  btn.disabled=true;
+  fetch(url,{method:method,headers:authHeaders(),body:data})
+    .then(function(r){return r.json().then(function(j){return {status:r.status,data:j};});})
+    .then(function(res){
+      btn.disabled=false;
+      if(res.status===200&&res.data&&res.data.ok){
+        closeAsset();
+        showToast('已保存','success');
+        loadPublished();
+        return;
+      }
+      showToast((res.data&&res.data.message)||'保存失败','error');
+    }).catch(function(){btn.disabled=false;showToast('保存失败','error');});
+}
+function deleteAsset(recordId){
+  if(!isSysadmin()||!recordId)return;
+  fetch('/api/knowledge/assets/'+encodeURIComponent(recordId),{method:'DELETE',headers:authHeaders()})
+    .then(function(r){return r.json().then(function(j){return {status:r.status,data:j};});})
+    .then(function(res){
+      if(res.status===200&&res.data&&res.data.ok){
+        showToast('已删除','success');
+        loadPublished();
+        return;
+      }
+      showToast((res.data&&res.data.message)||'删除失败','error');
+    }).catch(function(){showToast('删除失败','error');});
 }
 function reviewItem(id,action,reason){
   fetch('/api/knowledge/submissions/'+encodeURIComponent(id)+'/review',{
@@ -482,7 +683,7 @@ function confirmReject(){
 function loadMe(){
   return fetch('/api/auth/me',{headers:authHeaders(),cache:'no-store'})
     .then(function(r){return r.ok?r.json():null;})
-    .then(function(d){currentUser=d&&d.user?d.user:null;renderReview();});
+    .then(function(d){currentUser=d&&d.user?d.user:null;syncRoleUi();});
 }
 function loadProducts(){
   return fetch('/api/products',{headers:authHeaders(),cache:'no-store'})
@@ -515,11 +716,7 @@ function loadPublished(){
         published=[];
       }else renderBrandStats();
       renderBrand();
-      if(selectedModel){
-        var rows=document.getElementById('product-grid')._rows||[];
-        var index=rows.findIndex(function(row){return filled(row.product_model)===selectedModel;});
-        if(index>=0)openProduct(index);
-      }
+      if(selectedModel)openProductByModel(selectedModel);
     }).catch(function(){
       published=[];
       setStat('stat-logos',0,true);setStat('stat-certs',0,true);setStat('stat-cases',0,true);
@@ -532,8 +729,8 @@ function loadSubmissions(){
     .then(function(res){
       var items=(res.ok&&res.data&&Array.isArray(res.data.items))?res.data.items:[];
       var me=currentUser&&currentUser.username;
-      mine=items.filter(function(row){return !me||row['提交人账号']===me;});
-      pending=currentUser&&currentUser.role==='sysadmin'?items.filter(function(row){return row['状态']==='待审核';}):[];
+      mine=items.filter(function(row){return row['类型']==='产品反馈'&&(!me||row['提交人账号']===me);});
+      pending=isSysadmin()?items.filter(function(row){return row['状态']==='待审核';}):[];
       renderMine();
       renderReview();
     }).catch(function(){
