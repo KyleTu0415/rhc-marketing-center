@@ -18,13 +18,16 @@ TEXT_COLUMNS = (
     "提交时间",
     "状态",
     "审核人账号",
+    "审核人姓名",
     "审核时间",
     "退回原因",
 )
 FEEDBACK_TYPE = "产品反馈"
+PROMO_TYPE = "宣传素材"
 LEGACY_SUPPLEMENT_TYPE = "产品补充"
-ASSET_TYPES = ("Logo", "质量认证", "客户案例")
-FILE_REQUIRED_TYPES = ("Logo", "质量认证")
+ASSET_TYPES = ("Logo", "质量认证", "客户案例", PROMO_TYPE)
+FILE_REQUIRED_TYPES = ("Logo", "质量认证", PROMO_TYPE)
+DISPLAY_STATUS = {"待审核": "审核中", "已通过": "已通过", "已退回": "已拒绝"}
 SUBMISSION_STATUSES = ("待审核", "已通过", "已退回")
 ALLOWED_EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp", ".pdf")
 MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
@@ -175,6 +178,7 @@ def prepare_feedback(user_info, payload, filename="", size=0, now=None):
             "提交时间": operation_stamp(now),
             "状态": "待审核",
             "审核人账号": "",
+            "审核人姓名": "",
             "审核时间": "",
             "退回原因": "",
         },
@@ -201,6 +205,34 @@ def prepare_product_edit(user_info, payload, filename="", size=0):
         raise KnowledgeError("请填写产品名称", 400)
     needs_upload = _checked_file(filename, size)
     return {"needs_upload": needs_upload, "fields": fields, "writes_product": True}
+
+
+def prepare_product_create(user_info, payload, filename="", size=0, existing_models=None):
+    """系统管理员新增产品。不写价格档。型号重复时拒绝。"""
+    require_sysadmin_edit(user_info)
+    source = payload or {}
+    model = _text(source, "product_model", "型号")
+    if not model:
+        raise KnowledgeError("请填写型号", 400)
+    known = {str(item or "").strip() for item in (existing_models or []) if str(item or "").strip()}
+    if model in known:
+        raise KnowledgeError("型号已存在", 400)
+    fields = {"product_model": model}
+    for key in PRODUCT_EDIT_KEYS:
+        fields[PRODUCT_FIELD_MAP[key]] = _text(source, key, {
+            "product_name": "产品名称",
+            "category": "分类",
+            "main_selling_point": "核心卖点",
+            "animal_weight_range": "适用体重",
+            "tidal_volume": "潮气量",
+            "screen": "屏幕",
+            "driving_mechanism": "驱动方式",
+            "certifications": "认证",
+        }[key])
+    if not fields["product_name_cn"]:
+        raise KnowledgeError("请填写产品名称", 400)
+    needs_upload = _checked_file(filename, size)
+    return {"needs_upload": needs_upload, "fields": fields, "writes_price_tier": False}
 
 
 def _existing_has_file(existing):
@@ -241,6 +273,7 @@ def prepare_asset_save(user_info, payload, filename="", size=0, existing=None, n
         "提交时间": stamp,
         "状态": "已通过",
         "审核人账号": _username(user_info),
+        "审核人姓名": _display_name(user_info),
         "审核时间": stamp,
         "退回原因": "",
     }
@@ -328,6 +361,17 @@ def plan_logo_download(logo_id, rows):
     return {"source": "feishu", "file_token": token, "name": name or str(current.get("标题") or "logo")}
 
 
+def plan_promo_download(row):
+    """宣传素材只按飞书附件下载，不跟随链接。"""
+    current = row or {}
+    if str(current.get("类型") or "") != PROMO_TYPE or str(current.get("状态") or "") != "已通过":
+        raise KnowledgeError("记录不存在", 404)
+    token, name = attachment_token(current)
+    if not token:
+        raise KnowledgeError(DOWNLOAD_FAILED, 502)
+    return {"source": "feishu", "file_token": token, "name": name or str(current.get("标题") or "promo")}
+
+
 def plan_certificate_download(row):
     current = row or {}
     if str(current.get("类型") or "") != "质量认证" or str(current.get("状态") or "") != "已通过":
@@ -372,12 +416,56 @@ def published_submissions(rows):
     ]
 
 
+def _own_pending_feedback(user_info, row):
+    require_login(user_info)
+    current = public_submission(row)
+    if current["类型"] != FEEDBACK_TYPE:
+        raise KnowledgeError("只能处理待审核的产品反馈", 400)
+    if current["提交人账号"] != _username(user_info):
+        raise KnowledgeError("只能处理自己提交的反馈", 403)
+    if current["状态"] != "待审核":
+        raise KnowledgeError("只能处理待审核的产品反馈", 400)
+    return current
+
+
+def prepare_withdraw(user_info, row):
+    """提交人撤回自己的待审核产品反馈。只标记删除，不改状态词。"""
+    _own_pending_feedback(user_info, row)
+    return {"delete": True}
+
+
+def prepare_feedback_edit(user_info, row, payload, filename="", size=0):
+    """提交人修改自己的待审核产品反馈。关联产品保持不变。"""
+    current = _own_pending_feedback(user_info, row)
+    detail = _text(payload, "说明", "detail")
+    if not detail:
+        raise KnowledgeError("请填写说明", 400)
+    needs_upload = _checked_file(filename, size)
+    return {
+        "needs_upload": needs_upload,
+        "fields": {
+            "说明": detail,
+            "链接": _text(payload, "链接", "link"),
+            "状态": "待审核",
+        },
+        "关联产品": current["关联产品"],
+    }
+
+
+def display_status(stored):
+    """只给页面显示。不改飞书里的状态值。"""
+    text = str(stored or "").strip()
+    return DISPLAY_STATUS.get(text, text)
+
+
 def prepare_review(user_info, row, action, reason, now=None):
     """只决定审核字段和操作日志摘要。通过产品反馈也不写产品表。"""
     require_login(user_info)
     if role_of(user_info) != "sysadmin":
         raise KnowledgeError("仅系统管理员可审核知识", 403)
     current = public_submission(row)
+    if current["类型"] != FEEDBACK_TYPE:
+        raise KnowledgeError("只能审核产品反馈", 400)
     if current["提交人账号"] == _username(user_info):
         raise KnowledgeError("不能审核自己提交的资料", 400)
     if current["状态"] != "待审核":
@@ -393,6 +481,7 @@ def prepare_review(user_info, row, action, reason, now=None):
         "fields": {
             "状态": "已通过" if approved else "已退回",
             "审核人账号": _username(user_info),
+            "审核人姓名": _display_name(user_info),
             "审核时间": operation_stamp(now),
             "退回原因": "" if approved else reason,
         },
@@ -409,7 +498,7 @@ def download_guard(user_info, kind):
     kind = str(kind or "").strip()
     if kind in ("客户案例", "case", "cases"):
         raise KnowledgeError(CASE_DOWNLOAD_DENIED, 403)
-    if kind not in ("Logo", "质量认证", "logo", "certificate"):
+    if kind not in ("Logo", "质量认证", "logo", "certificate", PROMO_TYPE, "promo"):
         raise KnowledgeError("不能下载这类资料", 400)
     return True
 
@@ -457,4 +546,5 @@ def brand_overview(published):
         "logos": len(FIXED_LOGOS) + extra_logos,
         "certificates": sum(1 for row in rows if row.get("类型") == "质量认证"),
         "cases": sum(1 for row in rows if row.get("类型") == "客户案例"),
+        "promos": sum(1 for row in rows if row.get("类型") == PROMO_TYPE),
     }

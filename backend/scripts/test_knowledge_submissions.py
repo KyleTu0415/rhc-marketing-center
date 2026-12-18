@@ -11,12 +11,16 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from app.knowledge_submissions import (  # noqa: E402
     KnowledgeError,
     brand_overview,
+    display_status,
     download_guard,
     field_schema,
     prepare_asset_save,
     prepare_feedback,
+    prepare_feedback_edit,
+    prepare_product_create,
     prepare_product_edit,
     prepare_review,
+    prepare_withdraw,
     product_overview,
     public_submission,
     published_submissions,
@@ -25,6 +29,7 @@ from app.knowledge_submissions import (  # noqa: E402
     external_download_allowed,
     plan_certificate_download,
     plan_logo_download,
+    plan_promo_download,
 )
 
 MAIN_PATH = os.path.join(
@@ -226,7 +231,9 @@ def test_edit_feedback_and_assets():
     decision = prepare_review(
         _user("root", "sysadmin", "系统"), _row(), "通过", "", now=NOW)
     assert decision["writes_product"] is False
-    assert list(decision["fields"]) == ["状态", "审核人账号", "审核时间", "退回原因"]
+    assert list(decision["fields"]) == ["状态", "审核人账号", "审核人姓名", "审核时间", "退回原因"]
+    assert decision["fields"]["审核人姓名"] == "系统"
+    assert decision["fields"]["状态"] == "已通过"
     assert decision["log_summary"] == "产品反馈"
     assert "说明正文" not in decision["log_summary"]
     assert "product_image_url" not in decision["fields"]
@@ -240,7 +247,8 @@ def test_edit_feedback_and_assets():
         {"类型": "Logo", "关联产品": "fixed-0"},
         {"类型": "Logo", "关联产品": ""},
         {"类型": "质量认证"},
-    ]) == {"logos": 6, "certificates": 1, "cases": 0}
+        {"类型": "宣传素材"},
+    ]) == {"logos": 6, "certificates": 1, "cases": 0, "promos": 1}
 
 
 def test_download_permissions():
@@ -275,6 +283,23 @@ def test_download_permissions():
     cert["附件"] = []
     cert["链接"] = "https://evil.example/cert.pdf"
     assert _raises(lambda: plan_certificate_download(cert), "文件暂时无法下载").status == 502
+    promo = dict(uploaded)
+    promo["类型"] = "宣传素材"
+    promo["状态"] = "已通过"
+    promo["附件"] = [{
+        "file_token": "box-promo",
+        "name": "promo.pdf",
+        "url": "https://feishu.example/tmp.pdf",
+    }]
+    promo["链接"] = "https://evil.example/promo.pdf"
+    planned = plan_promo_download(promo)
+    assert planned["source"] == "feishu"
+    assert planned["file_token"] == "box-promo"
+    assert "evil.example" not in planned["file_token"]
+    linked_promo = dict(promo)
+    linked_promo["附件"] = []
+    assert _raises(lambda: plan_promo_download(linked_promo), "文件暂时无法下载").status == 502
+    assert download_guard(_user("Sales_002", "sales"), "宣传素材") is True
     assert ALLOWED_FIXED_LOGO_URLS == (
         "https://iili.io/CZ0tVNn.png",
         "https://iili.io/CthILR2.jpg",
@@ -324,8 +349,160 @@ def test_routes_do_not_use_old_upload_or_product_crud():
     assert "plan_logo_download" in logo
     assert "plan_certificate_download" in cert
     assert 'current.get("链接")' not in logo and 'current.get("链接")' not in cert
+    promo = _function_source("api_knowledge_download_promo")
+    create_product = _function_source("api_knowledge_product_create")
+    withdraw = _function_source("api_knowledge_withdraw")
+    feedback_edit = _function_source("api_knowledge_feedback_edit")
+    product_create_write = _function_source("_create_knowledge_product")
+    assert "_knowledge_actor" in promo
+    assert "plan_promo_download" in promo
+    assert 'current.get("链接")' not in promo
+    assert "prepare_product_create" in create_product
+    assert "api_product_create" not in create_product
+    assert "price_tier" not in create_product
+    assert "price_tier" not in product_create_write or "不能改型号或价格档" in product_create_write
+    assert create_product.index("_upload_bitable_media") < create_product.index("_create_knowledge_product")
+    assert "freeimage.host" not in create_product
+    assert "/api/upload-image" not in create_product
+    assert "prepare_withdraw" in withdraw
+    assert "_delete_knowledge_record" in withdraw
+    assert "prepare_feedback_edit" in feedback_edit
+    assert feedback_edit.index("_upload_bitable_media") < feedback_edit.index("_update_knowledge_record")
     external = _function_source("_download_external_file")
     assert "external_download_allowed" in external
+
+
+def test_withdraw_edit_create_and_promo():
+    stored = "待审核"
+    assert display_status(stored) == "审核中"
+    assert stored == "待审核"
+    assert display_status("已退回") == "已拒绝"
+    assert display_status("已通过") == "已通过"
+
+    guest = _raises(lambda: prepare_withdraw(None, _row()), "未登录")
+    assert guest.status == 401
+    other = _raises(
+        lambda: prepare_withdraw(_user("Sales_003", "sales"), _row()),
+        "只能处理自己提交的反馈",
+    )
+    assert other.status == 403
+    admin_other = _raises(
+        lambda: prepare_feedback_edit(
+            _user("Admin_001", "admin"), _row(), {"说明": "改说明"}),
+        "只能处理自己提交的反馈",
+    )
+    assert admin_other.status == 403
+    sys_other = _raises(
+        lambda: prepare_withdraw(_user("root", "sysadmin"), _row()),
+        "只能处理自己提交的反馈",
+    )
+    assert sys_other.status == 403
+    for status in ("已通过", "已退回"):
+        blocked = _raises(
+            lambda status=status: prepare_withdraw(
+                _user("Sales_002", "sales"), _row(status=status)),
+            "只能处理待审核的产品反馈",
+        )
+        assert blocked.status == 400
+        blocked_edit = _raises(
+            lambda status=status: prepare_feedback_edit(
+                _user("Sales_002", "sales"), _row(status=status), {"说明": "改说明"}),
+            "只能处理待审核的产品反馈",
+        )
+        assert blocked_edit.status == 400
+    logo_row = _row(kind="Logo")
+    assert _raises(
+        lambda: prepare_withdraw(_user("Sales_002", "sales"), logo_row),
+        "只能处理待审核的产品反馈",
+    ).status == 400
+    withdrawn = prepare_withdraw(_user("Sales_002", "sales"), _row())
+    assert withdrawn["delete"] is True
+
+    empty_edit = _raises(
+        lambda: prepare_feedback_edit(
+            _user("Sales_002", "sales"), _row(), {"说明": "  "}),
+        "请填写说明",
+    )
+    assert empty_edit.status == 400
+    edited = prepare_feedback_edit(
+        _user("Sales_002", "sales"),
+        _row(),
+        {"说明": "补充说明", "链接": "https://example.test/a", "关联产品": "OTHER"},
+    )
+    assert edited["fields"]["状态"] == "待审核"
+    assert edited["fields"]["说明"] == "补充说明"
+    assert "关联产品" not in edited["fields"]
+    assert edited["关联产品"] == "RHC-A1"
+
+    rejected = prepare_review(_user("root", "sysadmin", "系统"), _row(), "退回", "资料不全", now=NOW)
+    assert rejected["fields"]["状态"] == "已退回"
+    assert rejected["fields"]["审核人姓名"] == "系统"
+    assert rejected["log_action"] == "退回知识提交"
+    empty_reason = _raises(
+        lambda: prepare_review(_user("root", "sysadmin"), _row(), "退回", ""),
+        "请填写退回原因",
+    )
+    assert empty_reason.status == 400
+    approved = prepare_review(_user("root", "sysadmin", "系统"), _row(), "通过", "", now=NOW)
+    assert approved["writes_product"] is False
+    assert approved["fields"]["状态"] == "已通过"
+
+    for role in ("admin", "sales", "viewer"):
+        denied = _raises(
+            lambda role=role: prepare_product_create(
+                _user("Admin_001", role),
+                {"product_model": "RHC-NEW", "product_name": "新机"},
+            ),
+            "仅系统管理员可编辑知识",
+        )
+        assert denied.status == 403
+    created = prepare_product_create(
+        _user("root", "sysadmin"),
+        {
+            "product_model": "RHC-NEW",
+            "product_name": "新机",
+            "price_tier": "高",
+        },
+        existing_models=["RHC-A1"],
+    )
+    assert created["fields"]["product_model"] == "RHC-NEW"
+    assert "price_tier" not in created["fields"]
+    assert created["writes_price_tier"] is False
+    duplicate = _raises(
+        lambda: prepare_product_create(
+            _user("root", "sysadmin"),
+            {"product_model": "RHC-A1", "product_name": "重复"},
+            existing_models=["RHC-A1"],
+        ),
+        "型号已存在",
+    )
+    assert duplicate.status == 400
+
+    promo_no_file = _raises(
+        lambda: prepare_asset_save(
+            _user("root", "sysadmin"),
+            {"类型": "宣传素材", "标题": "手册", "说明": "产品手册"},
+        ),
+        "请上传本地文件",
+    )
+    assert promo_no_file.status == 400
+    promo_link_only = _raises(
+        lambda: prepare_asset_save(
+            _user("root", "sysadmin"),
+            {"类型": "宣传素材", "标题": "手册", "说明": "产品手册", "链接": "https://example.test/a.pdf"},
+        ),
+        "请上传本地文件",
+    )
+    assert promo_link_only.status == 400
+    promo_saved = prepare_asset_save(
+        _user("root", "sysadmin", "系统"),
+        {"类型": "宣传素材", "标题": "手册", "说明": "产品手册"},
+        filename="manual.pdf",
+        size=20,
+        now=NOW,
+    )
+    assert promo_saved["fields"]["类型"] == "宣传素材"
+    assert promo_saved["fields"]["状态"] == "已通过"
 
 
 if __name__ == "__main__":
@@ -333,4 +510,5 @@ if __name__ == "__main__":
     test_edit_feedback_and_assets()
     test_download_permissions()
     test_routes_do_not_use_old_upload_or_product_crud()
+    test_withdraw_edit_create_and_promo()
     print("ok")
