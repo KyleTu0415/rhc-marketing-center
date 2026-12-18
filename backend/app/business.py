@@ -28,8 +28,11 @@ from email.utils import parseaddr
 
 from app.mail_address import (
     associate_by_sender,
+    customer_email_from_lead,
     inbox_recipient_field,
+    index_contact_emails,
     known_message_plan,
+    matching_customer,
     outbound_stored_recipient,
 )
 from datetime import datetime, timezone, timedelta
@@ -382,19 +385,14 @@ def update_customer(record_id: str, fields: dict):
 
 
 def find_customer_by_email(email_addr: str):
-    em = (email_addr or "").strip().lower()
-    if not em:
-        return None
-    for c in fetch_customers():
-        if (c.get("email") or "").strip().lower() == em:
-            return c
-    return None
+    return matching_customer(email_addr, fetch_customers(), email_field="email")
 
 
 def ensure_customer_from_lead(lead: dict):
-    """线索转客户联动：按「公司机构」建客户档案；同邮箱客户已存在则不重复创建。
+    """线索转客户联动：按「公司机构」建客户档案。
+    拆开后只要有一个邮箱已在客户表，就不新建。新建时写入同一段多值邮箱。
     返回 (customer_record, created: bool)。"""
-    email_addr = (lead.get("联系邮箱") or "").strip()
+    email_addr = customer_email_from_lead(lead)
     if email_addr:
         exist = find_customer_by_email(email_addr)
         if exist:
@@ -967,21 +965,16 @@ def sync_inbox(email_address: str = "", email_auth_code: str = ""):
     except Exception as e:
         print(f"[business] 读取已有邮件记录失败（继续同步）: {e}")
 
-    # 线索/客户邮箱索引
+    # 线索/客户邮箱索引。多值按分号拆开，任一地址都能对上发件人。
     lead_by_email, cust_by_email = {}, {}
     try:
         from app.main import _fetch_leads
-        for ld in _fetch_leads():
-            em = (ld.get("联系邮箱") or "").strip().lower()
-            if em:
-                lead_by_email[em] = ld.get("record_id", "")
+        lead_by_email = index_contact_emails(_fetch_leads(), "联系邮箱")
     except Exception as e:
         print(f"[business] 线索索引失败: {e}")
     try:
-        for c in fetch_customers(force_refresh=True):
-            em = (c.get("email") or "").strip().lower()
-            if em:
-                cust_by_email[em] = c.get("record_id", "")
+        cust_by_email = index_contact_emails(
+            fetch_customers(force_refresh=True), "email")
     except Exception as e:
         print(f"[business] 客户索引失败: {e}")
 

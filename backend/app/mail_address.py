@@ -77,6 +77,48 @@ def mail_visible(sender: str, recipients: str, address: str) -> bool:
     return address_in_list(recipients, mine)
 
 
+def split_contact_values(text: str) -> list:
+    """联系方式按分号拆开。已有单值不含分号时，结果仍是这一项。"""
+    return [part.strip() for part in str(text or "").split(";") if part.strip()]
+
+
+def index_contact_emails(rows, email_field: str, id_field: str = "record_id") -> dict:
+    """把「a@x.com; b@x.com」拆成两个键，都指向同一条记录。"""
+    index = {}
+    for row in rows or []:
+        row = row or {}
+        rid = str(row.get(id_field) or "").strip()
+        if not rid:
+            continue
+        for part in split_contact_values(row.get(email_field) or ""):
+            key = part.lower()
+            if "@" not in key:
+                continue
+            index[key] = rid
+    return index
+
+
+def matching_customer(email_blob: str, customers, email_field: str = "email"):
+    """去重：拆开后只要有一个邮箱相同，就算已有客户。"""
+    wanted = {
+        part.lower()
+        for part in split_contact_values(email_blob)
+        if "@" in part
+    }
+    if not wanted:
+        return None
+    for customer in customers or []:
+        stored = split_contact_values((customer or {}).get(email_field) or "")
+        if any(part.lower() in wanted for part in stored if "@" in part):
+            return customer
+    return None
+
+
+def customer_email_from_lead(lead: dict) -> str:
+    """转客户时写入线索上的整段邮箱，不截成第一个，也不套自动补全上限。"""
+    return str((lead or {}).get("联系邮箱") or "").strip()
+
+
 def associate_by_sender(sender: str, lead_by_email: dict, cust_by_email: dict) -> tuple[str, str]:
     """只按发件人整段相等关联。抄送不参与。"""
     key = (sender or "").strip().lower()
