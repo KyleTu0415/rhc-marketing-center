@@ -31,8 +31,10 @@ from app.mail_address import (
     customer_email_from_lead,
     inbox_recipient_field,
     index_contact_emails,
+    index_sent_recipients,
     known_message_plan,
     matching_customer,
+    merge_email_index,
     outbound_stored_recipient,
 )
 from datetime import datetime, timezone, timedelta
@@ -794,7 +796,7 @@ def send_email(to_addr: str, subject: str, body: str, lead_id: str = "",
     """发信并落「邮件记录」。
     有 RESEND_API_KEY 时优先走 main._resend_send_mail，失败直接抛错，不回退 SMTP。
     无 key 时走飞书系统配置里的 SMTP；地址或授权码缺失抛 EmailNotConfigured。
-    cc 为已拆好的英文逗号分隔地址；空串时不写 Cc。邮件记录只记主收件人。"""
+    cc 为已拆好的英文逗号分隔地址；空串时不写 Cc。邮件记录记下全部收件地址，不记抄送。"""
     resend_key = (os.environ.get("RESEND_API_KEY", "") or "").strip()
     cfg = None
     if not resend_key:
@@ -837,7 +839,8 @@ def send_email(to_addr: str, subject: str, body: str, lead_id: str = "",
         message_id = msg.get("Message-ID", "")
         if not record_subject:
             record_subject = msg.get("Subject") or ""
-        envelope = [to_addr] + [a for a in cc_list if a.lower() != (to_addr or "").lower()]
+        to_list = [a.strip() for a in str(to_addr or "").replace("，", ",").split(",") if a.strip()]
+        envelope = to_list + [a for a in cc_list if a.lower() not in {x.lower() for x in to_list}]
         try:
             port = int(cfg.get("smtp_port") or 465)
             if port == 465:
@@ -956,9 +959,11 @@ def sync_inbox(email_address: str = "", email_auth_code: str = ""):
     server = get_mail_server_settings()
     # 同步前确保邮件记录表存在（写路径，允许建表）；读取已有消息ID 集合（去重）
     existing = {}
+    mail_rows = []
     try:
         mails_table_id(create_if_missing=True)
-        for m in fetch_mails(force_refresh=True, create_if_missing=True):
+        mail_rows = fetch_mails(force_refresh=True, create_if_missing=True)
+        for m in mail_rows:
             mid_key = str(m.get("message_id") or "").strip()
             if mid_key and mid_key not in existing:
                 existing[mid_key] = m
@@ -977,6 +982,24 @@ def sync_inbox(email_address: str = "", email_auth_code: str = ""):
             fetch_customers(force_refresh=True), "email")
     except Exception as e:
         print(f"[business] 客户索引失败: {e}")
+    try:
+        sent_rows = [
+            m for m in mail_rows
+            if (m.get("direction") or "").strip() == "发件"
+        ]
+        sent_lead, sent_cust = index_sent_recipients(
+            sent_rows, "to", "lead_id", "customer_id")
+        lead_by_email = merge_email_index(lead_by_email, sent_lead)
+        cust_by_email = merge_email_index(cust_by_email, sent_cust)
+    except Exception as e:
+        print(f"[business] 发信记录索引失败: {e}")
+    try:
+        from app.main import _fetch_emails
+        outreach_lead, _outreach_cust = index_sent_recipients(
+            _fetch_emails(), "recipient_email", "lead_record_id")
+        lead_by_email = merge_email_index(lead_by_email, outreach_lead)
+    except Exception as e:
+        print(f"[business] 开发信记录索引失败: {e}")
 
     synced = skipped = 0
     port = int(server.get("imap_port") or 993)

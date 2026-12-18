@@ -9,7 +9,11 @@ from app.mail_address import (  # noqa: E402
     associate_by_sender,
     customer_email_from_lead,
     index_contact_emails,
+    index_sent_recipients,
+    mail_visible,
     matching_customer,
+    merge_email_index,
+    outbound_stored_recipient,
 )
 
 
@@ -57,7 +61,41 @@ def test_shared_email_does_not_create_customer():
     check("single-email-still-matches", bool(single) and single.get("record_id") == "C-one")
 
 
+def test_two_recipients_record_and_either_reply_associates():
+    stored = outbound_stored_recipient(
+        "one@clinic.com, two@clinic.com",
+        "cc@clinic.com",
+    )
+    check("store-both-recipients", stored == "one@clinic.com,two@clinic.com")
+    check("cc-not-stored", "cc@clinic.com" not in stored)
+    lead_index, cust_index = index_sent_recipients(
+        [{
+            "to": stored,
+            "lead_id": "L-sent",
+            "customer_id": "C-sent",
+        }],
+        "to",
+        "lead_id",
+        "customer_id",
+    )
+    lead_index = merge_email_index({}, lead_index)
+    cust_index = merge_email_index({}, cust_index)
+    first_lead, first_customer = associate_by_sender(
+        "one@clinic.com", lead_index, cust_index)
+    second_lead, second_customer = associate_by_sender(
+        "Two@Clinic.com", lead_index, cust_index)
+    check("first-recipient-reply-linked", first_lead == "L-sent" and first_customer == "C-sent")
+    check("second-recipient-reply-linked", second_lead == "L-sent" and second_customer == "C-sent")
+    cc_lead, cc_customer = associate_by_sender("cc@clinic.com", lead_index, cust_index)
+    check("cc-reply-not-linked", cc_lead == "" and cc_customer == "")
+    check(
+        "bound-visible-among-recipients",
+        mail_visible("sales@rhcmed.com", stored + ",me@rhcmed.com", "me@rhcmed.com") is True,
+    )
+
+
 if __name__ == "__main__":
     test_second_address_reply_associates()
     test_shared_email_does_not_create_customer()
+    test_two_recipients_record_and_either_reply_associates()
     print("ALL PASS")

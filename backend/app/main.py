@@ -3623,9 +3623,10 @@ async def api_mails_confirm(req: MailConfirmRequest, request: Request):
     fields = _load_lead_fields(lead_id) if lead_id else None
     if fields is None:
         return JSONResponse({"ok": False, "message": "线索不存在"}, status_code=404)
+    from app.mail_address import outbound_stored_recipient
     _record_assistant_outreach(
         lead_id,
-        (req.to_addr or "").strip(),
+        outbound_stored_recipient(req.to_addr or ""),
         (req.subject or "").strip(),
         req.body or "",
         "邮箱客户端",
@@ -9508,7 +9509,8 @@ async def api_emails_send(req: EmailSendRequest, request: Request):
         return blocked
     record_id = (req.record_id or "").strip()
     company_name = (req.company_name or "").strip()
-    recipient = (req.recipient_email or "").strip()
+    from app.mail_address import outbound_stored_recipient
+    recipient = outbound_stored_recipient(req.recipient_email or "")
     subject = (req.subject or "").strip()
     body = (req.body or "").strip()
     if not recipient:

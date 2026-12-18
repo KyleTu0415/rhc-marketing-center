@@ -130,7 +130,46 @@ def associate_by_sender(sender: str, lead_by_email: dict, cust_by_email: dict) -
     )
 
 
+def index_sent_recipients(rows, recipient_field: str, lead_field: str = "",
+                          customer_field: str = "") -> tuple[dict, dict]:
+    """发信记录里的每个收件地址都指向该次发送关联的线索或客户。"""
+    lead_index = {}
+    cust_index = {}
+    for row in rows or []:
+        row = row or {}
+        lead_id = str(row.get(lead_field) or "").strip() if lead_field else ""
+        cust_id = str(row.get(customer_field) or "").strip() if customer_field else ""
+        if not lead_id and not cust_id:
+            continue
+        for part in _split_stored(row.get(recipient_field) or ""):
+            key = part.lower()
+            if "@" not in key:
+                continue
+            if lead_id and key not in lead_index:
+                lead_index[key] = lead_id
+            if cust_id and key not in cust_index:
+                cust_index[key] = cust_id
+    return lead_index, cust_index
+
+
+def merge_email_index(base: dict, extra: dict) -> dict:
+    """已有索引优先。发信记录只补客户资料里还没有的收件地址。"""
+    merged = dict(base or {})
+    for key, rid in (extra or {}).items():
+        if key and rid and key not in merged:
+            merged[key] = rid
+    return merged
+
+
 def outbound_stored_recipient(to_addr: str, cc: str = "") -> str:
-    """发信落库只记主收件人。cc 不写入收件人邮箱。"""
+    """发信留痕记下全部收件地址，英文逗号连接。抄送不写入收件人邮箱。"""
     del cc
-    return (to_addr or "").strip()
+    found = []
+    seen = set()
+    for part in _split_stored(to_addr):
+        key = part.lower()
+        if "@" not in key or key in seen:
+            continue
+        seen.add(key)
+        found.append(part)
+    return ",".join(found)

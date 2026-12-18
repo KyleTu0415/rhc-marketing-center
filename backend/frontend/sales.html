@@ -561,12 +561,9 @@ function showAntibotGuide(opts){
 .mc-multi-row .mc-inline-input{flex:1;width:auto}
 .mc-multi-add,.mc-multi-del{border:1px solid var(--color-border);background:#fff;border-radius:6px;height:32px;min-width:32px;padding:0 8px;cursor:pointer;font-size:13px;color:var(--color-text-secondary);flex-shrink:0}
 .mc-multi-add{color:var(--color-primary);font-weight:600}
-.mail-recipient-row{display:flex;gap:8px;align-items:center}
-#page-mail .mail-recipient-row #mail-recipient{flex:1;width:auto;display:block}
-#mail-recipient-pick,#cd-email-pick{max-width:48%;min-width:0;height:36px;border:1px solid var(--color-border);border-radius:6px;padding:0 8px;font-size:13px;font-family:inherit;background:#fff}
-#cd-email-pick{max-width:100%;width:100%;margin-top:6px}
-.mail-recipient-current{margin-top:6px;font-size:12px;line-height:1.5;color:var(--color-text-secondary)}
-.mail-recipient-current:empty{display:none}
+.mail-recipient-list{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.mail-recipient-list label{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--color-text-secondary);cursor:pointer}
+.mail-recipient-list input{margin:0}
 .mc-edit-actions{display:flex;align-items:center;gap:8px;margin-top:10px}
 .mc-add-field{border:none;background:transparent;color:var(--color-primary);cursor:pointer;font-size:13px;padding:0}
 .mc-kv{display:grid;grid-template-columns:88px 1fr;gap:6px 8px;font-size:13px;line-height:1.55}
@@ -736,11 +733,8 @@ function showAntibotGuide(opts){
             </div>
             <div class="form-group">
               <label for="mail-recipient">收件人</label>
-              <div class="mail-recipient-row">
-                <input type="text" id="mail-recipient" placeholder="选中客户后自动填入联系邮箱，多个时可选择，也可手动修改" autocomplete="off" oninput="onMailRecipientInput()">
-                <select id="mail-recipient-pick" style="display:none" onchange="onMailRecipientPick()" aria-label="选择收件邮箱"></select>
-              </div>
-              <div id="mail-recipient-current" class="mail-recipient-current"></div>
+              <input type="text" id="mail-recipient" placeholder="选中客户后自动填入联系邮箱，多个时可勾选，也可手动修改" autocomplete="off" oninput="onMailRecipientInput()">
+              <div id="mail-recipient-list" class="mail-recipient-list" style="display:none"></div>
               <div id="mail-lead-hint" style="display:none;margin-top:8px;font-size:12px;line-height:1.7"></div>
             </div>
             <div class="form-group">
@@ -1070,9 +1064,8 @@ function showAntibotGuide(opts){
       <div class="cd-section-title">✉️ 撰写开发信</div>
       <div class="form-group">
         <label>收件人邮箱</label>
-        <input type="email" id="cd-email" placeholder="recipient@company.com" oninput="onDetailRecipientInput()">
-        <select id="cd-email-pick" style="display:none" onchange="onDetailRecipientPick()" aria-label="选择收件邮箱"></select>
-        <div id="cd-email-current" class="mail-recipient-current"></div>
+        <input type="text" id="cd-email" placeholder="多个地址用逗号分隔" oninput="onDetailRecipientInput()">
+        <div id="cd-email-list" class="mail-recipient-list" style="display:none"></div>
         <div id="cd-email-hint" style="display:none;margin-top:6px;font-size:12px;line-height:1.5;color:var(--color-warning,#B27A1B)"></div>
       </div>
       <div class="cd-form-row2">
@@ -1406,24 +1399,51 @@ function emailInList(emails, value){
   if(!mine)return false;
   return (emails||[]).some(function(em){return String(em||'').trim().toLowerCase()===mine});
 }
-function paintRecipientPick(pick, emails, current){
-  if(!pick)return;
-  var list=emails||[];
-  var value=String(current||'').trim();
-  if(list.length>1){
-    pick.style.display='';
-    var matched=list.filter(function(em){return String(em).toLowerCase()===value.toLowerCase();})[0];
-    var html=list.map(function(em){
-      return '<option value="'+esc(em)+'">'+esc(em)+'</option>';
-    }).join('');
-    if(!value)html='<option value=""></option>'+html;
-    else if(!matched)html+='<option value="'+esc(value)+'">'+esc(value)+'</option>';
-    pick.innerHTML=html;
-    pick.value=matched||value;
-  }else{
-    pick.style.display='none';
-    pick.innerHTML='';
+function splitRecipientList(raw){
+  return String(raw||'').replace(/，/g,',').split(',').map(function(s){return s.trim()}).filter(Boolean);
+}
+function joinRecipientList(list){
+  return (list||[]).join(', ');
+}
+function recipientsReady(raw){
+  var text=String(raw||'').trim();
+  if(!text)return false;
+  var parts=text.replace(/，/g,',').split(',');
+  for(var i=0;i<parts.length;i++){
+    var addr=parts[i].trim();
+    if(!addr||!looksLikeEmail(addr))return false;
   }
+  return true;
+}
+function recipientOutsideSaved(emails, current){
+  var parts=splitRecipientList(current);
+  if(!parts.length||!(emails||[]).length)return false;
+  return parts.some(function(addr){return !emailInList(emails, addr)});
+}
+function paintRecipientChecks(box, emails, current, onChangeName){
+  if(!box)return;
+  var list=emails||[];
+  if(list.length<=1){
+    box.style.display='none';
+    box.innerHTML='';
+    return;
+  }
+  var chosen=splitRecipientList(current);
+  box.style.display='flex';
+  box.innerHTML=list.map(function(em, index){
+    var checked=emailInList(chosen, em)?' checked':'';
+    return '<label><input type="checkbox" data-email="'+esc(em)+'"'+checked+' onchange="'+onChangeName+'()">'+esc(em)+'</label>';
+  }).join('');
+}
+function applyRecipientChecks(box, input, emails){
+  if(!box||!input)return;
+  var saved=emails||[];
+  var checked=[];
+  box.querySelectorAll('input[type=checkbox]').forEach(function(cb){
+    if(cb.checked)checked.push(cb.getAttribute('data-email')||'');
+  });
+  var manual=splitRecipientList(input.value).filter(function(addr){return !emailInList(saved, addr)});
+  input.value=joinRecipientList(checked.concat(manual));
 }
 function paintMailRecipientHint(){
   var sel=document.getElementById('mail-customer');
@@ -1431,9 +1451,7 @@ function paintMailRecipientHint(){
   var info=getMailCustomer();
   var emails=info.emails||[];
   var current=readMailRecipient();
-  var currentEl=document.getElementById('mail-recipient-current');
-  if(currentEl)currentEl.textContent=current?('当前收件人：'+current):'';
-  paintRecipientPick(document.getElementById('mail-recipient-pick'), emails, current);
+  paintRecipientChecks(document.getElementById('mail-recipient-list'), emails, current, 'onMailRecipientCheck');
   var hint=document.getElementById('mail-lead-hint');
   if(!hint)return;
   if(key&&key!=='__manual__'&&!emails.length){
@@ -1442,7 +1460,7 @@ function paintMailRecipientHint(){
     hint.textContent='该客户未登记联系邮箱，可在此填写实际收件地址';
     return;
   }
-  if(key&&key!=='__manual__'&&current&&emails.length&&!emailInList(emails, current)){
+  if(key&&key!=='__manual__'&&recipientOutsideSaved(emails, current)){
     hint.style.display='block';
     hint.style.color='var(--color-warning,#B27A1B)';
     hint.textContent='这个地址还没写入客户资料';
@@ -1463,10 +1481,9 @@ function syncMailRecipientFromCustomer(){
   paintMailRecipientHint();
   onMailRecipientInput();
 }
-function onMailRecipientPick(){
-  var pick=document.getElementById('mail-recipient-pick');
-  var input=document.getElementById('mail-recipient');
-  if(pick&&input&&pick.value)input.value=pick.value;
+function onMailRecipientCheck(){
+  var info=getMailCustomer();
+  applyRecipientChecks(document.getElementById('mail-recipient-list'), document.getElementById('mail-recipient'), info.emails||[]);
   onMailRecipientInput();
 }
 function onMailRecipientInput(){
@@ -1486,12 +1503,10 @@ function paintDetailRecipient(){
   var input=document.getElementById('cd-email');
   var current=input?String(input.value||'').trim():'';
   var emails=detailEmailList();
-  paintRecipientPick(document.getElementById('cd-email-pick'), emails, current);
-  var currentEl=document.getElementById('cd-email-current');
-  if(currentEl)currentEl.textContent=current?('当前收件人：'+current):'';
+  paintRecipientChecks(document.getElementById('cd-email-list'), emails, current, 'onDetailRecipientCheck');
   var hint=document.getElementById('cd-email-hint');
   if(!hint)return;
-  if(current&&emails.length&&!emailInList(emails, current)){
+  if(recipientOutsideSaved(emails, current)){
     hint.style.display='block';
     hint.textContent='这个地址还没写入客户资料';
   }else{
@@ -1499,10 +1514,8 @@ function paintDetailRecipient(){
     hint.textContent='';
   }
 }
-function onDetailRecipientPick(){
-  var pick=document.getElementById('cd-email-pick');
-  var input=document.getElementById('cd-email');
-  if(pick&&input&&pick.value)input.value=pick.value;
+function onDetailRecipientCheck(){
+  applyRecipientChecks(document.getElementById('cd-email-list'), document.getElementById('cd-email'), detailEmailList());
   paintDetailRecipient();
 }
 function onDetailRecipientInput(){
@@ -1735,10 +1748,10 @@ function openMailClient(){
   var draft=readEditedMail();
   if(!currentMailText&&!draft.subject&&!draft.body){showToast('请先生成邮件','error');return}
   var to=readMailRecipient();
-  if(!to||to.indexOf('@')<0){showToast('请填写收件人邮箱','error');return}
+  if(!recipientsReady(to)){showToast('请检查收件人邮箱','error');return}
   var subject=draft.subject;
   var body=draft.body;
-  var href='mailto:'+to+'?subject='+encodeURIComponent(subject)+'&body='+encodeURIComponent(body);
+  var href='mailto:'+splitRecipientList(to).map(encodeURIComponent).join(',')+'?subject='+encodeURIComponent(subject)+'&body='+encodeURIComponent(body);
   var cc=readMailCc();
   if(cc)href+='&cc='+encodeURIComponent(cc);
   window.location.href=href;
@@ -1762,6 +1775,7 @@ function confirmMailSent(){
   var leadId=(ctx.lead&&ctx.lead.record_id)?ctx.lead.record_id:'';
   var yes=document.getElementById('mail-sent-yes');
   if(yes&&yes.disabled)return;
+  if(!recipientsReady(readMailRecipient())){showToast('请检查收件人邮箱','error');return}
   if(yes)yes.disabled=true;
   var draft=readEditedMail();
   fetch('/api/mails/confirm',{
@@ -5255,7 +5269,8 @@ function openCustomerDetail(rid,scope,writeMode){
   document.getElementById('cd-profile').innerHTML=ph||'<div style="grid-column:1/-1;font-size:12.5px;color:var(--color-text-tertiary)">暂无更多档案信息。</div>';
 
   /* 表单初始化 */
-  document.getElementById('cd-email').value=firstEmailValue(n.email||n.emailPattern||'');
+  var detailEmails=detailEmailList();
+  document.getElementById('cd-email').value=detailEmails[0]||firstEmailValue(n.email||n.emailPattern||'');
   paintDetailRecipient();
   document.getElementById('cd-cc').value='';
   document.getElementById('cd-tone').value='formal';
@@ -5392,8 +5407,7 @@ function sendCustomerEmail(){
   var recipient=document.getElementById('cd-email').value.trim();
   var subject=document.getElementById('cd-subject').value.trim();
   var body=document.getElementById('cd-body').value.trim();
-  if(!recipient){showToast('请填写收件人邮箱','error');return}
-  if(!looksLikeEmail(recipient)){showToast('收件人邮箱格式不正确','error');return}
+  if(!recipientsReady(recipient)){showToast('请检查收件人邮箱','error');return}
   if(!subject){showToast('请填写邮件主题','error');return}
   if(!body){showToast('邮件正文为空','error');return}
   var ok=confirm('确认发送？\n\n将通过 ellachen@rhcmed.com 真实发送邮件给 '+recipient+'，发送后不可撤回。');
