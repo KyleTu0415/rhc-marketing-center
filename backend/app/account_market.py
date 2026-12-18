@@ -200,6 +200,13 @@ def lead_in_signal_library(lead, accounts, username):
     return bool(owner) and owner == str(username or "").strip()
 
 
+def public_lead_view(lead, accounts, username):
+    """信号库返回给页面的一条。可操作只在当前账号是唯一启用负责人时为真。"""
+    row = dict(lead or {})
+    row["可操作"] = lead_in_signal_library(lead, accounts, username)
+    return row
+
+
 def lead_visible_in_signal_library(lead, accounts, username, role=""):
     """信号库能看见的范围。系统管理员看全部已分配市场，其他人只看自己负责的市场。"""
     owner = signal_library_owner(lead, accounts)

@@ -9666,7 +9666,7 @@ def _filter_public_leads(all_leads, verdict_filter: str = "all", accounts=None, 
 @app.get("/api/leads/public")
 async def api_leads_public(request: Request, verdict_filter: str = "all"):
     """信号库。系统管理员看各市场待认领客户，其他人只看自己的负责市场。"""
-    from app.account_market import codes_in_stored
+    from app.account_market import codes_in_stored, public_lead_view
     token = _get_token_from_request(request)
     user_info = _verify_token(token) if token else None
     if not user_info:
@@ -9680,7 +9680,7 @@ async def api_leads_public(request: Request, verdict_filter: str = "all"):
         leads = _filter_public_leads(all_leads, verdict_filter, accounts, username, role)
         return {
             "ok": True,
-            "items": leads,
+            "items": [public_lead_view(ld, accounts, username) for ld in leads],
             "stats": {"total": len(leads)},
             "has_market": role == "sysadmin" or bool(codes_in_stored(mine.get("market"))),
         }

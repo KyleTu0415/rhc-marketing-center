@@ -14,6 +14,7 @@ from app.account_market import (  # noqa: E402
     lead_in_region_queue,
     lead_in_signal_library,
     lead_visible_in_signal_library,
+    public_lead_view,
     market_for_role,
     plan_account_create,
     plan_account_update,
@@ -553,6 +554,41 @@ def test_sysadmin_sees_assigned_markets_but_cannot_claim():
     assert lead_in_signal_library(_lead("直接相关", "Mexico", "高"), owned, "root")
 
 
+def test_sysadmin_operable_only_on_owned_market():
+    accounts = [
+        _row("Sales_002", "甲", "sales", "TR"),
+        _row("root", "系统", "sysadmin", "MX"),
+    ]
+    turkey = _lead("直接相关", "Turkey", "高")
+    mexico = _lead("直接相关", "Mexico", "高")
+    assert lead_visible_in_signal_library(turkey, accounts, "root", "sysadmin")
+    assert lead_visible_in_signal_library(mexico, accounts, "root", "sysadmin")
+    turkey_view = public_lead_view(turkey, accounts, "root")
+    mexico_view = public_lead_view(mexico, accounts, "root")
+    assert turkey_view["可操作"] is False
+    assert mexico_view["可操作"] is True
+    assert "可操作" not in turkey
+    sales_view = public_lead_view(turkey, accounts, "Sales_002")
+    assert sales_view["可操作"] is True
+    public_src = _main_function("api_leads_public")
+    assert "public_lead_view" in public_src
+    assert "lead_in_signal_library" in _main_function("_signal_library_denial")
+    page = open(
+        os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                     "frontend", "sales.html"),
+        encoding="utf-8").read()
+    mirror = open(
+        os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                     "frontend", "sales.html"),
+        encoding="utf-8").read()
+    assert page == mirror
+    assert "查看各市场待认领客户。你负责的市场可以认领、无效和存疑，其他市场只供查看。" in page
+    assert "系统自动分配你负责市场里的待认领客户" in page
+    assert "认领、无效和存疑仍由负责该市场的账号操作。" not in page
+    assert "ld['可操作']" in page
+    assert "!(currentUser&&currentUser.role==='sysadmin')" not in page
+
+
 def test_role_change_keeps_market():
     account = _row("Sales_002", "甲", "sales", "TR")
     result = plan_account_update(account, [account], {"role": "admin"})
@@ -582,5 +618,6 @@ if __name__ == "__main__":
     test_auto_claim_matches_enabled_market_owner()
     test_signal_library_follows_enabled_market_owner()
     test_sysadmin_sees_assigned_markets_but_cannot_claim()
+    test_sysadmin_operable_only_on_owned_market()
     test_role_change_keeps_market()
     print("ok")
