@@ -64,7 +64,7 @@ def test_inquiry_requires_text():
     try:
         prepare_draft(draft_type="inquiry", inquiry_text="  ")
     except DraftError as exc:
-        check("inquiry-400", exc.status == 400 and "请先粘贴客户原问" in exc.message)
+        check("inquiry-400", exc.status == 400 and "请先填写客户沟通内容" in exc.message)
         return
     raise SystemExit("FAIL inquiry-400")
 
@@ -85,7 +85,7 @@ def test_empty_certification_is_not_invented():
     check("cert-empty", facts["products"][0]["certifications"] == "")
     check("cert-no-ce", re.search(r"\bCE\b", body) is None and re.search(r"\bISO\b", body) is None)
     check("no-attached", "attached" not in body.lower() and "https://example.com" not in body)
-    check("keeps-units", "200g - 160kg" in body and "12.1-inch" in body and "2ml - 1600ml" in body)
+    check("no-model-pitch", "V5 Plus" not in body and "200g - 160kg" not in body and "12.1-inch" not in body and "2ml - 1600ml" not in body)
     check("no-chinese-body", re.search(r"[\u3400-\u9fff]", body) is None)
     check("style-not-fact", "promotion" not in body.lower() and "30%" not in body and "style_text" not in facts)
     check("has-image-flag", facts["products"][0]["has_image"] is True and "price_tier" not in facts["products"][0])

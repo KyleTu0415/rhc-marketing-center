@@ -12,7 +12,14 @@ from datetime import date, datetime, timedelta, timezone
 
 TZ = timezone(timedelta(hours=8))
 SIGN_OFF = "Sales Team, RHC Medical"
+INQUIRY_RULE = (
+    "开头保留称呼和简短寒暄；先根据客户沟通内容列出每一问，不要只靠固定关键词；"
+    "每一问单独成段，先写转写后的问题，换行后再写解答；同一封信里同一种开头最多出现一次；"
+    "有依据才写入，没有依据的解答留空；中文资料先译成英文，译不出来就留空；"
+    "结尾保留下一步和落款 Sales Team, RHC Medical；不要写 attached，也不要写附件已附上"
+)
 DRAFT_TYPES = ("inquiry", "development", "followup", "quotation")
+REPLY_KNOWLEDGE_TYPES = ("产品补充", "宣传素材", "质量认证", "客户案例")
 
 _CJK = re.compile(r"[\u3400-\u9fff]")
 _WORD = re.compile(r"[A-Za-z0-9]+(?:[.'’-][A-Za-z0-9]+)*")
@@ -65,6 +72,9 @@ def prepare_draft(
     outreach: list | None = None,
     mails: list | None = None,
     lead_id: str = "",
+    knowledge: list | None = None,
+    confirmed_pi: dict | None = None,
+    listed_questions: list | None = None,
     today: date | None = None,
 ) -> dict:
     """返回 subject、body、missing、facts、prompt。style_text 不进入 facts。"""
@@ -72,7 +82,7 @@ def prepare_draft(
     if kind not in DRAFT_TYPES:
         raise DraftError("邮件类型无效")
     if kind == "inquiry" and not str(inquiry_text or "").strip():
-        raise DraftError("请先粘贴客户原问")
+        raise DraftError("请先填写客户沟通内容")
 
     today = today or datetime.now(TZ).date()
     missing: list[str] = []
@@ -85,6 +95,9 @@ def prepare_draft(
     }
     if kind == "inquiry":
         facts["inquiry_text"] = str(inquiry_text or "").strip()
+        facts["knowledge"] = _usable_knowledge(knowledge or [], selected)
+        facts["confirmed_pi"] = _confirmed_pi_fact(confirmed_pi)
+        facts["listed_questions"] = [str(item or "").strip() for item in (listed_questions or []) if str(item or "").strip()]
         subject, body = _compose_inquiry(facts, missing)
     elif kind == "development":
         subject, body = _compose_development(facts, missing)
@@ -175,7 +188,15 @@ def _build_prompt(facts: dict, rule_text: str, style_text: str) -> str:
         "图片只表示资料里有图，正文不要写 attached，也不要写附件已附上。"
         "语气只影响措辞，不能写成案例、认证、价格、库存或促销。"
         "规则文案里有、但事实里没有的认证、价格、附件、贸易条款、付款方式和有效期，不要写。\n"
-        "语气说明：\n"
+        + (
+            "询盘回复必须遵守：" + INQUIRY_RULE + "。"
+            "先列出客户沟通内容里的每一问，包括 Electrical compatibility、Vaporizer and circuits、Delivery、Documents 这类问法。"
+            "每一问单独成段，不要照抄客户原话，也不要每问都用 Regarding what you mentioned about。"
+            "可以改写措辞，但不能删掉已列出的问题，也不能补上没有依据的内容。"
+            "没有依据的解答留空。不要编造价格、交期、库存、电压、质保、认证、案例或附件。\n"
+            if (facts or {}).get("type") == "inquiry" else ""
+        )
+        + "语气说明：\n"
         f"{str(style_text or '').strip()}\n\n"
         "输出第一行以 Subject: 开头，空一行后写正文。"
         f"落款使用 {SIGN_OFF}。"
@@ -228,63 +249,410 @@ def _product_fact(item: dict) -> dict:
     }
 
 
+_TOPICS = (
+    ("price", re.compile(r"价格|报价|\bprice\b|\bpricing\b|\bquote\b|\bquotation\b|\bPI\b", re.I), "价格"),
+    ("electrical", re.compile(r"electrical|compatibility|电压|\bvoltage\b|电源", re.I), "电压"),
+    ("vaporizer", re.compile(r"vaporizer|vapouriser|breathing circuit|\bcircuits?\b|蒸发|回路", re.I), "蒸发器与回路"),
+    ("warranty", re.compile(r"质保|\bwarranty\b|\bservice\b", re.I), "质保"),
+    ("delivery", re.compile(r"交期|交货期|lead\s*time|\bdelivery\b|\bdeliver\b", re.I), "交期"),
+    ("documents", re.compile(r"\bdocuments?\b|资料|文件", re.I), "文件"),
+    ("stock", re.compile(r"库存|\bstock\b", re.I), "库存"),
+    ("certifications", re.compile(r"认证|\bce\b|\biso\b|certificat", re.I), "认证"),
+    ("animal_weight_range", re.compile(r"\bweight\b|体重", re.I), "适用体重"),
+    ("screen", re.compile(r"\bscreen\b|屏幕|\bdisplay\b", re.I), "屏幕"),
+    ("tidal_volume", re.compile(r"\btidal\b|潮气", re.I), "潮气量"),
+    ("driving_mechanism", re.compile(r"\bdrive\b|驱动|\bmechanism\b", re.I), "驱动方式"),
+    ("product_model", re.compile(r"\bmodel\b|型号", re.I), "型号"),
+)
+_OPENERS = {
+    "price": "Regarding the pricing you asked about:",
+    "electrical": "On electrical compatibility:",
+    "vaporizer": "As for the vaporizer and breathing circuits:",
+    "warranty": "You also asked about warranty and service.",
+    "delivery": "Concerning delivery:",
+    "documents": "For the documents you requested:",
+    "stock": "On the stock position:",
+    "certifications": "About the certifications you asked about:",
+    "animal_weight_range": "On the animal weight range:",
+    "screen": "As for the screen:",
+    "tidal_volume": "Concerning the tidal volume:",
+    "driving_mechanism": "For the driving mechanism:",
+    "product_model": "About the model you named:",
+}
+_FALLBACK_OPENERS = (
+    "You also asked about this point.",
+    "On the next point you raised:",
+    "As for the remaining question:",
+    "Concerning the other item:",
+    "For the further detail you asked about:",
+)
+_ZH_PHRASES = (
+    ("供电电压为220V。", "The supply voltage is 220V."),
+    ("供电电压为 220V。", "The supply voltage is 220V."),
+    ("供电电压为220V", "The supply voltage is 220V"),
+    ("电压说明", "Voltage note"),
+    ("供电电压", "supply voltage"),
+    ("呼吸回路", "breathing circuit"),
+    ("蒸发器", "vaporizer"),
+    ("交货期", "delivery time"),
+    ("质保期", "warranty period"),
+)
+_UNIT_PRICE = re.compile(r"(?:单价|unit price)\s*[:：]?\s*([0-9]+(?:\.[0-9]+)?)", re.I)
+_ASK_PREFIX = re.compile(
+    r"(?i)^(?:what(?:'s| is| are)|do you have|please (?:send|advise|confirm|share)|could you|can you)\s+"
+)
+_GREETING_LINE = re.compile(
+    r"(?i)^(hello|hi|dear|thanks|thank you|good morning|good afternoon)\b"
+)
+
+
+def letter_asks_quotation(text: str) -> bool:
+    """来信谈到价格、报价、PI 或 quotation。"""
+    return bool(_TOPICS[0][1].search(str(text or "")))
+
+
+def translate_fact_text(text: str) -> str:
+    """中文资料译成英文。译不出来时返回空串。"""
+    raw = str(text or "").strip()
+    if not raw:
+        return ""
+    if not _CJK.search(raw):
+        return raw
+    translated = raw
+    for source, target in sorted(_ZH_PHRASES, key=lambda item: len(item[0]), reverse=True):
+        translated = translated.replace(source, target)
+    translated = re.sub(r"\s+", " ", translated).strip()
+    if not translated or _CJK.search(translated):
+        return ""
+    return translated
+
+
+def list_inquiry_questions(text: str) -> list[dict]:
+    """从客户沟通内容列出每一问。不依赖固定关键词。"""
+    found = []
+    seen = set()
+    for chunk in _communication_chunks(text):
+        if _skip_chunk(chunk):
+            continue
+        for item in _split_asked_items(chunk):
+            key = item.casefold()
+            if not item or key in seen:
+                continue
+            seen.add(key)
+            found.append(item)
+    used = set()
+    questions = []
+    for index, item in enumerate(found):
+        topic = _topic_of(item)
+        heading = _heading_for(item, topic, used)
+        used.add(heading)
+        questions.append({
+            "id": index + 1,
+            "source": item,
+            "topic": topic,
+            "heading": heading,
+            "label": _label_for(item, topic),
+        })
+    return questions
+
+
 def _compose_inquiry(facts: dict, missing: list) -> tuple[str, str]:
     greet = _latin(facts.get("customer_name")) or "Customer"
-    answers = _answer_questions(facts.get("inquiry_text") or "", facts.get("products") or [], missing)
-    lines = [f"Dear {greet},", ""]
-    lines.extend(answers or ["Not in the product data. Please add this before sending."])
-    lines.extend(["", SIGN_OFF])
+    products = facts.get("products") or []
+    knowledge = facts.get("knowledge") or []
+    confirmed = facts.get("confirmed_pi") or {}
+    questions = list_inquiry_questions(facts.get("inquiry_text") or "")
+    seen = {str(item.get("source") or "").casefold() for item in questions}
+    used = {str(item.get("heading") or "") for item in questions}
+    for extra in facts.get("listed_questions") or []:
+        item = str(extra or "").strip()
+        if not item or item.casefold() in seen or _skip_chunk(item):
+            continue
+        topic = _topic_of(item)
+        heading = _heading_for(item, topic, used)
+        used.add(heading)
+        seen.add(item.casefold())
+        questions.append({
+            "id": len(questions) + 1,
+            "source": item,
+            "topic": topic,
+            "heading": heading,
+            "label": _label_for(item, topic),
+        })
+    lines = [
+        f"Dear {greet},",
+        "",
+        "Thank you for your message.",
+        "",
+    ]
+    answered = []
+    for question in questions:
+        answer, gap = _answer_question(question, products, knowledge, confirmed)
+        question = dict(question)
+        question["answer"] = answer
+        answered.append(question)
+        lines.append(question["heading"])
+        lines.append(answer)
+        lines.append("")
+        if not answer:
+            _add(missing, gap or question["label"])
+            if question["topic"] in ("price", "delivery", "stock", "electrical", "warranty"):
+                _add(missing, "资料未提供")
+    if not questions:
+        _add(missing, "资料未提供")
+    facts["questions"] = answered
+    lines.extend([
+        "Please tell us which point you want to confirm next.",
+        "",
+        SIGN_OFF,
+    ])
     return "Reply to your inquiry", "\n".join(lines)
 
 
-def _answer_questions(text: str, products: list, missing: list) -> list[str]:
-    lines = []
-    for question in _split_questions(text):
-        field = _question_field(question)
-        if not field:
-            _add(missing, "资料未提供")
-            lines.append("Not in the product data. Please add this before sending.")
+def _communication_chunks(text: str) -> list[str]:
+    chunks = []
+    for line in str(text or "").splitlines():
+        line = line.strip()
+        if not line:
             continue
-        chunks = []
-        had_value = False
+        line = re.sub(r"^\[[^\]]+\]\s*", "", line)
+        line = re.sub(r"^[^:]{1,40}:\s+", "", line) if re.match(r"^[^:]{1,40}:\s+\S", line) else line
+        for bit in re.split(r"(?<=[?？])\s*", line):
+            bit = bit.strip()
+            if bit:
+                chunks.append(bit)
+    return chunks
+
+
+def _skip_chunk(chunk: str) -> bool:
+    text = str(chunk or "").strip()
+    if not text:
+        return True
+    if _GREETING_LINE.match(text) and "?" not in text and "？" not in text:
+        return True
+    if re.fullmatch(r"(?i)(we want|we need)\s+(the\s+)?.+", text):
+        return True
+    if re.fullmatch(r"(?i)(whatsapp|wechat|chat|whatsapp chat|wechat chat)", text):
+        return True
+    return False
+
+
+def _split_asked_items(chunk: str) -> list[str]:
+    text = re.sub(r"[?？]+$", "", str(chunk or "")).strip()
+    body = _ASK_PREFIX.sub("", text).strip() or text
+    if _ASK_PREFIX.match(text) and ("," in body or re.search(r"\band\b", body, re.I)):
+        parts = [part.strip(" .") for part in re.split(r"\s*,\s*|\s+and\s+", body, flags=re.I)]
+        cleaned = []
+        for part in parts:
+            part = re.sub(r"^(and|or)\s+", "", part, flags=re.I).strip()
+            part = re.sub(r"^(the|a|an)\s+", "", part, flags=re.I).strip()
+            if part:
+                cleaned.append(part)
+        if len(cleaned) > 1 and all(1 <= len(part.split()) <= 6 for part in cleaned):
+            return cleaned
+    return [text]
+
+
+def _topic_of(question: str) -> str:
+    for key, pattern, _label in _TOPICS:
+        if pattern.search(question or ""):
+            return key
+    return ""
+
+
+def _label_for(question: str, topic: str) -> str:
+    for key, _pattern, label in _TOPICS:
+        if key == topic:
+            return label
+    shown = translate_fact_text(question) or question
+    return shown[:40]
+
+
+def _heading_for(question: str, topic: str, used: set) -> str:
+    preferred = _OPENERS.get(topic) or ""
+    if preferred and preferred not in used:
+        return preferred
+    english = translate_fact_text(question)
+    if english and not _CJK.search(english):
+        candidate = "On " + english[0].lower() + english[1:] + ":"
+        if candidate not in used and "Regarding what you mentioned" not in candidate:
+            return candidate
+    for opener in _FALLBACK_OPENERS:
+        if opener not in used:
+            return opener
+    return f"On question {len(used) + 1}:"
+
+
+def _answer_question(question: dict, products: list, knowledge: list, confirmed: dict) -> tuple[str, str]:
+    topic = question.get("topic") or ""
+    chunks = []
+    translation_failed = False
+    if topic == "price":
+        chunks.extend(_confirmed_pi_lines(confirmed))
+    elif topic == "certifications":
         for product in products:
-            raw = str(product.get(field) or "").strip()
-            if not raw:
+            shown = translate_fact_text(product.get("certifications"))
+            if product.get("certifications") and not shown:
+                translation_failed = True
                 continue
-            had_value = True
-            shown = _latin(raw)
             if not shown:
                 continue
             model = _latin(product.get("product_model")) or "Model"
             chunks.append(f"{model}: {shown}")
-        if chunks:
-            lines.append(" ".join(chunks))
+        cited, failed = _matching_knowledge(knowledge, question, kinds=("质量认证", "产品补充", "宣传素材", "客户案例"))
+        chunks.extend(cited)
+        translation_failed = translation_failed or failed
+    elif topic in ("animal_weight_range", "screen", "tidal_volume", "driving_mechanism", "product_model"):
+        for product in products:
+            shown = translate_fact_text(product.get(topic))
+            if product.get(topic) and not shown:
+                translation_failed = True
+                continue
+            if not shown:
+                continue
+            model = _latin(product.get("product_model")) or "Model"
+            chunks.append(f"{model}: {shown}")
+        cited, failed = _matching_knowledge(knowledge, question)
+        chunks.extend(cited)
+        translation_failed = translation_failed or failed
+    else:
+        cited, failed = _matching_knowledge(knowledge, question)
+        chunks.extend(cited)
+        translation_failed = translation_failed or failed
+    answer = "\n".join(chunk for chunk in chunks if chunk and not _CJK.search(chunk))
+    if answer:
+        return answer, ""
+    if translation_failed:
+        return "", "中文资料待译"
+    return "", question.get("label") or "资料未提供"
+
+
+def _matching_knowledge(knowledge: list, question: dict, kinds: tuple[str, ...] | None = None) -> tuple[list[str], bool]:
+    topic = question.get("topic") or ""
+    pattern = None
+    for key, item_pattern, _label in _TOPICS:
+        if key == topic:
+            pattern = item_pattern
+            break
+    tokens = _question_tokens(question.get("source") or "")
+    lines = []
+    failed = False
+    for item in knowledge or []:
+        if kinds and str(item.get("type") or "") not in kinds:
             continue
-        if had_value:
+        blob = " ".join((str(item.get("title") or ""), str(item.get("detail") or "")))
+        matched = bool(pattern and pattern.search(blob))
+        if not matched and tokens:
+            folded = blob.casefold()
+            matched = any(token in folded for token in tokens)
+        if not matched:
             continue
-        if field == "certifications":
-            _add(missing, "认证")
-        else:
-            _add(missing, "资料未提供")
-        lines.append("Not in the product data. Please add this before sending.")
+        title = translate_fact_text(item.get("title"))
+        detail = translate_fact_text(item.get("detail"))
+        if (item.get("title") and not title) or (item.get("detail") and not detail):
+            failed = True
+            continue
+        if title and detail:
+            lines.append(f"{title}: {detail}")
+        elif title or detail:
+            lines.append(title or detail)
+    return lines, failed
+
+
+def _question_tokens(question: str) -> list[str]:
+    words = re.findall(r"[A-Za-z]{4,}", question or "")
+    stop = {"what", "have", "your", "with", "from", "this", "that", "please", "about", "would", "could"}
+    return [word.casefold() for word in words if word.casefold() not in stop]
+
+
+def _confirmed_pi_lines(confirmed: dict) -> list[str]:
+    lines = []
+    mapping = (
+        ("pi_no", "PI number"),
+        ("amount", "Amount"),
+        ("currency", "Currency"),
+        ("validity", "Validity"),
+    )
+    for key, label in mapping:
+        shown = _latin((confirmed or {}).get(key))
+        if shown:
+            lines.append(f"{label}: {shown}")
     return lines
 
 
-def _question_field(question: str) -> str:
-    text = question.casefold()
-    if re.search(r"\bce\b|\biso\b|认证|certificate", text):
-        return "certifications"
-    if any(token in text for token in ("weight", "体重")):
-        return "animal_weight_range"
-    if any(token in text for token in ("screen", "屏幕", "display")):
-        return "screen"
-    if any(token in text for token in ("tidal", "潮气")):
-        return "tidal_volume"
-    if any(token in text for token in ("drive", "驱动", "mechanism")):
-        return "driving_mechanism"
-    if any(token in text for token in ("model", "型号")):
-        return "product_model"
+def finalize_reply_body(plan: dict, model_body: str = "") -> str:
+    """最终正文保留每一问。模型漏问或写出无依据内容时，改回整理后的问答稿。"""
+    canonical = str((plan or {}).get("body") or "")
+    facts = (plan or {}).get("facts") or {}
+    body = str(model_body or "").strip() or canonical
+    if body != canonical:
+        body = guard_body(body, facts)
+    if _CJK.search(body) or re.search(r"\battached\b|附件已附上", body, re.I):
+        body = canonical
+    for question in facts.get("questions") or []:
+        heading = str(question.get("heading") or "")
+        if not heading:
+            continue
+        if heading not in body:
+            body = _restore_question(body, canonical, heading)
+        elif _section_unsupported(body, heading, facts, question):
+            body = _replace_question_answer(body, heading, str(question.get("answer") or ""))
+    if SIGN_OFF not in body:
+        body = (body.rstrip() + "\n\n" + SIGN_OFF).strip()
+    if any(str(question.get("heading") or "") not in body for question in facts.get("questions") or []):
+        return canonical
+    return body
+
+
+def _restore_question(body: str, canonical: str, heading: str) -> str:
+    section = _question_section(canonical, heading)
+    if not section:
+        return body
+    marker = "Please tell us which point you want to confirm next."
+    if marker in body:
+        return body.replace(marker, section + "\n" + marker, 1)
+    return (body.rstrip() + "\n\n" + section).strip()
+
+
+def _question_section(body: str, heading: str) -> str:
+    lines = str(body or "").splitlines()
+    for index, line in enumerate(lines):
+        if line.strip() != heading:
+            continue
+        collected = [heading]
+        for follow in lines[index + 1:]:
+            if follow.strip() == "Please tell us which point you want to confirm next.":
+                break
+            if follow.strip() in _OPENERS.values() or follow.strip() in _FALLBACK_OPENERS:
+                break
+            if follow.startswith("On ") and follow.endswith(":"):
+                break
+            collected.append(follow)
+        return "\n".join(collected).strip()
     return ""
+
+
+def _replace_question_answer(body: str, heading: str, answer: str) -> str:
+    section = _question_section(body, heading)
+    if not section:
+        return body
+    replacement = heading if not answer else heading + "\n" + answer
+    return body.replace(section, replacement, 1)
+
+
+def _section_unsupported(body: str, heading: str, facts: dict, question: dict) -> bool:
+    section = _question_section(body, heading)
+    answer = section[len(heading):].strip() if section.startswith(heading) else section
+    if not answer:
+        return False
+    allowed = str(question.get("answer") or "")
+    if answer == allowed:
+        return False
+    if _sentence_blocked(answer, facts):
+        return True
+    if not allowed and re.search(r"\b\d{3,}\b|\bUSD\b|\bEUR\b|\bCE\b|\bISO\b|\bFOB\b", answer):
+        return True
+    return False
 
 
 def _compose_development(facts: dict, missing: list) -> tuple[str, str]:
@@ -297,23 +665,16 @@ def _compose_development(facts: dict, missing: list) -> tuple[str, str]:
     greet = _latin(name) or "Customer"
     place = _latin(country)
     where = f" in {place}" if place else ""
-    blocks = [_product_block(product) for product in facts.get("products") or []]
-    blocks = [block for block in blocks if block]
-    if blocks:
-        catalog = "\n\n".join(blocks)
-    else:
-        catalog = "No product model was selected, so no specification is listed in this note."
     body = (
         f"Dear {greet},\n\n"
-        f"RHC Medical is writing to {greet}{where}. "
-        f"The lines below repeat the model and the specifications already stored on the product record. "
-        f"Each number and each unit stays as stored. "
-        f"The weight range, the screen size, the tidal volume, and the driving mechanism appear only when the record contains them. "
-        f"Those figures can be compared with the animals treated by {greet}{where}. "
-        f"The model name is kept in full. "
-        f"No extra claim is added beside the stored record.\n\n"
-        f"{catalog}\n\n"
-        f"Reply to this message and name the model you want to review first.\n\n"
+        f"RHC Medical supports veterinary teams{where} with anesthesia and monitoring equipment. "
+        f"Our work stays close to daily clinic use: stable ventilation, clear operation, and service that a distributor can explain without a long setup. "
+        f"We do not push one model in a first note. "
+        f"The aim is to show how the company works and where the equipment line helps a practice, a hospital, or a dealer who needs a dependable partner. "
+        f"Clinics often ask for equipment that is straightforward to train on, consistent from case to case, and supported after installation. "
+        f"That is the standard we keep across the line. "
+        f"If this direction fits the accounts {greet} already serves, we can continue from the needs of those customers.\n\n"
+        f"Reply to this message if a short company introduction would help your next discussion.\n\n"
         f"{SIGN_OFF}"
     )
     return f"Veterinary equipment for {greet}", body
@@ -526,8 +887,11 @@ def _sentence_blocked(sentence: str, facts: dict) -> bool:
         return True
     products = (facts or {}).get("products") or []
     certs = "\n".join(str(product.get("certifications") or "") for product in products)
+    for item in (facts or {}).get("knowledge") or []:
+        certs += "\n" + str(item.get("title") or "") + "\n" + str(item.get("detail") or "")
     previous = str(((facts or {}).get("previous") or {}).get("body") or "")
     order = (facts or {}).get("order") or {}
+    confirmed = (facts or {}).get("confirmed_pi") or {}
     repeated = _sentence_in(sentence, previous)
     if re.search(r"\bCE\b", sentence) and not re.search(r"\bCE\b", certs) and not repeated:
         return True
@@ -535,7 +899,7 @@ def _sentence_blocked(sentence: str, facts: dict) -> bool:
         return True
     trade = str(order.get("trade_terms") or "")
     payment = str(order.get("payment") or "")
-    validity = str(order.get("validity") or "")
+    validity = str(order.get("validity") or confirmed.get("validity") or "")
     if re.search(r"\bFOB\b", sentence, re.I) and not re.search(r"\bFOB\b", trade, re.I) and not repeated:
         return True
     if re.search(r"\bCIF\b", sentence, re.I) and not re.search(r"\bCIF\b", trade, re.I) and not repeated:
@@ -546,10 +910,10 @@ def _sentence_blocked(sentence: str, facts: dict) -> bool:
         return True
     if re.search(r"15\s*-?\s*days?", sentence, re.I) and not re.search(r"15\s*-?\s*days?", validity, re.I) and not repeated:
         return True
-    pi_no = str(order.get("pi_no") or "")
+    pi_no = str(order.get("pi_no") or confirmed.get("pi_no") or "")
     if re.search(r"\bPI[-–—\s]*\d", sentence, re.I) and not pi_no and not repeated:
         return True
-    amount = str(order.get("amount") or "")
+    amount = str(order.get("amount") or confirmed.get("amount") or "")
     if not amount and not repeated and re.search(r"(\bUSD\b|\bEUR\b|\$\s?\d)", sentence):
         return True
     return False
@@ -672,6 +1036,10 @@ def prepare_reply_draft(
     customer_name: str = "",
     country: str = "",
     rule_text: str = "",
+    knowledge: list | None = None,
+    confirmed_pi: dict | None = None,
+    product_models: list | None = None,
+    listed_questions: list | None = None,
     is_admin: bool = False,
     is_claimer: bool = False,
     today: date | None = None,
@@ -682,27 +1050,210 @@ def prepare_reply_draft(
     if lead_access_denied(lead_id=lead_id, is_admin=is_admin, is_claimer=is_claimer):
         raise DraftError("仅该线索的认领人或管理员可生成草稿", 403)
     named = models_named_in_text(text, products or [])
+    chosen = list(named)
+    catalog = {
+        str(item.get("product_model") or item.get("model") or "").strip().casefold():
+        str(item.get("product_model") or item.get("model") or "").strip()
+        for item in products or []
+        if isinstance(item, dict) and str(item.get("product_model") or item.get("model") or "").strip()
+    }
+    for raw in product_models or []:
+        model = catalog.get(str(raw or "").strip().casefold())
+        if model and model not in chosen:
+            chosen.append(model)
     plan = prepare_draft(
         draft_type="inquiry",
         customer_name=customer_name,
         country=country,
-        product_models=named,
+        product_models=chosen,
         products=products or [],
         inquiry_text=text,
         rule_text=rule_text,
+        knowledge=knowledge or [],
+        confirmed_pi=confirmed_pi,
+        listed_questions=listed_questions,
         today=today,
     )
     if used_summary:
         plan["missing"].insert(0, "正文全文")
-    selected = plan["facts"].get("products") or []
-    for label in _reply_gap_labels(text, selected):
-        _add(plan["missing"], label)
-    plan["facts"]["missing"] = list(plan["missing"])
-    plan["body"] = _with_named_specs(plan["body"], selected)
-    plan["body"] = _ensure_not_provided(plan["body"], plan["missing"])
+        plan["facts"]["missing"] = list(plan["missing"])
     plan["prompt"] = _build_prompt(plan["facts"], rule_text, "")
     plan["inquiry_text"] = text
+    plan["asks_quotation"] = letter_asks_quotation(text)
+    plan["named_models"] = named
+    plan["body"] = finalize_reply_body(plan, plan["body"])
     return plan
+
+
+def prepare_pi_draft(
+    *,
+    customer_name: str = "",
+    models: list | None = None,
+    products: list | None = None,
+    knowledge: list | None = None,
+    pi_no: str = "",
+) -> dict:
+    """PI 起草。没有已确认单价时，单价和金额留空。"""
+    selected_models = [str(model or "").strip() for model in (models or []) if str(model or "").strip()]
+    lines = []
+    for model in selected_models:
+        product = _product_by_model(products or [], model) or {}
+        linked = _usable_knowledge(
+            knowledge or [],
+            [{"product_model": str(product.get("product_model") or product.get("model") or model)}],
+        )
+        unit = _explicit_unit_price(product, linked)
+        lines.append({
+            "model": model,
+            "name": str(product.get("product_name") or product.get("name") or model).strip() or model,
+            "qty": "1",
+            "unit_price": unit,
+            "amount": unit if unit else "",
+        })
+    return {
+        "pi_no": str(pi_no or "").strip(),
+        "customer_name": str(customer_name or "").strip(),
+        "currency": "",
+        "payment": "",
+        "trade_terms": "",
+        "lead_time": "",
+        "warranty": "",
+        "validity": "",
+        "note": "",
+        "lines": lines,
+    }
+
+
+def apply_pi_model(draft: dict, model_data: dict | None) -> dict:
+    """模型可以补客户和备注。价格、付款、交期只保留起草时已有的依据。"""
+    base = dict(draft or {})
+    incoming = model_data if isinstance(model_data, dict) else {}
+    for key in ("customer_name", "note"):
+        shown = str(incoming.get(key) or "").strip()
+        if shown:
+            base[key] = shown
+    for key in ("currency", "payment", "trade_terms", "lead_time", "warranty", "validity"):
+        if not str(base.get(key) or "").strip():
+            base[key] = ""
+    lines = []
+    source_lines = base.get("lines") or []
+    model_lines = incoming.get("lines") if isinstance(incoming.get("lines"), list) else []
+    for index, item in enumerate(source_lines):
+        row = dict(item or {})
+        extra = model_lines[index] if index < len(model_lines) and isinstance(model_lines[index], dict) else {}
+        qty = str(extra.get("qty") or row.get("qty") or "1").strip() or "1"
+        row["qty"] = qty
+        if not str(row.get("unit_price") or "").strip():
+            row["unit_price"] = ""
+            row["amount"] = ""
+        lines.append(row)
+    base["lines"] = lines
+    return base
+
+
+def pi_amount_total(lines: list | None) -> str:
+    """订单金额按各行已确认金额合计。空行不计入；全部为空时留空。"""
+    total = 0.0
+    seen = False
+    for item in lines or []:
+        if not isinstance(item, dict):
+            continue
+        raw = str(item.get("amount") or "").strip()
+        if not raw:
+            continue
+        try:
+            total += float(raw)
+        except ValueError:
+            continue
+        seen = True
+    if not seen:
+        return ""
+    if total == int(total):
+        return str(int(total))
+    return ("%.2f" % total).rstrip("0").rstrip(".")
+
+
+def render_confirmed_pi(confirmed: dict) -> str:
+    """下载文件只使用销售确认后的字段。"""
+    data = confirmed or {}
+    lines = [
+        "PROFORMA INVOICE",
+        "PI number: " + str(data.get("pi_no") or ""),
+        "Customer: " + str(data.get("customer_name") or ""),
+        "Currency: " + str(data.get("currency") or ""),
+        "Payment: " + str(data.get("payment") or ""),
+        "Trade terms: " + str(data.get("trade_terms") or ""),
+        "Lead time: " + str(data.get("lead_time") or ""),
+        "Warranty: " + str(data.get("warranty") or ""),
+        "Validity: " + str(data.get("validity") or ""),
+        "Note: " + str(data.get("note") or ""),
+        "Lines:",
+    ]
+    for item in data.get("lines") or []:
+        if not isinstance(item, dict):
+            continue
+        lines.append(
+            " | ".join((
+                str(item.get("model") or ""),
+                "qty " + str(item.get("qty") or ""),
+                "unit " + str(item.get("unit_price") or ""),
+                "amount " + str(item.get("amount") or ""),
+            ))
+        )
+    return "\n".join(lines)
+
+
+def render_confirmed_pi_pdf(confirmed: dict) -> bytes:
+    """PDF 只写入销售确认后的字段。未确认字段保持空白。"""
+    text = render_confirmed_pi(confirmed)
+    return _simple_pdf(text)
+
+
+def pdf_plain_text(pdf: bytes) -> str:
+    """从本模块生成的 PDF 取出正文，供核对确认内容。"""
+    raw = pdf.decode("latin-1", errors="ignore")
+    found = re.findall(r"\((?:\\.|[^\\)])*\)", raw)
+    lines = []
+    for item in found:
+        inner = item[1:-1]
+        inner = inner.replace("\\(", "(").replace("\\)", ")").replace("\\\\", "\\")
+        lines.append(inner)
+    return "\n".join(lines)
+
+
+def _simple_pdf(text: str) -> bytes:
+    lines = str(text or "").splitlines() or [""]
+    content = ["BT", "/F1 11 Tf", "50 780 Td", "14 TL"]
+    for index, line in enumerate(lines):
+        safe = line.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+        if index:
+            content.append("T*")
+        content.append(f"({safe}) Tj")
+    content.append("ET")
+    stream = "\n".join(content).encode("latin-1", errors="replace")
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+        b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = [0]
+    for index, obj in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out.extend(f"{index} 0 obj\n".encode("ascii"))
+        out.extend(obj)
+        out.extend(b"\nendobj\n")
+    xref = len(out)
+    out.extend(f"xref\n0 {len(objects) + 1}\n".encode("ascii"))
+    out.extend(b"0000000000 65535 f \n")
+    for offset in offsets[1:]:
+        out.extend(f"{offset:010d} 00000 n \n".encode("ascii"))
+    out.extend(
+        f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode("ascii")
+    )
+    return bytes(out)
 
 
 def models_named_in_text(text: str, products: list) -> list[str]:
@@ -739,6 +1290,68 @@ def models_named_in_text(text: str, products: list) -> list[str]:
                 break
             start = idx + 1
     return found
+
+
+def _usable_knowledge(items: list, products: list) -> list:
+    models = {
+        str(product.get("product_model") or "").strip().casefold()
+        for product in products or []
+        if str(product.get("product_model") or "").strip()
+    }
+    if not models:
+        return []
+    found = []
+    for item in items or []:
+        if not isinstance(item, dict):
+            continue
+        status = str(item.get("状态") or item.get("status") or "").strip()
+        kind = str(item.get("类型") or item.get("type") or "").strip()
+        linked = str(item.get("关联产品") or item.get("product") or "").strip()
+        if status != "已通过" or kind not in REPLY_KNOWLEDGE_TYPES:
+            continue
+        if not linked or linked.casefold() not in models:
+            continue
+        found.append({
+            "type": kind,
+            "product": linked,
+            "title": str(item.get("标题") or item.get("title") or "").strip(),
+            "detail": str(item.get("说明") or item.get("detail") or "").strip(),
+        })
+    return found
+
+
+def _confirmed_pi_fact(confirmed) -> dict:
+    data = confirmed if isinstance(confirmed, dict) else {}
+    return {
+        "pi_no": str(data.get("pi_no") or "").strip(),
+        "amount": str(data.get("amount") or "").strip(),
+        "currency": str(data.get("currency") or "").strip(),
+        "validity": str(data.get("validity") or "").strip(),
+    }
+
+
+def _product_by_model(products: list, model: str) -> dict | None:
+    for item in products or []:
+        if not isinstance(item, dict):
+            continue
+        current = str(item.get("product_model") or item.get("model") or "").strip()
+        if current.casefold() == str(model or "").strip().casefold():
+            return item
+    return None
+
+
+def _explicit_unit_price(product: dict, knowledge: list) -> str:
+    direct = str((product or {}).get("unit_price") or "").strip()
+    if direct:
+        return direct
+    for item in knowledge or []:
+        found = _UNIT_PRICE.search(" ".join((
+            str(item.get("title") or ""),
+            str(item.get("detail") or item.get("说明") or ""),
+        )))
+        if found:
+            return found.group(1)
+    return ""
 
 
 def _reply_gap_labels(text: str, products: list) -> list[str]:

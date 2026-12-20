@@ -6,7 +6,18 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.mail_draft import DraftError, prefer_reply_party, prepare_reply_draft  # noqa: E402
+from app.mail_draft import (  # noqa: E402
+    DraftError,
+    finalize_reply_body,
+    list_inquiry_questions,
+    pdf_plain_text,
+    pi_amount_total,
+    prefer_reply_party,
+    prepare_pi_draft,
+    prepare_reply_draft,
+    render_confirmed_pi,
+    render_confirmed_pi_pdf,
+)
 
 V5 = {
     "product_model": "V5 Plus",
@@ -89,26 +100,206 @@ def test_named_model_only():
     body = plan["body"]
     models = [item["product_model"] for item in plan["facts"]["products"]]
     check("named-model", models == ["V5 Plus"])
-    check("named-spec", "200g - 160kg" in body and "12.1-inch" in body and "2ml - 1600ml" in body)
+    check("greeting", body.startswith("Dear Acme Vet,") and "Thank you for your message." in body)
+    check("rewritten-price", "Regarding the pricing you asked about:" in body)
+    check("listed-lead-stock", "Concerning delivery:" in body and "On the stock position:" in body)
+    check("next-step", "Please tell us which point you want to confirm next." in body and body.strip().endswith("Sales Team, RHC Medical"))
     check("unnamed-absent", "M800" not in body and "1800kg" not in body and "9ml - 9ml" not in body)
     check("no-cert-words", re.search(r"\bCE\b", body) is None and re.search(r"\bISO\b", body) is None)
     check("cert-missing", "认证" in plan["missing"])
     check("no-invented-trade", "价格" in plan["missing"] and "交期" in plan["missing"] and "库存" in plan["missing"])
-    check("says-not-provided", "Not in the product data. Please add this before sending." in body)
+    check("blank-price-answer", "Regarding the pricing you asked about:\n\n" in body)
+    check("no-old-sentence", "Not in the product data. Please add this before sending." not in body)
+    check("no-attached", "attached" not in body.lower() and "附件已附上" not in body)
     check("no-fake-price", "5000" not in body and "FOB" not in body and "30%" not in body)
+    check("prompt-style", "列出每一问" in plan["prompt"] and "同一种开头最多出现一次" in plan["prompt"])
     check("inquiry-text", plan["inquiry_text"] == LETTER)
     bare = _draft(mail=_mail(body="Please reply when you can."))
     check("no-model-no-catalog", bare["facts"]["products"] == [] and "V5 Plus" not in bare["body"] and "M800" not in bare["body"])
+    check("unnamed-no-spec", "200g - 160kg" not in bare["body"] and "12.1-inch" not in bare["body"])
 
 
 def test_summary_and_access():
     plan = _draft(mail=_mail(body="", summary="Please quote the V5 Plus."))
     check("summary-used", plan["inquiry_text"] == "Please quote the V5 Plus.")
     check("summary-missing-full", "正文全文" in plan["missing"])
-    check("summary-spec", "200g - 160kg" in plan["body"] and "M800" not in plan["body"])
+    check("summary-spec", "Regarding the pricing you asked about:" in plan["body"] and "M800" not in plan["body"])
+    check("summary-named", [item["product_model"] for item in plan["facts"]["products"]] == ["V5 Plus"])
     _raises(_mail(), 403, "仅该线索的认领人或管理员可生成草稿", is_claimer=False, is_admin=False)
     allowed = _draft(mail=_mail(), is_claimer=False, is_admin=True)
-    check("admin-allowed", "200g - 160kg" in allowed["body"])
+    check("admin-allowed", "Regarding the pricing you asked about:" in allowed["body"])
+
+
+def test_knowledge_and_pi():
+    asked = (
+        "Hello, we want the V5 Plus.\n"
+        "What is the price, the voltage, and the warranty?\n"
+        "Do you have certifications?"
+    )
+    certified = dict(V5)
+    certified["certifications"] = "CE mark on file"
+    plan = prepare_reply_draft(
+        mail=_mail(body=asked),
+        products=[V5_SHORT, M800, certified],
+        customer_name="Acme Vet",
+        is_claimer=True,
+    )
+    body = plan["body"]
+    check("asked-greeting", "Thank you for your message." in body)
+    check("asked-cert", "CE mark on file" in body)
+    check("asked-blank-price", "Regarding the pricing you asked about:\n\n" in body)
+    check("asked-blank-voltage", "On electrical compatibility:\n\n" in body)
+    check("asked-blank-warranty", "You also asked about warranty and service.\n\n" in body)
+    check("asked-missing", "价格" in plan["missing"] and "电压" in plan["missing"] and "质保" in plan["missing"])
+
+    note = {
+        "状态": "已通过",
+        "类型": "产品补充",
+        "关联产品": "V5 Plus",
+        "标题": "Voltage note",
+        "说明": "The supply voltage is 220V.",
+    }
+    pending = dict(note)
+    pending["状态"] = "待审核"
+    pending["说明"] = "The supply voltage is 110V."
+    unlinked = dict(note)
+    unlinked["关联产品"] = ""
+    unlinked["说明"] = "The supply voltage is 100V."
+    feedback = dict(note)
+    feedback["类型"] = "产品反馈"
+    feedback["说明"] = "The supply voltage is 240V."
+    cited = prepare_reply_draft(
+        mail=_mail(body=asked),
+        products=[V5_SHORT, M800, V5],
+        customer_name="Acme Vet",
+        knowledge=[note, pending, unlinked, feedback],
+        is_claimer=True,
+    )
+    check("linked-note", "The supply voltage is 220V." in cited["body"])
+    check("pending-note", "110V" not in cited["body"])
+    check("unlinked-note", "100V" not in cited["body"])
+    check("feedback-note", "240V" not in cited["body"])
+
+    draft = prepare_pi_draft(
+        customer_name="Acme Vet",
+        models=["V5 Plus"],
+        products=[V5],
+        knowledge=[],
+        pi_no="PI-1",
+    )
+    check("pi-blank-price", draft["lines"][0]["unit_price"] == "" and draft["lines"][0]["amount"] == "")
+    confirmed = {
+        "pi_no": "PI-1",
+        "customer_name": "Acme Vet",
+        "currency": "USD",
+        "payment": "",
+        "trade_terms": "",
+        "lead_time": "",
+        "warranty": "",
+        "validity": "15 days",
+        "note": "Sales confirmed",
+        "lines": [{"model": "V5 Plus", "qty": "2", "unit_price": "1800", "amount": "3600"}],
+    }
+    text = render_confirmed_pi(confirmed)
+    pdf = render_confirmed_pi_pdf(confirmed)
+    check("pi-file-confirmed", "unit 1800" in text and "amount 3600" in text and "qty 2" in text)
+    check("pi-pdf-confirmed", pdf.startswith(b"%PDF") and pdf_plain_text(pdf) == text)
+    check("pi-file-not-draft", "unit \n" not in text and draft["lines"][0]["unit_price"] not in ("1800",))
+    check("pi-amount-sum", pi_amount_total([{"amount": "100"}, {"amount": "200"}, {"amount": ""}]) == "300")
+    check("pi-amount-blank", pi_amount_total([{"amount": ""}, {"amount": ""}]) == "")
+    priced = prepare_reply_draft(
+        mail=_mail(body=asked),
+        products=[V5],
+        customer_name="Acme Vet",
+        confirmed_pi={"pi_no": "PI-1", "amount": "3600", "currency": "USD", "validity": "15 days", "payment": "T/T"},
+        is_claimer=True,
+    )
+    check("pi-mail-confirmed", "PI number: PI-1" in priced["body"] and "Amount: 3600" in priced["body"])
+    check("pi-mail-unconfirmed", "T/T" not in priced["body"])
+
+
+def test_open_questions_and_model_guard():
+    letter = (
+        "Hello, we want the V5 Plus.\n"
+        "What is the price?\n"
+        "Electrical compatibility\n"
+        "Vaporizer and circuits\n"
+        "Delivery\n"
+        "Documents\n"
+        "Do you have certifications?"
+    )
+    sources = [item["source"] for item in list_inquiry_questions(letter)]
+    check("lists-open-questions", sources == [
+        "What is the price",
+        "Electrical compatibility",
+        "Vaporizer and circuits",
+        "Delivery",
+        "Documents",
+        "Do you have certifications",
+    ])
+    chat = list_inquiry_questions(
+        "WhatsApp chat\n"
+        "Buyer: Hi, we need V5 Plus for our clinic.\n"
+        "Buyer: What is the price?\n"
+        "Buyer: Electrical compatibility?\n"
+        "Buyer: Delivery time?\n"
+        "Sales: Thanks, I will check."
+    )
+    check("lists-whatsapp-questions", [item["source"] for item in chat] == [
+        "What is the price",
+        "Electrical compatibility",
+        "Delivery time",
+    ])
+    plan = prepare_reply_draft(
+        mail=_mail(body=letter),
+        products=[V5],
+        customer_name="Acme Vet",
+        is_claimer=True,
+    )
+    body = plan["body"]
+    headings = [item["heading"] for item in plan["facts"]["questions"]]
+    check("open-headings", headings == [
+        "Regarding the pricing you asked about:",
+        "On electrical compatibility:",
+        "As for the vaporizer and breathing circuits:",
+        "Concerning delivery:",
+        "For the documents you requested:",
+        "About the certifications you asked about:",
+    ])
+    check("open-unique-openers", len(headings) == len(set(headings)))
+    check("open-blank", "On electrical compatibility:\n\n" in body and "Concerning delivery:\n\n" in body)
+    check("open-no-copy", "What is the price?" not in body)
+
+    zh = prepare_reply_draft(
+        mail=_mail(body="Hello, we want the V5 Plus.\nElectrical compatibility"),
+        products=[V5],
+        customer_name="Acme Vet",
+        knowledge=[{
+            "状态": "已通过",
+            "类型": "产品补充",
+            "关联产品": "V5 Plus",
+            "标题": "电压说明",
+            "说明": "供电电压为220V。",
+        }],
+        is_claimer=True,
+    )
+    check("zh-translated", "The supply voltage is 220V." in zh["body"] and "电压" not in zh["body"])
+    blocked = prepare_reply_draft(
+        mail=_mail(body="Hello, we want the V5 Plus.\nElectrical compatibility"),
+        products=[V5],
+        customer_name="Acme Vet",
+        knowledge=[
+            {"状态": "待审核", "类型": "产品补充", "关联产品": "V5 Plus", "标题": "电压说明", "说明": "供电电压为220V。"},
+            {"状态": "已通过", "类型": "产品补充", "关联产品": "", "标题": "电压说明", "说明": "供电电压为220V。"},
+        ],
+        is_claimer=True,
+    )
+    check("zh-unapproved-blocked", "220V" not in blocked["body"])
+
+    missed = body.replace("Concerning delivery:\n\n", "")
+    restored = finalize_reply_body(plan, missed + "\nPrice is 5000 USD.\n")
+    check("model-keeps-question", "Concerning delivery:" in restored)
+    check("model-drops-invented-price", "5000" not in restored)
 
 
 def test_party():
@@ -124,5 +315,7 @@ if __name__ == "__main__":
     test_rejected()
     test_named_model_only()
     test_summary_and_access()
+    test_knowledge_and_pi()
+    test_open_questions_and_model_guard()
     test_party()
     print("ALL PASS")

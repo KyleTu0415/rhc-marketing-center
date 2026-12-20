@@ -247,7 +247,12 @@ def prepare_asset_save(user_info, payload, filename="", size=0, existing=None, n
     title = _text(payload, "标题", "title")
     detail = _text(payload, "说明", "detail")
     link = _text(payload, "链接", "link")
-    fixed_key = _text(payload, "固定标识", "fixed_key", "关联产品")
+    if kind == "Logo":
+        fixed_key = _text(payload, "固定标识", "fixed_key", "关联产品")
+        product_link = fixed_key
+    else:
+        fixed_key = _text(payload, "固定标识", "fixed_key")
+        product_link = _text(payload, "关联产品", "product_model")
     if kind not in ASSET_TYPES:
         raise KnowledgeError("类型不正确", 400)
     if not title:
@@ -264,7 +269,7 @@ def prepare_asset_save(user_info, payload, filename="", size=0, existing=None, n
     stamp = operation_stamp(now)
     fields = {
         "类型": kind,
-        "关联产品": fixed_key if kind == "Logo" else "",
+        "关联产品": product_link,
         "标题": title,
         "说明": detail,
         "链接": link,

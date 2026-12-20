@@ -108,6 +108,8 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 .inbox-del:hover{color:var(--color-danger);background:#FDECEC}
 .inbox-full{margin:8px 28px 0 0;padding:10px 12px;background:#F7F8F9;border-radius:8px;font-size:13px;line-height:1.7;white-space:pre-wrap;word-break:break-word}
 .inbox-reply{margin:8px 28px 0 0}
+.inbox-link{margin:8px 28px 0 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.inbox-link select{min-width:220px;max-width:100%}
 .inbox-legacy{display:block;margin-top:8px;font-size:12px;color:#9AA3AF}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:10px 20px;border-radius:var(--radius-sm);font-size:13px;font-weight:600;transition:all var(--transition-fast)}
 .btn-primary{background:var(--color-primary);color:#fff}
@@ -170,7 +172,10 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 
 /* ===== PI 工作台 ===== */
 .quote-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:stretch}
+#mail-quote-grid{align-items:start}
 .quote-grid>div{min-width:0}
+#page-mail .quote-grid>div{display:flex;flex-direction:column}
+#page-mail .mail-preview{flex:1 1 auto;min-height:100%;height:auto}
 
 /* ===== PI preview ===== */
 .pi-doc{border:1px solid var(--color-border);border-radius:var(--radius-md);background:#fff;padding:28px;box-shadow:var(--shadow-sm)}
@@ -644,7 +649,7 @@ function showAntibotGuide(opts){
     <div class="nav-item" data-page="mycustomers" onclick="switchPage('mycustomers',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span>我的客户</span><span id="mc-badge" class="mc-badge-count" style="display:none">0</span></div>
     <div class="nav-item" data-page="mail" onclick="switchPage('mail',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg><span>邮件助手</span></div>
     <!-- 演示版隐藏 2026-12-09，含 PI/通知 -->
-    <div class="nav-item" data-page="pi" onclick="switchPage('pi',this)" role="button" tabindex="0" style="display:none"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg><span>PI工作台</span></div>
+    <div class="nav-item" data-page="pi" onclick="switchPage('pi',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg><span>PI工作台</span></div>
     <div class="nav-item" data-page="notify" onclick="switchPage('notify',this)" role="button" tabindex="0" style="display:none"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg><span>通知</span><span class="msg-badge" id="sales-notify-badge" style="display:none;background:var(--color-danger);color:#fff;border-radius:10px;padding:1px 6px;font-size:10px;font-weight:700;margin-left:auto">0</span></div>
     <div class="nav-item nav-item-back-home" onclick="window.location.href='panel.html'" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg><span>返回门户</span></div>
   </div>
@@ -716,15 +721,8 @@ function showAntibotGuide(opts){
     </div>
     <div class="card" id="mail-card">
       <div class="card-body">
-        <div class="mail-tabs" id="mail-tabs">
-          <button type="button" class="mail-tab active" data-type="inquiry" onclick="switchMailTab('inquiry')">询盘回复</button>
-          <button type="button" class="mail-tab" data-type="development" onclick="switchMailTab('development')">开发信</button>
-          <button type="button" class="mail-tab" data-type="followup" onclick="switchMailTab('followup')">跟进邮件</button>
-          <button type="button" class="mail-tab" data-type="quotation" onclick="switchMailTab('quotation')">报价发送</button>
-        </div>
-        <div class="mail-rule" id="mail-rule"></div>
-        <div class="quote-grid">
-          <div>
+        <div class="quote-grid" id="mail-quote-grid">
+          <div id="mail-form-col">
             <div class="form-group">
               <label>客户</label>
               <select id="mail-customer" onchange="onMailCustomerChange()"><option value="">— 选择客户（加载中…）—</option></select>
@@ -733,7 +731,7 @@ function showAntibotGuide(opts){
             </div>
             <div class="form-group">
               <label for="mail-recipient">收件人</label>
-              <input type="text" id="mail-recipient" placeholder="选中客户后自动填入联系邮箱，多个时可勾选，也可手动修改" autocomplete="off" oninput="onMailRecipientInput()">
+              <input type="text" id="mail-recipient" placeholder="选中客户后自动填入联系邮箱，多个时可在下拉中选择，也可手动修改" autocomplete="off" oninput="onMailRecipientInput()">
               <div id="mail-recipient-list" class="mail-recipient-list" style="display:none"></div>
               <div id="mail-lead-hint" style="display:none;margin-top:8px;font-size:12px;line-height:1.7"></div>
             </div>
@@ -741,9 +739,19 @@ function showAntibotGuide(opts){
               <label for="mail-cc">抄送（CC）</label>
               <input type="text" id="mail-cc" placeholder="多个地址用逗号分隔" autocomplete="off">
             </div>
+            <div class="form-group">
+              <label>主题方向</label>
+              <div class="mail-tabs" id="mail-tabs">
+                <button type="button" class="mail-tab active" data-type="inquiry" onclick="switchMailTab('inquiry')">询盘回复</button>
+                <button type="button" class="mail-tab" data-type="development" onclick="switchMailTab('development')">开发信</button>
+                <button type="button" class="mail-tab" data-type="followup" onclick="switchMailTab('followup')">跟进邮件</button>
+                <button type="button" class="mail-tab" data-type="quotation" onclick="switchMailTab('quotation')">报价发送</button>
+              </div>
+              <div class="mail-rule" id="mail-rule"></div>
+            </div>
             <div class="form-group" id="mail-inquiry-wrap">
-              <label for="mail-inquiry-text">客户原问</label>
-              <textarea id="mail-inquiry-text" rows="4" placeholder="粘贴客户原问。生成前必填。" style="width:100%;min-height:88px"></textarea>
+              <label for="mail-inquiry-text">客户沟通内容</label>
+              <textarea id="mail-inquiry-text" rows="4" placeholder="可粘贴来信、WhatsApp 或其他渠道的聊天内容。生成前必填。" style="width:100%;min-height:88px" oninput="syncMailPaneHeight()"></textarea>
             </div>
             <div class="form-group">
               <label>相关产品（可多选）</label>
@@ -773,7 +781,7 @@ function showAntibotGuide(opts){
             </div>
             <button class="btn btn-primary" id="btn-generate-mail" onclick="generateMail()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg> 生成英文邮件</button>
           </div>
-          <div>
+          <div id="mail-preview-col">
             <div class="mail-preview" id="mail-preview">
               <div class="mail-preview-empty" id="mail-preview-empty">
                 <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="var(--color-text-tertiary)" stroke-width="1.5"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
@@ -801,7 +809,7 @@ function showAntibotGuide(opts){
     </div>
 
     <div class="card" style="margin-top:14px">
-      <div class="card-header"><h3>客户邮件 · 收件箱</h3><span style="display:inline-flex;gap:8px;align-items:center"><span class="card-sub" id="mail-inbox-sub">按当前账号绑定的邮箱同步近 30 天邮件</span><button type="button" class="btn btn-outline btn-sm" id="mail-sync-btn" onclick="syncInbox()">同步收件箱</button></span></div>
+      <div class="card-header"><h3>客户邮件 · 收件箱</h3><span style="display:inline-flex;gap:8px;align-items:center"><span class="card-sub" id="mail-inbox-sub">按当前账号绑定的邮箱同步近 30 天邮件</span><button type="button" class="btn btn-outline btn-sm" id="mail-reidentify-btn" onclick="reidentifyInbox()">重新识别</button><button type="button" class="btn btn-outline btn-sm" id="mail-sync-btn" onclick="syncInbox()">同步收件箱</button></span></div>
       <div class="card-body" id="mail-inbox-body">
         <div class="empty-state">
           <div class="es-icon"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="var(--color-primary)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg></div>
@@ -831,13 +839,13 @@ function showAntibotGuide(opts){
               <label>产品与数量</label>
               <div class="product-pick" id="product-pick"></div>
             </div>
-            <button class="btn btn-primary" onclick="generatePI()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg> 生成 PI 预览</button>
+            <button class="btn btn-primary" onclick="generatePI()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg> 起草 PI</button>
           </div>
           <div id="pi-area">
             <div class="pi-doc pi-placeholder">
               <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="var(--color-text-tertiary)" stroke-width="1.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
               <div style="font-size:13px;font-weight:500;color:var(--color-text-secondary)">尚未生成 PI</div>
-              <div style="font-size:12px">选择客户与产品后，点击「生成 PI 预览」，确认后可保存为 PI 草稿</div>
+              <div style="font-size:12px">选择客户与产品后，点击「起草 PI」。确认后可下载，并保存为 PI 草稿</div>
             </div>
           </div>
         </div>
@@ -1174,8 +1182,8 @@ function toggleMaterialSelect(id){
 
 /* ===== 邮件助手 ===== */
 var MAIL_TYPES={
-  inquiry:{label:'询盘回复',rule:'24小时内回复；客户每个问题逐条答全；主动附上规格、认证与图片；结尾明确下一步行动；专业简洁，不过度推销',
-    prompt:'这是一封外贸B2B医疗设备的询盘回复邮件。请在24小时回复时效的语境下，逐条回应客户问题，主动附上规格、认证与图片说明，结尾明确下一步行动；专业简洁，不过度推销。'},
+  inquiry:{label:'询盘回复',rule:'开头保留称呼和简短寒暄；先根据客户沟通内容列出每一问；每一问单独成段，先写转写后的问题，换行后再写解答；同一封信里同一种开头最多出现一次；有依据才写入，没有依据的解答留空；中文资料先译成英文；结尾保留下一步和落款 Sales Team, RHC Medical；不要写 attached，也不要写附件已附上',
+    prompt:'这是一封外贸B2B医疗设备的询盘回复邮件。开头保留称呼和简短寒暄。先根据客户沟通内容列出每一问。每一问单独成段，先写转写后的问题，换行后再写解答，不要照抄客户原话，也不要每问都用同一种开头。有依据才写入，没有依据的解答留空。中文资料先译成英文。结尾保留下一步和落款 Sales Team, RHC Medical。不要写 attached，也不要写附件已附上。'},
   development:{label:'开发信',rule:'全文约120词；价值前置，不用冗长自我介绍；针对客户业务定制、避免群发感；只给一个明确行动号召；首封不带附件',
     prompt:'这是一封外贸B2B医疗设备的开发信（首封冷邮件）。全文约120词；价值前置，不用冗长自我介绍；针对客户业务定制、避免群发感；只给一个明确行动号召；首封不带附件。'},
   followup:{label:'跟进邮件',rule:'按报价后3天/7天/14天节奏；每次跟进带来新价值（新案例、新认证、库存或促销信息）；不催促施压；顺带回应客户此前未答问题',
@@ -1385,6 +1393,15 @@ function switchMailTab(type){
   document.getElementById('mail-rule').innerHTML='<strong>邮件内容生成规则：</strong>'+esc(MAIL_TYPES[type].rule);
   var box=document.getElementById('mail-inquiry-wrap');
   if(box)box.style.display=type==='inquiry'?'block':'none';
+  syncMailPaneHeight();
+}
+function syncMailPaneHeight(){
+  var left=document.getElementById('mail-form-col');
+  var preview=document.getElementById('mail-preview');
+  if(!left||!preview)return;
+  var height=Math.max(left.offsetHeight, 520);
+  preview.style.minHeight=height+'px';
+  preview.style.height=height+'px';
 }
 function readMailRecipient(){
   var el=document.getElementById('mail-recipient');
@@ -1420,6 +1437,24 @@ function recipientOutsideSaved(emails, current){
   if(!parts.length||!(emails||[]).length)return false;
   return parts.some(function(addr){return !emailInList(emails, addr)});
 }
+function paintRecipientDropdown(box, emails, current){
+  if(!box)return;
+  var list=emails||[];
+  if(list.length<=1){
+    box.style.display='none';
+    box.innerHTML='';
+    return;
+  }
+  var chosen=splitRecipientList(current);
+  box.style.display='block';
+  box.innerHTML='<div class="ms"><button type="button" class="ms-trigger" onclick="toggleMs(this)"><span class="ms-label" data-ph="选择收件邮箱（可多选）">选择收件邮箱（可多选）</span><span>▾</span></button><div class="ms-menu">'+
+    list.map(function(em){
+      var checked=emailInList(chosen, em)?' checked':'';
+      return '<label><input type="checkbox" data-email="'+esc(em)+'" data-label="'+esc(em)+'"'+checked+' onchange="onMailRecipientCheck();updateMsTrigger(this)"><span>'+esc(em)+'</span></label>';
+    }).join('')+'</div></div>';
+  var first=box.querySelector('input[type=checkbox]');
+  if(first)updateMsTrigger(first);
+}
 function paintRecipientChecks(box, emails, current, onChangeName){
   if(!box)return;
   var list=emails||[];
@@ -1451,7 +1486,7 @@ function paintMailRecipientHint(){
   var info=getMailCustomer();
   var emails=info.emails||[];
   var current=readMailRecipient();
-  paintRecipientChecks(document.getElementById('mail-recipient-list'), emails, current, 'onMailRecipientCheck');
+  paintRecipientDropdown(document.getElementById('mail-recipient-list'), emails, current);
   var hint=document.getElementById('mail-lead-hint');
   if(!hint)return;
   if(key&&key!=='__manual__'&&!emails.length){
@@ -1554,10 +1589,9 @@ function renderMailProducts(list){
   document.getElementById('mail-product-pick').innerHTML=
     '<div class="ms"><button type="button" class="ms-trigger" onclick="toggleMs(this)"><span class="ms-label" data-ph="请选择相关产品（可多选，不选则不写入产品规格）">请选择相关产品（可多选，不选则不写入产品规格）</span><span>▾</span></button><div class="ms-menu">'+
     list.map(function(p,i){
-      var nm=p.name||(p.product_model+' '+(p.product_name||''));
+      var nm=p.name||p.product_name||p.model||p.product_model||'';
       var model=p.model||p.product_model||'';
-      var desc=p.desc||p.main_selling_point||p.category||'';
-      return '<label><input type="checkbox" id="mp-'+i+'" data-model="'+esc(model)+'" data-label="'+esc(nm)+'" onchange="updateMsTrigger(this)"><span class="pp-name">'+esc(nm)+(desc?'<span class="pp-desc">'+esc(desc)+'</span>':'')+'</span></label>';
+      return '<label><input type="checkbox" id="mp-'+i+'" data-model="'+esc(model)+'" data-label="'+esc(nm)+'" onchange="updateMsTrigger(this)"><span class="pp-name">'+esc(nm)+'</span></label>';
     }).join('')+'</div></div>';
 }
 function meaningfulPlace(v){
@@ -1823,7 +1857,7 @@ function showMailMissing(list){
   if(!el)return;
   if(!list||!list.length){el.style.display='none';el.innerHTML='';return;}
   el.style.display='block';
-  el.innerHTML='<strong>这次没查到，正文已留空：</strong>'+list.map(function(item){return esc(item)}).join('、');
+  el.innerHTML='<strong>知识中心无相关知识，正文已留空：</strong>'+list.map(function(item){return esc(item)}).join('、');
 }
 function applyServerDraft(d){
   var subject=d.subject||'';
@@ -1847,13 +1881,14 @@ function applyServerDraft(d){
   if(copyBtn)copyBtn.style.display='inline-flex';
   resetMailConfirm();
   syncMailSendVisibility();
+  syncMailPaneHeight();
 }
 function generateMail(){
   var ctx0=getMailCustomer();
   if(!ctx0.name){showToast('请先选择或输入客户','error');return}
   if(mailType==='inquiry'){
     var q=document.getElementById('mail-inquiry-text');
-    if(!q||!String(q.value||'').trim()){showToast('请先粘贴客户原问','error');return}
+    if(!q||!String(q.value||'').trim()){showToast('请先填写客户沟通内容','error');return}
   }
   var btn=document.getElementById('btn-generate-mail');
   if(btn&&btn.disabled)return;
@@ -1865,9 +1900,10 @@ function generateMailNow(ctx0){
   var inquiryText=inquiryEl?String(inquiryEl.value||'').trim():'';
   if(mailType==='inquiry'&&!inquiryText){
     setMailGenerating(false);
-    showToast('请先粘贴客户原问','error');
+    showToast('请先填写客户沟通内容','error');
     return;
   }
+  if(mailType==='inquiry')checkNamedMailProducts(inquiryText);
   var models=getSelectedMailProducts().map(function(p){return p.model}).filter(Boolean);
   var leadId=(ctx0.lead&&ctx0.lead.record_id)?ctx0.lead.record_id:'';
   var styleText=getStylePromptText()||'';
@@ -1894,6 +1930,7 @@ function generateMailNow(ctx0){
       return;
     }
     applyServerDraft(data);
+    syncMailPaneHeight();
     showToast(data.missing&&data.missing.length?'草稿已生成，请补全标出的缺项':'英文邮件已生成','success');
   }).catch(function(){
     setMailGenerating(false);
@@ -1930,52 +1967,198 @@ function renderPiQty(){
     return '<label>'+esc(p.model)+' 数量 <input type="number" min="1" max="999" value="1" id="pq-'+i+'"></label>';
   }).join('');
 }
+function piField(id, label, value){
+  return '<div class="form-group"><label for="'+id+'">'+label+'</label><input id="'+id+'" type="text" value="'+esc(value||'')+'"></div>';
+}
+function renderPiEditor(draft){
+  var lines=(draft&&draft.lines)||[];
+  var rows=lines.map(function(line,i){
+    return '<tr>'+
+      '<td><input id="pi-line-model-'+i+'" type="text" value="'+esc(line.model||'')+'"></td>'+
+      '<td><input id="pi-line-qty-'+i+'" type="text" value="'+esc(line.qty||'')+'"></td>'+
+      '<td><input id="pi-line-unit-'+i+'" type="text" value="'+esc(line.unit_price||'')+'"></td>'+
+      '<td><input id="pi-line-amount-'+i+'" type="text" value="'+esc(line.amount||'')+'"></td>'+
+    '</tr>';
+  }).join('');
+  document.getElementById('pi-area').innerHTML=
+    '<div class="pi-doc">'+
+      '<div class="pi-head"><div class="pi-brand">RHC 安瑞康<small>RHC Medical · Veterinary Equipment</small></div><div class="pi-title">形式发票 PROFORMA INVOICE</div></div>'+
+      piField('pi-customer','客户',draft.customer_name)+
+      piField('pi-no','PI 编号',draft.pi_no)+
+      piField('pi-currency','币种',draft.currency)+
+      piField('pi-payment','付款方式',draft.payment)+
+      piField('pi-terms','贸易术语',draft.trade_terms)+
+      piField('pi-lead','交期',draft.lead_time)+
+      piField('pi-warranty','质保',draft.warranty)+
+      piField('pi-validity','有效期',draft.validity)+
+      '<div class="form-group"><label for="pi-note">备注</label><textarea id="pi-note">'+esc(draft.note||'')+'</textarea></div>'+
+      '<table class="pi-table"><thead><tr><th>产品</th><th>数量</th><th>单价</th><th>金额</th></tr></thead><tbody>'+rows+'</tbody></table>'+
+      '<div style="display:flex;gap:10px;margin-top:16px;justify-content:flex-end;flex-wrap:wrap">'+
+        '<button class="btn btn-primary btn-sm" type="button" onclick="confirmPiDraft()">确认 PI</button>'+
+        '<button class="btn btn-outline btn-sm" type="button" id="pi-download-btn" onclick="downloadConfirmedPi()" disabled>下载</button>'+
+        '<button class="btn btn-outline btn-sm" type="button" id="pi-save-btn" onclick="savePiDraft()" disabled>保存为 PI 草稿</button>'+
+        '<button class="btn btn-outline btn-sm" type="button" id="pi-reply-btn" onclick="replyWithConfirmedPi()" style="display:none">用已确认 PI 生成回信</button>'+
+      '</div>'+
+      '<div class="pi-note" id="pi-download-note" style="display:none">请把 PI 文件手动添加到邮件附件。当前跳转不会带上附件。</div>'+
+    '</div>';
+  window.__piLineCount=lines.length;
+  window.__confirmedPi=null;
+}
+function readPiEditor(){
+  var lines=[];
+  var count=window.__piLineCount||0;
+  for(var i=0;i<count;i++){
+    var modelEl=document.getElementById('pi-line-model-'+i);
+    if(!modelEl)continue;
+    lines.push({
+      model:modelEl.value||'',
+      qty:(document.getElementById('pi-line-qty-'+i)||{}).value||'',
+      unit_price:(document.getElementById('pi-line-unit-'+i)||{}).value||'',
+      amount:(document.getElementById('pi-line-amount-'+i)||{}).value||''
+    });
+  }
+  return {
+    pi_no:(document.getElementById('pi-no')||{}).value||'',
+    customer_name:(document.getElementById('pi-customer')||{}).value||'',
+    currency:(document.getElementById('pi-currency')||{}).value||'',
+    payment:(document.getElementById('pi-payment')||{}).value||'',
+    trade_terms:(document.getElementById('pi-terms')||{}).value||'',
+    lead_time:(document.getElementById('pi-lead')||{}).value||'',
+    warranty:(document.getElementById('pi-warranty')||{}).value||'',
+    validity:(document.getElementById('pi-validity')||{}).value||'',
+    note:(document.getElementById('pi-note')||{}).value||'',
+    lines:lines
+  };
+}
+function confirmedPiText(data){
+  var lines=[
+    'PROFORMA INVOICE',
+    'PI number: '+(data.pi_no||''),
+    'Customer: '+(data.customer_name||''),
+    'Currency: '+(data.currency||''),
+    'Payment: '+(data.payment||''),
+    'Trade terms: '+(data.trade_terms||''),
+    'Lead time: '+(data.lead_time||''),
+    'Warranty: '+(data.warranty||''),
+    'Validity: '+(data.validity||''),
+    'Note: '+(data.note||''),
+    'Lines:'
+  ];
+  (data.lines||[]).forEach(function(item){
+    lines.push([item.model||'','qty '+(item.qty||''),'unit '+(item.unit_price||''),'amount '+(item.amount||'')].join(' | '));
+  });
+  return lines.join('\n');
+}
+function confirmPiDraft(){
+  var confirmed=readPiEditor();
+  if(!confirmed.customer_name){showToast('请先填写客户','error');return}
+  window.__confirmedPi=confirmed;
+  var amount=piAmountTotal(confirmed.lines);
+  var cust=(snapshotData&&snapshotData.customers||[]).filter(function(c){return c['客户名称']===confirmed.customer_name})[0]||{};
+  var today=new Date();
+  var dateStr=today.getFullYear()+'-'+String(today.getMonth()+1).padStart(2,'0')+'-'+String(today.getDate()).padStart(2,'0');
+  window.__lastPiDraft={
+    customer_name:confirmed.customer_name,
+    region:cust['国家/地区']||'',
+    customer_id:cust['record_id']||'',
+    products:(confirmed.lines||[]).map(function(line){return (line.model||'')+' ×'+(line.qty||'')}).join('；'),
+    pi_no:confirmed.pi_no,
+    date:dateStr,
+    amount:amount,
+    currency:confirmed.currency,
+    note:confirmed.note
+  };
+  var downloadBtn=document.getElementById('pi-download-btn');
+  var saveBtn=document.getElementById('pi-save-btn');
+  var replyBtn=document.getElementById('pi-reply-btn');
+  if(downloadBtn)downloadBtn.disabled=false;
+  if(saveBtn)saveBtn.disabled=false;
+  if(replyBtn&&window.__piReplyMailId)replyBtn.style.display='inline-flex';
+  showToast('PI 已确认，可下载或保存草稿','success');
+}
+function piAmountTotal(lines){
+  var total=0;
+  var seen=false;
+  (lines||[]).forEach(function(line){
+    var raw=String((line&&line.amount)||'').trim();
+    if(!raw)return;
+    var num=Number(raw);
+    if(!isFinite(num))return;
+    total+=num;
+    seen=true;
+  });
+  if(!seen)return '';
+  return String(total);
+}
+function downloadConfirmedPi(){
+  var confirmed=window.__confirmedPi;
+  if(!confirmed){showToast('请先确认 PI','error');return}
+  fetch('/api/pi/file',{
+    method:'POST',
+    headers:Object.assign({'Content-Type':'application/json'},authHeaders()),
+    body:JSON.stringify(confirmed)
+  }).then(function(r){
+    if(!r.ok)throw new Error('pdf');
+    return r.blob();
+  }).then(function(blob){
+    var link=document.createElement('a');
+    link.href=URL.createObjectURL(blob);
+    link.download=(confirmed.pi_no||'PI')+'.pdf';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    var note=document.getElementById('pi-download-note');
+    if(note)note.style.display='block';
+    showToast('请把 PI 文件手动添加到邮件附件。当前跳转不会带上附件。','success');
+  }).catch(function(){showToast('PI 文件下载失败','error')});
+}
+function blankPiDraft(customerName, models){
+  return {
+    pi_no:'',
+    customer_name:customerName||'',
+    currency:'',
+    payment:'',
+    trade_terms:'',
+    lead_time:'',
+    warranty:'',
+    validity:'',
+    note:'',
+    lines:(models||[]).map(function(model){return {model:model,qty:'1',unit_price:'',amount:''}})
+  };
+}
 function generatePI(){
   var custSel=document.getElementById('quote-customer');
   var custName=custSel.value;
   if(!custName){showToast('请先选择客户','error');return}
-  var lines=[];
+  var models=[];
   PRODUCTS.forEach(function(p,i){
-    if(document.getElementById('pp-'+i).checked){
-      var qty=parseInt(document.getElementById('pq-'+i).value,10)||1;
-      if(qty>0)lines.push({product:p,qty:qty});
-    }
+    if(document.getElementById('pp-'+i)&&document.getElementById('pp-'+i).checked)models.push(p.model);
   });
-  if(lines.length===0){showToast('请至少勾选一个产品','error');return}
-  var cust=(snapshotData&&snapshotData.customers||[]).filter(function(c){return c['客户名称']===custName})[0]||{};
+  if(models.length===0){showToast('请至少勾选一个产品','error');return}
   var today=new Date();
-  var dateStr=today.getFullYear()+'-'+String(today.getMonth()+1).padStart(2,'0')+'-'+String(today.getDate()).padStart(2,'0');
   var piNoStr='PI-FRAME-'+String(today.getFullYear()).slice(2)+String(today.getMonth()+1).padStart(2,'0')+'-'+String(Math.floor(Math.random()*900)+100);
-  var rows=lines.map(function(l){
-    return '<tr><td>'+esc(l.product.name)+'<div style="color:var(--color-text-tertiary);font-size:11px;margin-top:2px">'+esc(l.product.desc)+'</div></td><td class="pi-qty">'+l.qty+'</td><td class="pi-price">待销售填写</td><td class="pi-price">待销售填写</td></tr>';
-  }).join('');
-  // 保存草稿所需数据暂存（产品明细汇总）
-  var productsSummary=lines.map(function(l){return l.product.name+' ×'+l.qty}).join('；');
-  window.__lastPiDraft={customer_name:custName,region:cust['国家/地区']||'',
-    customer_id:cust['record_id']||'',products:productsSummary,pi_no:piNoStr,date:dateStr};
-  document.getElementById('pi-area').innerHTML=
-    '<div class="pi-doc">'+
-      '<div class="pi-head"><div class="pi-brand">RHC 安瑞康<small>RHC Medical · Veterinary Equipment</small></div><div class="pi-title">形式发票 PROFORMA INVOICE<small>'+esc(piNoStr)+'</small></div></div>'+
-      '<div class="pi-meta">'+
-        '<div><span>客户：</span>'+esc(custName)+'</div>'+
-        '<div><span>日期：</span>'+dateStr+'</div>'+
-        '<div><span>国家/地区：</span>'+esc(cust['国家/地区']||'—')+'</div>'+
-        '<div><span>联系人：</span>'+esc(cust['联系人']||'—')+'</div>'+
-        '<div><span>主营产品：</span>'+esc(cust['主营产品']||'—')+'</div>'+
-        '<div><span>负责销售：</span>—</div>'+
-      '</div>'+
-      '<table class="pi-table"><thead><tr><th>产品</th><th class="pi-qty">数量</th><th class="pi-price">单价</th><th class="pi-price">金额</th></tr></thead><tbody>'+rows+'</tbody></table>'+
-      '<div class="pi-total-row"><span>合计：</span><strong>待销售填写（价格隔离：单价/合计仅销售角色可见）</strong></div>'+
-      '<div class="pi-terms"><strong>条款：</strong><br>付款方式：待销售填写　|　贸易术语（Incoterms）：待销售填写　|　交货期：待销售填写<br>质保：按 RHC 标准质保条款执行　|　报价有效期：待销售填写</div>'+
-      '<div style="display:flex;gap:10px;margin-top:16px;justify-content:flex-end;flex-wrap:wrap"><button class="btn btn-primary btn-sm" onclick="savePiDraft()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg> 保存为 PI 草稿</button></div>'+
-      '<div class="pi-note">注：当前为预览，单价与合计由销售按权限填写；保存草稿后进入「已开 PI 列表」，状态推进为已发送/已确认/已成交时漏斗同步点亮。</div>'+
-    '</div>';
-  showToast('PI 预览已生成','success');
+  fetch('/api/pi/draft',{
+    method:'POST',
+    headers:Object.assign({'Content-Type':'application/json'},authHeaders()),
+    body:JSON.stringify({customer_name:custName,models:models,pi_no:piNoStr})
+  }).then(function(r){return r.json().then(function(j){return {status:r.status,data:j||{}}})})
+    .then(function(res){
+      var draft=(res.data&&res.data.draft)||blankPiDraft(custName, models);
+      if(!draft.pi_no)draft.pi_no=piNoStr;
+      if(!draft.customer_name)draft.customer_name=custName;
+      renderPiEditor(draft);
+      showToast(res.status===200?'PI 已起草，请核对后确认':'PI 起草未完成，单价和金额已留空','success');
+    })
+    .catch(function(){
+      renderPiEditor(blankPiDraft(custName, models));
+      showToast('PI 起草未完成，单价和金额已留空','error');
+    });
 }
-/* 保存 PI 草稿：POST /api/pi（落订单表，PI状态=草稿） */
+/* 保存 PI 草稿：POST /api/pi（落订单表，PI状态=草稿）。只保存销售确认后的内容。 */
 function savePiDraft(){
+  var confirmed=window.__confirmedPi;
   var d=window.__lastPiDraft;
-  if(!d){showToast('请先生成 PI 预览','error');return}
+  if(!confirmed||!d){showToast('请先确认 PI','error');return}
   if(!d.customer_name){showToast('缺少客户名称','error');return}
   if(!window.confirm('确认将该 PI 保存为草稿？\n\n客户：'+d.customer_name+'\n编号：'+d.pi_no+'\n\n保存后进入「已开 PI 列表」，可在后续推进状态。')){
     return;
@@ -1984,7 +2167,8 @@ function savePiDraft(){
     method:'POST',
     headers:Object.assign({'Content-Type':'application/json'},authHeaders()),
     body:JSON.stringify({pi_no:d.pi_no,customer_name:d.customer_name,region:d.region,
-      products:d.products,customer_id:d.customer_id,created_at:d.date,status:'草稿'})
+      products:d.products,customer_id:d.customer_id,created_at:d.date,status:'草稿',
+      amount:d.amount||'',currency:d.currency||'',note:d.note||''})
   }).then(function(r){return r.json().then(function(j){return {status:r.status,data:j}})})
     .then(function(res){
       if(res.status===200&&res.data.ok){
@@ -2702,6 +2886,12 @@ function pullMailRules(){
 })();
 pullMailRules();
 switchMailTab('inquiry');
+syncMailPaneHeight();
+window.addEventListener('resize', syncMailPaneHeight);
+if(window.ResizeObserver){
+  var mailFormCol=document.getElementById('mail-form-col');
+  if(mailFormCol)new ResizeObserver(syncMailPaneHeight).observe(mailFormCol);
+}
 renderProductPick();
 renderMailProducts(PRODUCTS);
 renderMailMaterials();
@@ -2716,7 +2906,7 @@ fetch('/api/products',{cache:'no-store'})
     var items=(d&&d.items)||(Array.isArray(d)?d:[])||[];
     if(!items.length)throw new Error('empty products');
     renderMailProducts(items.map(function(p){
-      return {model:p.product_model||'',name:((p.product_model||'')+' '+(p.product_name||'')).trim(),desc:p.main_selling_point||p.category||'',
+      return {model:p.product_model||'',name:(p.product_name||p.product_model||'').trim(),desc:'',
         weight:p.animal_weight_range||'',screen:p.screen||'',tidal:p.tidal_volume||'',
         certs:p.certifications||'',drive:p.driving_mechanism||''};
     }));
@@ -2842,6 +3032,8 @@ function deleteInboxMail(btn,ev){
   if(ev&&ev.stopPropagation)ev.stopPropagation();
   var id=btn.getAttribute('data-id')||'';
   if(!id)return;
+  var mail=(inboxCache||[]).filter(function(item){return String(item.record_id||'')===String(id)})[0];
+  if(!mail||inboxKind(mail)!=='unrelated'){showToast('只能删除无关邮件','error');return}
   if(!confirm('确定删除这封邮件？'))return;
   fetch('/api/mails/delete',{
     method:'POST',
@@ -2917,6 +3109,8 @@ function renderInbox(mails){
       }
       if(kind==='customer'){
         detail+='<div class="inbox-reply"><button type="button" class="btn btn-primary btn-sm" data-id="'+esc(id)+'" onclick="draftInboxReply(this,event)">生成回复草稿</button></div>';
+      }else if(kind==='unrelated'){
+        detail+='<div class="inbox-link"><select id="inbox-link-'+esc(id)+'">'+inboxLinkOptionsHtml()+'</select><button type="button" class="btn btn-outline btn-sm" data-id="'+esc(id)+'" onclick="linkInboxMail(this,event)">关联客户</button></div>';
       }
     }
     return '<div class="inbox-row">'+
@@ -2930,49 +3124,235 @@ function renderInbox(mails){
           '<div class="ii-desc"><strong>'+esc(m.subject||'（无主题）')+'</strong></div>'+
         '</div>'+
         '<span class="inbox-arrow">'+(open?'▾':'▸')+'</span>'+
-        '<button type="button" class="inbox-del" data-id="'+esc(id)+'" title="删除" onclick="deleteInboxMail(this,event)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg></button>'+
+        (kind==='unrelated'?'<button type="button" class="inbox-del" data-id="'+esc(id)+'" title="删除" onclick="deleteInboxMail(this,event)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg></button>':'')+
       '</div>'+detail+'</div>';
   }).join('');
 }
-function draftInboxReply(btn, ev){
-  if(ev&&ev.stopPropagation)ev.stopPropagation();
-  var id=btn?btn.getAttribute('data-id')||'':'';
-  if(!id||(btn&&btn.disabled))return;
-  var old=btn.textContent;
-  btn.disabled=true;
-  btn.textContent='生成中…';
+function letterAsksQuotation(text){
+  return /价格|报价|\bprice\b|\bquote\b|\bquotation\b|\bPI\b/i.test(String(text||''));
+}
+function senderAddress(raw){
+  var text=String(raw||'').trim();
+  var matched=/<([^>]+)>/.exec(text);
+  return (matched?matched[1]:text).trim();
+}
+function checkNamedMailProducts(text){
+  var named=modelsNamedInText(text);
+  (mailProducts||[]).forEach(function(p,i){
+    var box=document.getElementById('mp-'+i);
+    var model=p.model||p.product_model||'';
+    if(box&&named.indexOf(model)!==-1)box.checked=true;
+  });
+  var trigger=document.querySelector('#mail-product-pick .ms-trigger');
+  if(trigger)updateMsTrigger(trigger);
+}
+function modelsNamedInText(text){
+  var catalog=((mailProducts&&mailProducts.length)?mailProducts:PRODUCTS||[]).map(function(p){return p.model||p.product_model||''}).filter(Boolean);
+  catalog.sort(function(a,b){return b.length-a.length});
+  var source=String(text||'');
+  var found=[];
+  catalog.forEach(function(model){
+    var pattern=new RegExp('(^|[^A-Za-z0-9])'+model.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'([^A-Za-z0-9]|$)','i');
+    if(pattern.test(source)&&found.indexOf(model)===-1)found.push(model);
+  });
+  return found;
+}
+function inboxMailById(id){
+  return (inboxCache||[]).filter(function(item){return String(item.record_id||'')===String(id||'')})[0]||null;
+}
+function fillInboxReplyParty(mail){
+  if(!mail)return;
+  var sel=document.getElementById('mail-customer');
+  var value='';
+  if(mail.lead_id)value='lead:'+mail.lead_id;
+  else if(mail.customer_id){
+    var cust=((snapshotData&&snapshotData.customers)||[]).filter(function(c){
+      return String(c.record_id||'')===String(mail.customer_id);
+    })[0];
+    if(cust)value=cust['客户名称']||'';
+  }
+  if(sel&&value){
+    for(var i=0;i<sel.options.length;i++){
+      if(sel.options[i].value===value){sel.value=value;break}
+    }
+    onMailCustomerChange();
+  }
+  var sender=senderAddress(mail.from);
+  var input=document.getElementById('mail-recipient');
+  if(input&&sender){
+    input.value=sender;
+    onMailRecipientInput();
+  }
+}
+function openPiFromMail(mail){
+  var text=String((mail&& (mail.body||mail.summary))||'');
+  var models=modelsNamedInText(text);
+  var nav=document.querySelector('.sidebar-nav .nav-item[data-page="pi"]');
+  switchPage('pi', nav);
+  var custName='';
+  if(mail&&mail.customer_id){
+    var cust=((snapshotData&&snapshotData.customers)||[]).filter(function(c){
+      return String(c.record_id||'')===String(mail.customer_id);
+    })[0];
+    if(cust)custName=cust['客户名称']||'';
+  }
+  if(!custName&&mail&&mail.lead_id){
+    var lead=(leadsAll||[]).filter(function(item){return String(item.record_id||'')===String(mail.lead_id)})[0];
+    if(lead)custName=(lead['公司机构']||lead['标题']||'').trim();
+  }
+  var qsel=document.getElementById('quote-customer');
+  if(qsel&&custName){
+    var exists=false;
+    for(var i=0;i<qsel.options.length;i++){if(qsel.options[i].value===custName)exists=true}
+    if(!exists){
+      var opt=document.createElement('option');
+      opt.value=custName;
+      opt.textContent=custName;
+      qsel.appendChild(opt);
+    }
+    qsel.value=custName;
+  }
+  PRODUCTS.forEach(function(p,i){
+    var box=document.getElementById('pp-'+i);
+    if(box)box.checked=models.indexOf(p.model)!==-1;
+  });
+  renderPiQty();
+  window.__piReplyMailId=mail&&mail.record_id||'';
+  window.__piReplyMail=mail||null;
+  if(custName&&models.length)generatePI();
+  else showToast('已带入客户。请勾选来信点名的型号后起草 PI','success');
+}
+function replyWithConfirmedPi(){
+  var mail=window.__piReplyMail;
+  var confirmed=window.__confirmedPi;
+  if(!mail||!confirmed){showToast('请先确认 PI','error');return}
+  var amount=piAmountTotal(confirmed.lines);
+  requestInboxReply(mail.record_id, null, {
+    pi_no:confirmed.pi_no||'',
+    amount:amount,
+    currency:confirmed.currency||'',
+    validity:confirmed.validity||''
+  });
+}
+function requestInboxReply(id, btn, confirmedPi){
+  var old=btn?btn.textContent:'';
+  if(btn){btn.disabled=true;btn.textContent='生成中…'}
+  var mail=inboxMailById(id)||window.__piReplyMail||{};
+  var text=String(mail.body||mail.summary||'');
+  checkNamedMailProducts(text);
+  var payload={record_id:id, product_models:getSelectedMailProducts().map(function(p){return p.model}).filter(Boolean)};
+  if(confirmedPi)payload.confirmed_pi=confirmedPi;
   fetch('/api/mails/reply-draft',{
     method:'POST',
     headers:Object.assign({'Content-Type':'application/json'},authHeaders()),
-    body:JSON.stringify({record_id:id})
+    body:JSON.stringify(payload)
   }).then(function(r){
     return r.json().then(function(d){return {status:r.status,data:d||{}}},function(){return {status:r.status,data:{}}});
   }).then(function(res){
-    btn.disabled=false;
-    btn.textContent=old;
+    if(btn){btn.disabled=false;btn.textContent=old}
     var data=res.data||{};
     if(res.status!==200||data.ok===false||typeof data.subject!=='string'||typeof data.body!=='string'){
       showToast(data.message||data.detail||'回复草稿生成失败','error');
       return;
     }
+    var mailNav=document.querySelector('.sidebar-nav .nav-item[data-page="mail"]');
+    switchPage('mail', mailNav);
     switchMailTab('inquiry');
+    fillInboxReplyParty(inboxMailById(id)||window.__piReplyMail);
     var inquiryEl=document.getElementById('mail-inquiry-text');
     if(inquiryEl)inquiryEl.value=data.inquiry_text||'';
+    checkNamedMailProducts(data.inquiry_text||text);
     applyServerDraft(data);
+    syncMailPaneHeight();
     var card=document.getElementById('mail-card');
     if(card&&card.scrollIntoView)card.scrollIntoView({behavior:'smooth',block:'start'});
     showToast(data.missing&&data.missing.length?'草稿已生成，请补全标出的缺项':'回复草稿已生成','success');
   }).catch(function(){
-    btn.disabled=false;
-    btn.textContent=old;
+    if(btn){btn.disabled=false;btn.textContent=old}
     showToast('回复草稿生成失败','error');
   });
+}
+function draftInboxReply(btn, ev){
+  if(ev&&ev.stopPropagation)ev.stopPropagation();
+  var id=btn?btn.getAttribute('data-id')||'':'';
+  if(!id||(btn&&btn.disabled))return;
+  var mail=inboxMailById(id);
+  var text=String((mail&&(mail.body||mail.summary))||'');
+  if(letterAsksQuotation(text)){
+    if(window.confirm('是否制作 PI？')){
+      openPiFromMail(mail);
+      return;
+    }
+  }
+  requestInboxReply(id, btn, null);
 }
 function loadInbox(){
   fetch('/api/mails',{headers:authHeaders(),cache:'no-store'})
     .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json()})
     .then(function(d){renderInbox((d&&d.items)||[])})
     .catch(function(){/* 邮件记录表未建或未登录：保持空状态 */});
+}
+function inboxLinkOptionsHtml(){
+  var opts='<option value="">— 选择客户 —</option>';
+  var mine=(leadsAll||[]).filter(function(l){return l['状态']==='跟进中'});
+  if(mine.length){
+    opts+='<optgroup label="我的客户（'+mine.length+'）">'+mine.map(function(l){
+      var rid=l.record_id||'';
+      var name=(l['公司机构']||'').trim()||(l['标题']||'（未命名线索）').trim();
+      return '<option value="lead:'+esc(rid)+'">'+esc(name)+'</option>';
+    }).join('')+'</optgroup>';
+  }
+  var customers=(snapshotData&&snapshotData.customers)||[];
+  if(customers.length){
+    opts+='<optgroup label="客户档案（'+customers.length+'）">'+customers.map(function(c){
+      return '<option value="customer:'+esc(c.record_id||'')+'">'+esc(c['客户名称']||'')+'（'+esc(c['国家/地区']||c['国家地区']||'')+'）</option>';
+    }).join('')+'</optgroup>';
+  }
+  return opts;
+}
+function linkInboxMail(btn, ev){
+  if(ev&&ev.stopPropagation)ev.stopPropagation();
+  var id=btn?btn.getAttribute('data-id')||'':'';
+  var sel=document.getElementById('inbox-link-'+id);
+  var value=sel?String(sel.value||''):'';
+  if(!id||!value){showToast('请选择一个已有客户','error');return}
+  var payload={record_id:id, lead_id:'', customer_id:''};
+  if(value.indexOf('lead:')===0)payload.lead_id=value.slice(5);
+  else if(value.indexOf('customer:')===0)payload.customer_id=value.slice(9);
+  else{showToast('请选择一个已有客户','error');return}
+  fetch('/api/mails/link',{
+    method:'POST',
+    headers:Object.assign({'Content-Type':'application/json'},authHeaders()),
+    body:JSON.stringify(payload)
+  }).then(function(r){return r.json().then(function(d){return {status:r.status,data:d||{}}})})
+    .then(function(res){
+      if(res.status===200&&res.data&&res.data.ok){
+        showToast('已关联客户','success');
+        loadInbox();
+        loadCustomers();
+        if(typeof loadMyCustomers==='function')loadMyCustomers(true);
+      }else{
+        showToast((res.data&&res.data.message)||'关联失败','error');
+      }
+    }).catch(function(){showToast('关联失败：网络异常','error')});
+}
+function reidentifyInbox(){
+  var btn=document.getElementById('mail-reidentify-btn');
+  if(btn){btn.disabled=true;btn.textContent='识别中…'}
+  fetch('/api/mails/reidentify',{method:'POST',headers:authHeaders()})
+    .then(function(r){return r.json().then(function(d){return {status:r.status,data:d||{}}})})
+    .then(function(res){
+      if(btn){btn.disabled=false;btn.textContent='重新识别'}
+      if(res.status===200&&res.data&&res.data.ok){
+        showToast('重新识别了 '+(res.data.processed!=null?res.data.processed:0)+' 封，其中新关联了 '+(res.data.linked!=null?res.data.linked:0)+' 封','success');
+        loadInbox();
+      }else{
+        showToast((res.data&&res.data.message)||'重新识别失败','error');
+      }
+    }).catch(function(){
+      if(btn){btn.disabled=false;btn.textContent='重新识别'}
+      showToast('重新识别失败：网络异常','error');
+    });
 }
 function syncInbox(){
   var btn=document.getElementById('mail-sync-btn');

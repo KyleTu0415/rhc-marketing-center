@@ -203,6 +203,37 @@ def test_edit_feedback_and_assets():
     )
     assert case["fields"]["状态"] == "已通过"
     assert case["needs_upload"] is False
+    assert case["fields"]["关联产品"] == ""
+    linked = prepare_asset_save(
+        _user("root", "sysadmin"),
+        {"类型": "客户案例", "标题": "诊所", "说明": "只有文字", "关联产品": "V5 Plus"},
+        now=NOW,
+    )
+    assert linked["fields"]["关联产品"] == "V5 Plus"
+    promo = prepare_asset_save(
+        _user("root", "sysadmin"),
+        {"类型": "宣传素材", "标题": "海报", "说明": "一句说明", "关联产品": "V5 Plus"},
+        filename="promo.png",
+        size=20,
+        now=NOW,
+    )
+    assert promo["fields"]["关联产品"] == "V5 Plus"
+    cert = prepare_asset_save(
+        _user("root", "sysadmin"),
+        {"类型": "质量认证", "标题": "证书", "说明": "一句说明"},
+        filename="cert.pdf",
+        size=20,
+        now=NOW,
+    )
+    assert cert["fields"]["关联产品"] == ""
+    logo_fixed = prepare_asset_save(
+        _user("root", "sysadmin"),
+        {"类型": "Logo", "标题": "固定标", "说明": "透明底", "固定标识": "fixed-0"},
+        filename="logo.png",
+        size=20,
+        now=NOW,
+    )
+    assert logo_fixed["fields"]["关联产品"] == "fixed-0"
 
     names = [item["field_name"] for item in field_schema()]
     assert names[5] == "附件"

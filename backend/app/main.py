@@ -3150,10 +3150,37 @@ class MailDraftRequest(BaseModel):
 
 class MailReplyDraftRequest(BaseModel):
     record_id: str = ""
+    confirmed_pi: Optional[Dict[str, Any]] = None
+    product_models: Optional[List[str]] = None
+
+
+class PiDraftRequest(BaseModel):
+    customer_name: str = ""
+    models: Optional[List[str]] = None
+    pi_no: str = ""
+
+
+class PiFileRequest(BaseModel):
+    pi_no: str = ""
+    customer_name: str = ""
+    currency: str = ""
+    payment: str = ""
+    trade_terms: str = ""
+    lead_time: str = ""
+    warranty: str = ""
+    validity: str = ""
+    note: str = ""
+    lines: Optional[List[Dict[str, Any]]] = None
 
 
 class MailDeleteRequest(BaseModel):
     record_id: str = ""
+
+
+class MailLinkRequest(BaseModel):
+    record_id: str = ""
+    lead_id: str = ""
+    customer_id: str = ""
 
 
 class PiUpsertRequest(BaseModel):
@@ -3436,6 +3463,16 @@ def _draft_outreach_rows(lead_id: str) -> list:
     return items
 
 
+def _published_knowledge_rows():
+    """回信只取已通过资料。读取失败时当作没有知识，不阻断草稿。"""
+    try:
+        from app.knowledge_submissions import published_submissions
+        return published_submissions(_load_knowledge_rows())
+    except Exception as exc:
+        print(f"[mails] 已通过知识读取失败: {type(exc).__name__}")
+        return []
+
+
 @app.post("/api/mails/draft")
 async def api_mails_draft(req: MailDraftRequest, request: Request):
     """按已有资料组装四类邮件草稿。不写飞书，不写邮件记录，不发信。"""
@@ -3466,13 +3503,19 @@ async def api_mails_draft(req: MailDraftRequest, request: Request):
         if kind not in ("inquiry", "development", "followup", "quotation"):
             raise DraftError("邮件类型无效")
         if kind == "inquiry" and not (req.inquiry_text or "").strip():
-            raise DraftError("请先粘贴客户原问")
+            raise DraftError("请先填写客户沟通内容")
         from app import business
+        from app.mail_draft import models_named_in_text
         products = []
-        if req.product_models:
+        if req.product_models or kind == "inquiry":
             payload = await api_products_list()
             if isinstance(payload, dict):
                 products = payload.get("items") or []
+        selected_models = list(req.product_models or [])
+        if kind == "inquiry":
+            for model in models_named_in_text(req.inquiry_text or "", products):
+                if model not in selected_models:
+                    selected_models.append(model)
         orders = business.fetch_pi() if kind == "quotation" else []
         outreach = _draft_outreach_rows(lead_id) if kind == "followup" and lead_id else []
         sent_mails = business.fetch_mails(lead_id=lead_id) if kind == "followup" and lead_id else []
@@ -3480,11 +3523,12 @@ async def api_mails_draft(req: MailDraftRequest, request: Request):
         rule_text = ""
         if isinstance(loaded, dict):
             rule_text = str(((loaded.get("rules") or {}).get(kind)) or "")
+        knowledge = _published_knowledge_rows() if kind == "inquiry" else []
         plan = prepare_draft(
             draft_type=kind,
             customer_name=req.customer_name or "",
             country=req.country or "",
-            product_models=list(req.product_models or []),
+            product_models=selected_models,
             products=products,
             inquiry_text=req.inquiry_text or "",
             style_text=req.style_text or "",
@@ -3494,6 +3538,7 @@ async def api_mails_draft(req: MailDraftRequest, request: Request):
             outreach=outreach,
             mails=sent_mails,
             lead_id=lead_id,
+            knowledge=knowledge,
         )
         api_key = os.getenv("OPENAI_API_KEY", "").strip()
         base_url = os.getenv("OPENAI_BASE_URL", "").strip().rstrip("/")
@@ -3505,10 +3550,14 @@ async def api_mails_draft(req: MailDraftRequest, request: Request):
             timeout=60,
         )
         written = apply_model_text(raw, plan["facts"])
+        from app.mail_draft import finalize_reply_body
+        body = written["body"]
+        if kind == "inquiry":
+            body = finalize_reply_body(plan, written["body"])
         return {
             "ok": True,
             "subject": written["subject"],
-            "body": written["body"],
+            "body": body,
             "missing": plan["missing"],
             "facts": plan["facts"],
         }
@@ -3576,32 +3625,56 @@ async def api_mails_reply_draft(req: MailReplyDraftRequest, request: Request):
         rule_text = ""
         if isinstance(loaded, dict):
             rule_text = str(((loaded.get("rules") or {}).get("inquiry")) or "")
+        api_key = os.getenv("OPENAI_API_KEY", "").strip()
+        base_url = os.getenv("OPENAI_BASE_URL", "").strip().rstrip("/")
+        model = os.getenv("TEXT_MODEL", "").strip()
+        if not api_key or not base_url or not model:
+            raise DraftError("邮件草稿生成失败", 502)
+        listed = []
+        try:
+            letter, _used = classify_reply(mail)
+            listed_raw = await asyncio.wait_for(
+                asyncio.to_thread(
+                    _openai_chat_complete,
+                    api_key,
+                    base_url,
+                    model,
+                    "列出客户沟通内容里问到的每一项，每行一项，用简短英文，不要回答。\n" + letter,
+                ),
+                timeout=60,
+            )
+            listed = [line.strip(" -*\t") for line in str(listed_raw or "").splitlines() if line.strip(" -*\t")]
+        except Exception as exc:
+            print(f"[mails] 问题列出失败: {type(exc).__name__}")
+            listed = []
         plan = prepare_reply_draft(
             mail=mail,
             products=products,
             customer_name=party_name,
             country=party_country,
             rule_text=rule_text,
+            knowledge=_published_knowledge_rows(),
+            confirmed_pi=req.confirmed_pi,
+            product_models=list(req.product_models or []),
+            listed_questions=listed,
             is_admin=is_admin,
             is_claimer=is_claimer,
         )
-        api_key = os.getenv("OPENAI_API_KEY", "").strip()
-        base_url = os.getenv("OPENAI_BASE_URL", "").strip().rstrip("/")
-        model = os.getenv("TEXT_MODEL", "").strip()
-        if not api_key or not base_url or not model:
-            raise DraftError("邮件草稿生成失败", 502)
         raw = await asyncio.wait_for(
             asyncio.to_thread(_openai_chat_complete, api_key, base_url, model, plan["prompt"]),
             timeout=60,
         )
         written = apply_model_text(raw, plan["facts"])
+        from app.mail_draft import finalize_reply_body
         return {
             "ok": True,
             "subject": written["subject"],
-            "body": written["body"],
+            "body": finalize_reply_body(plan, written["body"]),
             "missing": plan["missing"],
             "facts": plan["facts"],
             "inquiry_text": plan.get("inquiry_text") or "",
+            "asks_quotation": bool(plan.get("asks_quotation")),
+            "named_models": plan.get("named_models") or [],
         }
     except DraftError as exc:
         return JSONResponse({"ok": False, "message": exc.message}, status_code=exc.status)
@@ -3664,7 +3737,7 @@ async def api_mails_sync(request: Request):
 
 @app.post("/api/mails/delete")
 async def api_mails_delete(req: MailDeleteRequest, request: Request):
-    """删除一条邮件记录。需登录。观察者只读。"""
+    """删除一封无关邮件。客户邮件和内部邮件不能单封删除。需登录。观察者只读。"""
     user_info, err = _business_auth(request)
     if err:
         return err
@@ -3676,9 +3749,16 @@ async def api_mails_delete(req: MailDeleteRequest, request: Request):
         return JSONResponse({"ok": False, "message": "缺少记录 id"}, status_code=400)
     try:
         from app import business
-        business.delete_mail(record_id)
+        items = business.fetch_mails(force_refresh=True)
+        mail = next((item for item in items if str(item.get("record_id") or "") == record_id), None)
+        if not mail:
+            return JSONResponse({"ok": False, "message": "记录不存在"}, status_code=404)
+        business.delete_unrelated_mail(mail)
         return {"ok": True}
-    except ValueError:
+    except ValueError as e:
+        text = str(e)
+        if text == "只能删除无关邮件":
+            return JSONResponse({"ok": False, "message": text}, status_code=400)
         return JSONResponse({"ok": False, "message": "记录不存在"}, status_code=404)
     except Exception as e:
         print(f"[mails] 删除失败（{record_id}）: {e}")
@@ -3704,6 +3784,94 @@ async def api_mails_clear(request: Request):
         return JSONResponse({"ok": False, "message": f"清除失败：{e}"}, status_code=502)
 
 
+def _mail_by_id(record_id: str):
+    from app import business
+    record_id = (record_id or "").strip()
+    if not record_id:
+        return None
+    for item in business.fetch_mails(force_refresh=True):
+        if str(item.get("record_id") or "") == record_id:
+            return item
+    return None
+
+
+@app.post("/api/mails/link")
+async def api_mails_link(req: MailLinkRequest, request: Request):
+    """把一封无关邮件关联到已有线索或客户档案，并补上这一个发件邮箱。不发信，不改正文。"""
+    user_info, err = _business_auth(request)
+    if err:
+        return err
+    blocked = _reject_viewer(user_info)
+    if blocked:
+        return blocked
+    try:
+        from app import business
+        from app.inbox_ops import link_decision
+        address = str(_login_account(user_info).get("email_address") or "").strip()
+        mail = _mail_by_id(req.record_id)
+        leads = _fetch_leads()
+        customers = business.fetch_customers(force_refresh=True)
+        lead_id = (req.lead_id or "").strip()
+        customer_id = (req.customer_id or "").strip()
+        lead = next((item for item in leads if str(item.get("record_id") or "") == lead_id), None) if lead_id else None
+        customer = next((item for item in customers if str(item.get("record_id") or "") == customer_id), None) if customer_id else None
+        if lead_id and lead is None:
+            return JSONResponse({"ok": False, "message": "只能关联当前账号有权跟进的记录"}, status_code=403)
+        if customer_id and customer is None:
+            return JSONResponse({"ok": False, "message": "只能关联当前账号有权跟进的记录"}, status_code=403)
+        plan = link_decision(
+            mail=mail,
+            address=address,
+            role=user_info.get("role") or "",
+            user_name=_auth_display_name(user_info),
+            lead=lead,
+            customer=customer,
+            leads=leads,
+            customers=customers,
+        )
+        if not plan.get("ok"):
+            return JSONResponse(
+                {"ok": False, "message": plan.get("message") or "关联失败"},
+                status_code=int(plan.get("status") or 400),
+            )
+        if plan.get("lead_id"):
+            if plan.get("email_changed"):
+                if not _update_leads_record(plan["lead_id"], {"联系邮箱": plan.get("email_value") or ""}):
+                    return JSONResponse({"ok": False, "message": "联系邮箱写入失败"}, status_code=502)
+        elif plan.get("email_changed"):
+            business.update_customer(plan["customer_id"], {"邮箱": plan.get("email_value") or ""})
+        business.update_mail(str(mail.get("record_id") or ""), {
+            "关联线索": plan.get("lead_id") or "",
+            "关联客户": plan.get("customer_id") or "",
+            "状态": plan.get("mail_status") or "已收件",
+        })
+        if plan.get("mark_reply") and plan.get("lead_id"):
+            apply_lead_reply(plan["lead_id"])
+        return {"ok": True, "lead_id": plan.get("lead_id") or "", "customer_id": plan.get("customer_id") or ""}
+    except Exception as e:
+        print(f"[mails] 关联客户失败: {e}")
+        return JSONResponse({"ok": False, "message": f"关联失败：{e}"}, status_code=502)
+
+
+@app.post("/api/mails/reidentify")
+async def api_mails_reidentify(request: Request):
+    """只重新识别当前登录人看得到、并且仍是无关邮件的收件。"""
+    user_info, err = _business_auth(request)
+    if err:
+        return err
+    blocked = _reject_viewer(user_info)
+    if blocked:
+        return blocked
+    try:
+        from app import business
+        address = str(_login_account(user_info).get("email_address") or "").strip()
+        result = business.reidentify_visible_mails(address)
+        return {"ok": True, **result}
+    except Exception as e:
+        print(f"[mails] 重新识别失败: {e}")
+        return JSONResponse({"ok": False, "message": f"重新识别失败：{e}"}, status_code=502)
+
+
 @app.get("/api/pi")
 async def api_pi_list(request: Request):
     """PI 订单列表（复用飞书「订单表」，幂等补 PI 字段）。需登录。"""
@@ -3719,6 +3887,72 @@ async def api_pi_list(request: Request):
     except Exception as e:
         print(f"[pi] 列表读取失败: {e}")
         return JSONResponse({"ok": False, "message": f"PI 列表读取失败：{e}"}, status_code=502)
+
+
+@app.post("/api/pi/draft")
+async def api_pi_draft(req: PiDraftRequest, request: Request):
+    """按客户和来信点名的型号起草 PI。没有已确认单价时单价和金额留空。不写订单表。"""
+    user_info, err = _business_auth(request)
+    if err:
+        return err
+    blocked = _reject_viewer(user_info)
+    if blocked:
+        return blocked
+    from app.mail_draft import apply_pi_model, prepare_pi_draft
+    payload = await api_products_list()
+    products = payload.get("items") or [] if isinstance(payload, dict) else []
+    draft = prepare_pi_draft(
+        customer_name=req.customer_name or "",
+        models=list(req.models or []),
+        products=products,
+        knowledge=_published_knowledge_rows(),
+        pi_no=req.pi_no or "",
+    )
+    api_key = os.getenv("OPENAI_API_KEY", "").strip()
+    base_url = os.getenv("OPENAI_BASE_URL", "").strip().rstrip("/")
+    model = os.getenv("TEXT_MODEL", "").strip()
+    if api_key and base_url and model:
+        prompt = (
+            "根据下面的 PI 起草结果输出 JSON。"
+            "可以整理客户名称和备注。"
+            "没有依据时，单价、金额、币种、付款方式、贸易术语、交期、质保和有效期必须留空。"
+            "不要编造价格、折扣、付款比例或交期。\n"
+            + json.dumps(draft, ensure_ascii=False)
+        )
+        try:
+            raw = await asyncio.wait_for(
+                asyncio.to_thread(_openai_chat_complete, api_key, base_url, model, prompt),
+                timeout=60,
+            )
+            text = str(raw or "").strip()
+            if text.startswith("```"):
+                text = re.sub(r"^```(?:json)?\s*", "", text)
+                text = re.sub(r"\s*```$", "", text)
+            parsed = json.loads(text)
+            draft = apply_pi_model(draft, parsed if isinstance(parsed, dict) else {})
+        except Exception as exc:
+            print(f"[pi] 模型起草失败: {type(exc).__name__}")
+    return {"ok": True, "draft": draft}
+
+
+@app.post("/api/pi/file")
+async def api_pi_file(req: PiFileRequest, request: Request):
+    """按销售确认后的 PI 生成 PDF。不写订单表，不发信。"""
+    user_info, err = _business_auth(request)
+    if err:
+        return err
+    blocked = _reject_viewer(user_info)
+    if blocked:
+        return blocked
+    from app.mail_draft import render_confirmed_pi_pdf
+    from fastapi.responses import Response
+    pdf = render_confirmed_pi_pdf(req.dict() if hasattr(req, "dict") else req.model_dump())
+    filename = (req.pi_no or "PI").strip() or "PI"
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}.pdf"'},
+    )
 
 
 @app.post("/api/pi")
@@ -10632,6 +10866,7 @@ async def _save_knowledge_asset(request: Request, record_id: str = ""):
         "说明": form.get("说明") or form.get("detail") or "",
         "链接": form.get("链接") or form.get("link") or "",
         "固定标识": form.get("固定标识") or form.get("fixed_key") or "",
+        "关联产品": form.get("关联产品") or form.get("product_model") or "",
     }
     filename, content = await _knowledge_form_file(form)
     try:
@@ -11695,6 +11930,16 @@ async def _scheduled_leads_search():
             raw_leads, new_leads, leads_with_record_ids, dedup_done, domain_dropped)
 
 
+async def _scheduled_inbox_cleanup():
+    """每天清理一次满 15 天的无关邮件。客户邮件和内部邮件保留。"""
+    try:
+        from app import business
+        deleted = business.cleanup_expired_unrelated_mails()
+        print(f"[inbox] 每日清理无关邮件 {deleted} 封")
+    except Exception as e:
+        print(f"[inbox] 每日清理失败: {e}")
+
+
 @app.on_event("startup")
 async def startup_scheduler():
     """启动APScheduler定时任务"""
@@ -11705,6 +11950,7 @@ async def startup_scheduler():
         # 定时任务始终挂上。到点再读系统配置 ENABLE_SCHEDULED_SEARCH（优先于环境变量），
         # 关闭时直接返回。这样配置中心保存后不用重启。
         scheduler.add_job(_scheduled_leads_search, CronTrigger(hour=3, minute=0), id="leads_search_3am")
+        scheduler.add_job(_scheduled_inbox_cleanup, CronTrigger(hour=3, minute=20), id="inbox_cleanup_daily")
         scheduler.start()
         print("[scheduler] APScheduler 已启动，定时主动搜索挂在每天 03:00；是否执行看系统配置 ENABLE_SCHEDULED_SEARCH")
     except Exception as e:

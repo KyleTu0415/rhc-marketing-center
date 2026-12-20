@@ -272,6 +272,7 @@ input:disabled{background:var(--color-bg);color:var(--color-text-secondary)}
       <div class="form-group"><label for="as-title">标题</label><input id="as-title" type="text"></div>
       <div class="form-group"><label for="as-detail">说明</label><textarea id="as-detail"></textarea></div>
       <div class="form-group"><label for="as-link">链接（选填）</label><input id="as-link" type="url" placeholder="https://"></div>
+      <div class="form-group" id="as-product-group" style="display:none"><label for="as-product">关联产品</label><select id="as-product"><option value="">不关联型号</option></select></div>
       <div class="form-group"><label for="as-file" id="as-file-label">本地文件</label><input id="as-file" type="file" accept=".png,.jpg,.jpeg,.webp,.pdf"></div>
     </div>
     <div class="modal-footer"><button class="btn btn-primary" type="button" id="as-save" onclick="saveAsset()">保存</button></div>
@@ -738,6 +739,17 @@ function openAsset(kind, recordId, fixedKey){
   document.getElementById('as-link').value=row?row['链接']||'':'';
   document.getElementById('as-file').value='';
   document.getElementById('as-file-label').textContent=(kind==='客户案例')?'本地文件（选填）':'本地文件';
+  var productGroup=document.getElementById('as-product-group');
+  var productSel=document.getElementById('as-product');
+  var linkable=kind==='宣传素材'||kind==='质量认证'||kind==='客户案例';
+  if(productGroup)productGroup.style.display=linkable?'block':'none';
+  if(productSel){
+    var models=(products||[]).map(function(item){return item.product_model||''}).filter(Boolean);
+    productSel.innerHTML='<option value="">不关联型号</option>'+models.map(function(model){
+      return '<option value="'+esc(model)+'">'+esc(model)+'</option>';
+    }).join('');
+    productSel.value=linkable&&row?(row['关联产品']||''):'';
+  }
   document.getElementById('asset-modal').classList.add('show');
 }
 function closeAsset(){document.getElementById('asset-modal').classList.remove('show');assetDraft=null;}
@@ -757,6 +769,9 @@ function saveAsset(){
   data.append('说明',filled(document.getElementById('as-detail').value));
   data.append('链接',filled(document.getElementById('as-link').value));
   if(assetDraft.fixedKey)data.append('固定标识',assetDraft.fixedKey);
+  if(kind==='宣传素材'||kind==='质量认证'||kind==='客户案例'){
+    data.append('关联产品',filled(document.getElementById('as-product').value));
+  }
   if(file)data.append('file',file,file.name);
   var method=assetDraft.recordId?'PUT':'POST';
   var url=assetDraft.recordId?'/api/knowledge/assets/'+encodeURIComponent(assetDraft.recordId):'/api/knowledge/assets';

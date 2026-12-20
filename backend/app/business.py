@@ -37,6 +37,13 @@ from app.mail_address import (
     merge_email_index,
     outbound_stored_recipient,
 )
+from app.inbox_ops import (
+    DELETED_IDS_KEY,
+    cleanup_candidates,
+    mail_kind,
+    remember_message_id,
+    should_skip_sync,
+)
 from datetime import datetime, timezone, timedelta
 
 from app.main import _feishu_api, _tv  # 复用统一飞书请求与字段归一化
@@ -495,6 +502,22 @@ def update_mail_recipient(record_id: str, recipients: str) -> None:
     _invalidate(_mail_cache)
 
 
+def update_mail(record_id: str, fields: dict) -> None:
+    """按飞书字段名更新一封邮件。不改未传入的字段。"""
+    from app.main import FEISHU_ATK
+    record_id = (record_id or "").strip()
+    if not record_id or not fields:
+        return
+    tid = mails_table_id(create_if_missing=False)
+    if not tid:
+        return
+    _feishu_api(
+        "PUT",
+        f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records/{record_id}",
+        {"fields": fields})
+    _invalidate(_mail_cache)
+
+
 def delete_mail(record_id: str) -> None:
     """删除一条邮件记录。记录不存在抛 ValueError。"""
     from app.main import FEISHU_ATK
@@ -523,12 +546,75 @@ def delete_mail(record_id: str) -> None:
 
 def _is_unrelated_mail(mail: dict) -> bool:
     """无关邮件：未关联线索、未关联客户，且发件人不是 @rhcmed.com。"""
-    frm = (mail.get("from") or "").strip().lower()
-    if frm.endswith("@rhcmed.com"):
-        return False
-    if (mail.get("lead_id") or "").strip() or (mail.get("customer_id") or "").strip():
-        return False
-    return True
+    return mail_kind(mail) == "unrelated"
+
+
+_DELETED_IDS_FILE = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "inbox_deleted_message_ids.json")
+
+
+def _read_deleted_ids_file() -> list:
+    try:
+        with open(_DELETED_IDS_FILE, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return []
+    if isinstance(data, list):
+        return [str(item).strip() for item in data if str(item).strip()]
+    return []
+
+
+def _write_deleted_ids_file(ids: list) -> None:
+    folder = os.path.dirname(_DELETED_IDS_FILE)
+    os.makedirs(folder, exist_ok=True)
+    tmp = _DELETED_IDS_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(ids, fh, ensure_ascii=False)
+    os.replace(tmp, _DELETED_IDS_FILE)
+
+
+def load_deleted_message_ids() -> list:
+    """已删除无关邮件的消息编号。配置表和本地文件合并，重启后仍有效。"""
+    found = []
+    try:
+        rows = _config_rows(force_refresh=True)
+        raw = str((rows.get(DELETED_IDS_KEY) or {}).get("value") or "").strip()
+        if raw:
+            parsed = json.loads(raw)
+            if isinstance(parsed, list):
+                found.extend(str(item).strip() for item in parsed if str(item).strip())
+    except Exception as e:
+        print(f"[business] 读取已删除消息编号失败: {e}")
+    found.extend(_read_deleted_ids_file())
+    merged = []
+    for item in found:
+        merged = remember_message_id(merged, item)
+    return merged
+
+
+def remember_deleted_message_id(message_id: str) -> None:
+    mid = str(message_id or "").strip()
+    if not mid:
+        return
+    ids = remember_message_id(load_deleted_message_ids(), mid)
+    try:
+        _write_deleted_ids_file(ids)
+    except Exception as e:
+        print(f"[business] 本地保存已删除消息编号失败: {e}")
+    try:
+        set_config_kv(DELETED_IDS_KEY, json.dumps(ids, ensure_ascii=False))
+    except Exception as e:
+        print(f"[business] 配置表保存已删除消息编号失败: {e}")
+
+
+def delete_unrelated_mail(mail: dict) -> None:
+    """只删系统里的无关邮件记录，并记下消息编号。不删邮箱服务器原信。"""
+    if not _is_unrelated_mail(mail):
+        raise ValueError("只能删除无关邮件")
+    rid = str((mail or {}).get("record_id") or "").strip()
+    if not rid:
+        raise ValueError("记录不存在")
+    remember_deleted_message_id(mail.get("message_id") or "")
+    delete_mail(rid)
 
 
 def clear_unrelated_mails() -> int:
@@ -541,7 +627,20 @@ def clear_unrelated_mails() -> int:
         rid = (mail.get("record_id") or "").strip()
         if not rid:
             continue
-        delete_mail(rid)
+        delete_unrelated_mail(mail)
+        deleted += 1
+    return deleted
+
+
+def cleanup_expired_unrelated_mails(now=None) -> int:
+    """无关邮件满 15 天删除。客户邮件和内部邮件保留。"""
+    mails = fetch_mails(force_refresh=True, create_if_missing=True)
+    deleted = 0
+    for mail in cleanup_candidates(mails, now):
+        rid = (mail.get("record_id") or "").strip()
+        if not rid:
+            continue
+        delete_unrelated_mail(mail)
         deleted += 1
     return deleted
 
@@ -705,7 +804,7 @@ def switch_enabled(key: str) -> bool:
 # 邮件内容生成规则。四段 JSON 存在系统配置。缺键或空值时用页面默认文案，不主动写入。
 MAIL_RULES_KEY = "email_writing_rules"
 MAIL_RULE_DEFAULTS = {
-    "inquiry": "24小时内回复；客户每个问题逐条答全；主动附上规格、认证与图片；结尾明确下一步行动；专业简洁，不过度推销",
+    "inquiry": "开头保留称呼和简短寒暄；先根据客户沟通内容列出每一问；每一问单独成段，先写转写后的问题，换行后再写解答；同一封信里同一种开头最多出现一次；有依据才写入，没有依据的解答留空；中文资料先译成英文；结尾保留下一步和落款 Sales Team, RHC Medical；不要写 attached，也不要写附件已附上",
     "development": "全文约120词；价值前置，不用冗长自我介绍；针对客户业务定制、避免群发感；只给一个明确行动号召；首封不带附件",
     "followup": "按报价后3天/7天/14天节奏；每次跟进带来新价值（新案例、新认证、库存或促销信息）；不催促施压；顺带回应客户此前未答问题",
     "quotation": "注明PI编号、总金额与报价有效期；重申贸易条款（FOB/CIF等）与付款方式；明确下一步（回签PI/支付定金）；说明PI附件内容",
@@ -951,15 +1050,25 @@ def sync_inbox(email_address: str = "", email_auth_code: str = ""):
     收件人邮箱写入 To 和 Cc 的全部地址，并带上本次 INBOX 的绑定邮箱。
     按发件人邮箱匹配线索「联系邮箱」/客户「邮箱」自动关联；消息ID 已存在则跳过，
     只在收件人邮箱里缺绑定邮箱时补这一个字段。
-    返回 {"synced": n, "skipped": n}。未绑定抛 EmailNotConfigured。"""
+    返回 {"synced": n, "skipped": n}。未绑定抛 EmailNotConfigured。
+    已存在的消息编号跳过，不在同步过程中重新关联。已删除的无关邮件编号也跳过。"""
     address = (email_address or "").strip()
     auth_code = (email_auth_code or "").strip()
     if not address or not auth_code:
         raise EmailNotConfigured("请先在配置中心绑定邮箱")
+    try:
+        cleanup_expired_unrelated_mails()
+    except Exception as e:
+        print(f"[business] 同步前清理无关邮件失败: {e}")
     server = get_mail_server_settings()
     # 同步前确保邮件记录表存在（写路径，允许建表）；读取已有消息ID 集合（去重）
     existing = {}
     mail_rows = []
+    deleted_ids = set()
+    try:
+        deleted_ids = set(load_deleted_message_ids())
+    except Exception as e:
+        print(f"[business] 读取已删除消息编号失败（继续同步）: {e}")
     try:
         mails_table_id(create_if_missing=True)
         mail_rows = fetch_mails(force_refresh=True, create_if_missing=True)
@@ -1021,17 +1130,18 @@ def sync_inbox(email_address: str = "", email_auth_code: str = ""):
             except Exception:
                 continue
             mid = (msg.get("Message-ID") or "").strip()
-            if mid and mid in existing:
+            if should_skip_sync(mid, existing, deleted_ids):
                 skipped += 1
-                prior = existing[mid]
-                plan = known_message_plan(prior, address)
-                patch = plan["update"]
-                if patch and prior.get("record_id"):
-                    try:
-                        update_mail_recipient(prior["record_id"], patch["收件人邮箱"])
-                        prior["to"] = patch["收件人邮箱"]
-                    except Exception as e:
-                        print(f"[business] 补写收件人邮箱失败: {e}")
+                prior = existing.get(mid)
+                if prior:
+                    plan = known_message_plan(prior, address)
+                    patch = plan["update"]
+                    if patch and prior.get("record_id"):
+                        try:
+                            update_mail_recipient(prior["record_id"], patch["收件人邮箱"])
+                            prior["to"] = patch["收件人邮箱"]
+                        except Exception as e:
+                            print(f"[business] 补写收件人邮箱失败: {e}")
                 continue
             frm_addr = parseaddr(msg.get("From", ""))[1].strip().lower()
             to_addr = inbox_recipient_field(
@@ -1087,6 +1197,78 @@ def sync_inbox(email_address: str = "", email_auth_code: str = ""):
         except Exception:
             pass
     return {"synced": synced, "skipped": skipped}
+
+
+def inbox_email_indexes(mail_rows=None):
+    """与同步收件箱相同的发件人匹配索引。抄送不参与。"""
+    lead_by_email, cust_by_email = {}, {}
+    rows = mail_rows
+    if rows is None:
+        try:
+            rows = fetch_mails(force_refresh=True, create_if_missing=True)
+        except Exception:
+            rows = []
+    try:
+        from app.main import _fetch_leads
+        lead_by_email = index_contact_emails(_fetch_leads(), "联系邮箱")
+    except Exception as e:
+        print(f"[business] 线索索引失败: {e}")
+    try:
+        cust_by_email = index_contact_emails(
+            fetch_customers(force_refresh=True), "email")
+    except Exception as e:
+        print(f"[business] 客户索引失败: {e}")
+    try:
+        sent_rows = [
+            m for m in (rows or [])
+            if (m.get("direction") or "").strip() == "发件"
+        ]
+        sent_lead, sent_cust = index_sent_recipients(
+            sent_rows, "to", "lead_id", "customer_id")
+        lead_by_email = merge_email_index(lead_by_email, sent_lead)
+        cust_by_email = merge_email_index(cust_by_email, sent_cust)
+    except Exception as e:
+        print(f"[business] 发信记录索引失败: {e}")
+    try:
+        from app.main import _fetch_emails
+        outreach_lead, _outreach_cust = index_sent_recipients(
+            _fetch_emails(), "recipient_email", "lead_record_id")
+        lead_by_email = merge_email_index(lead_by_email, outreach_lead)
+    except Exception as e:
+        print(f"[business] 开发信记录索引失败: {e}")
+    return lead_by_email, cust_by_email
+
+
+def reidentify_visible_mails(address: str) -> dict:
+    """只重新识别当前登录人看得到、并且仍是无关邮件的收件。"""
+    from app.inbox_ops import reidentify_decision
+    address = (address or "").strip()
+    mail_rows = fetch_mails(force_refresh=True, create_if_missing=True)
+    lead_by_email, cust_by_email = inbox_email_indexes(mail_rows)
+    processed = linked = 0
+    for mail in mail_rows:
+        plan = reidentify_decision(mail, address, lead_by_email, cust_by_email)
+        if not plan.get("process"):
+            continue
+        processed += 1
+        if not plan.get("linked"):
+            continue
+        rid = str(mail.get("record_id") or "").strip()
+        if not rid:
+            continue
+        update_mail(rid, {
+            "关联线索": plan.get("lead_id") or "",
+            "关联客户": plan.get("customer_id") or "",
+            "状态": plan.get("mail_status") or "已收件",
+        })
+        linked += 1
+        if plan.get("mark_reply") and plan.get("lead_id"):
+            try:
+                from app.main import apply_lead_reply
+                apply_lead_reply(plan["lead_id"])
+            except Exception as e:
+                print(f"[inbox] 回信状态更新失败: {e}")
+    return {"processed": processed, "linked": linked}
 
 
 # ============================================================
