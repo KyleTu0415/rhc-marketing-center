@@ -1,4 +1,4 @@
-"""收件箱手动关联、重新识别和无关邮件清理。不连飞书，不连 IMAP，不发信。"""
+"""收件箱手动关联、保存后自动识别和无关邮件清理。不连飞书，不连 IMAP，不发信。"""
 
 import sys
 from datetime import datetime, timedelta, timezone
@@ -12,6 +12,7 @@ from app.inbox_ops import (  # noqa: E402
     link_decision,
     mail_kind,
     reidentify_decision,
+    reidentify_saved_mails,
     remember_message_id,
     should_skip_sync,
     unrelated_expired,
@@ -187,6 +188,29 @@ def test_reidentify():
     check("same-match-rule", sender_lead == "L1" and sender_cust == "")
 
 
+def test_save_then_identify():
+    unrelated = _mail()
+    other = _mail(record_id="m2", message_id="<m2@clinic.com>", **{"from": "other@clinic.com"})
+    linked_mail = _mail(record_id="m3", lead_id="L9", message_id="<m3@clinic.com>")
+    internal = _mail(record_id="m4", message_id="<m4@clinic.com>", **{"from": "ella@rhcmed.com"})
+    before = index_contact_emails([_lead()], "联系邮箱")
+    idle = reidentify_saved_mails([unrelated, other, linked_mail, internal], BOUND, before, {})
+    check("save-no-new-link", idle["linked"] == 0)
+    check("save-no-new-keeps-unrelated", mail_kind(idle["mails"][0]) == "unrelated")
+
+    saved = _lead(**{"联系邮箱": "old@clinic.com; buyer@clinic.com"})
+    after = index_contact_emails([saved], "联系邮箱")
+    linked = reidentify_saved_mails([unrelated, other, linked_mail, internal], BOUND, after, {})
+    check("save-email-links", linked["linked"] == 1 and linked["mails"][0]["lead_id"] == "L1")
+    check("save-email-other-stays", mail_kind(linked["mails"][1]) == "unrelated")
+    check("save-keeps-linked", linked["mails"][2]["lead_id"] == "L9" and mail_kind(linked["mails"][2]) == "customer")
+    check("save-keeps-internal", mail_kind(linked["mails"][3]) == "internal" and not linked["mails"][3].get("lead_id"))
+
+    archive = index_contact_emails([_customer(**{"邮箱": "buyer@clinic.com"})], "邮箱")
+    archived = reidentify_saved_mails([unrelated], BOUND, {}, archive)
+    check("save-archive-links", archived["linked"] == 1 and archived["mails"][0]["customer_id"] == "C1")
+
+
 def test_cleanup_and_skip():
     old_unrelated = _mail(record_id="old-u", time="2026-12-05 12:00:00", message_id="<old-u@clinic.com>")
     fresh_unrelated = _mail(record_id="new-u", time="2026-12-10 12:00:00", message_id="<new-u@clinic.com>")
@@ -209,5 +233,6 @@ if __name__ == "__main__":
     test_link_and_email()
     test_link_rejects()
     test_reidentify()
+    test_save_then_identify()
     test_cleanup_and_skip()
     print("ALL PASS")

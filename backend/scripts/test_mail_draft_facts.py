@@ -64,7 +64,8 @@ def test_inquiry_requires_text():
     try:
         prepare_draft(draft_type="inquiry", inquiry_text="  ")
     except DraftError as exc:
-        check("inquiry-400", exc.status == 400 and "请先填写客户沟通内容" in exc.message)
+        check("inquiry-400", exc.status == 400 and "请先填写客户沟通内容" not in exc.message)
+        check("inquiry-empty-letter", "来信正文为空" in exc.message)
         return
     raise SystemExit("FAIL inquiry-400")
 

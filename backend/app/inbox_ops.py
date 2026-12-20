@@ -1,4 +1,4 @@
-"""收件箱关联、重新识别和无关邮件清理。不连飞书，不连 IMAP，不发信。"""
+"""收件箱关联、保存后自动识别和无关邮件清理。不连飞书，不连 IMAP，不发信。"""
 
 from __future__ import annotations
 
@@ -207,6 +207,24 @@ def link_decision(
         "mark_reply": bool(reply and lead_id),
         "mail_status": "已回复" if reply else "已收件",
     }
+
+
+def reidentify_saved_mails(mails: list, address: str, lead_by_email: dict, cust_by_email: dict) -> dict:
+    """保存客户资料后识别一次。只改仍是无关的可见收件，已关联和内部邮件保持原样。"""
+    updated = []
+    processed = linked = 0
+    for mail in mails or []:
+        item = dict(mail or {})
+        plan = reidentify_decision(item, address, lead_by_email, cust_by_email)
+        if plan.get("process"):
+            processed += 1
+            if plan.get("linked"):
+                item["lead_id"] = plan.get("lead_id") or ""
+                item["customer_id"] = plan.get("customer_id") or ""
+                item["status"] = plan.get("mail_status") or "已收件"
+                linked += 1
+        updated.append(item)
+    return {"mails": updated, "processed": processed, "linked": linked}
 
 
 def reidentify_decision(mail: dict, address: str, lead_by_email: dict, cust_by_email: dict) -> dict:

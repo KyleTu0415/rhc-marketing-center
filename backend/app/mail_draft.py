@@ -82,7 +82,7 @@ def prepare_draft(
     if kind not in DRAFT_TYPES:
         raise DraftError("邮件类型无效")
     if kind == "inquiry" and not str(inquiry_text or "").strip():
-        raise DraftError("请先填写客户沟通内容")
+        raise DraftError("来信正文为空")
 
     today = today or datetime.now(TZ).date()
     missing: list[str] = []

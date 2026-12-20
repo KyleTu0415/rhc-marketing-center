@@ -747,11 +747,6 @@ function showAntibotGuide(opts){
                 <button type="button" class="mail-tab" data-type="followup" onclick="switchMailTab('followup')">跟进邮件</button>
                 <button type="button" class="mail-tab" data-type="quotation" onclick="switchMailTab('quotation')">报价发送</button>
               </div>
-              <div class="mail-rule" id="mail-rule"></div>
-            </div>
-            <div class="form-group" id="mail-inquiry-wrap">
-              <label for="mail-inquiry-text">客户沟通内容</label>
-              <textarea id="mail-inquiry-text" rows="4" placeholder="可粘贴来信、WhatsApp 或其他渠道的聊天内容。生成前必填。" style="width:100%;min-height:88px" oninput="syncMailPaneHeight()"></textarea>
             </div>
             <div class="form-group">
               <label>相关产品（可多选）</label>
@@ -809,7 +804,7 @@ function showAntibotGuide(opts){
     </div>
 
     <div class="card" style="margin-top:14px">
-      <div class="card-header"><h3>客户邮件 · 收件箱</h3><span style="display:inline-flex;gap:8px;align-items:center"><span class="card-sub" id="mail-inbox-sub">按当前账号绑定的邮箱同步近 30 天邮件</span><button type="button" class="btn btn-outline btn-sm" id="mail-reidentify-btn" onclick="reidentifyInbox()">重新识别</button><button type="button" class="btn btn-outline btn-sm" id="mail-sync-btn" onclick="syncInbox()">同步收件箱</button></span></div>
+      <div class="card-header"><h3>客户邮件 · 收件箱</h3><span style="display:inline-flex;gap:8px;align-items:center"><span class="card-sub" id="mail-inbox-sub">按当前账号绑定的邮箱同步近 30 天邮件</span><button type="button" class="btn btn-outline btn-sm" id="mail-sync-btn" onclick="syncInbox()">同步收件箱</button></span></div>
       <div class="card-body" id="mail-inbox-body">
         <div class="empty-state">
           <div class="es-icon"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="var(--color-primary)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg></div>
@@ -1390,9 +1385,6 @@ function switchMailTab(type){
   mailType=type;
   var tabs=document.querySelectorAll('#mail-tabs .mail-tab');
   for(var i=0;i<tabs.length;i++){tabs[i].className='mail-tab'+(tabs[i].getAttribute('data-type')===type?' active':'')}
-  document.getElementById('mail-rule').innerHTML='<strong>邮件内容生成规则：</strong>'+esc(MAIL_TYPES[type].rule);
-  var box=document.getElementById('mail-inquiry-wrap');
-  if(box)box.style.display=type==='inquiry'?'block':'none';
   syncMailPaneHeight();
 }
 function syncMailPaneHeight(){
@@ -1884,26 +1876,23 @@ function applyServerDraft(d){
   syncMailPaneHeight();
 }
 function generateMail(){
+  if(mailType==='inquiry'){
+    showToast('请从收件箱打开客户邮件，再生成回复草稿','error');
+    return;
+  }
   var ctx0=getMailCustomer();
   if(!ctx0.name){showToast('请先选择或输入客户','error');return}
-  if(mailType==='inquiry'){
-    var q=document.getElementById('mail-inquiry-text');
-    if(!q||!String(q.value||'').trim()){showToast('请先填写客户沟通内容','error');return}
-  }
   var btn=document.getElementById('btn-generate-mail');
   if(btn&&btn.disabled)return;
   setMailGenerating(true);
   pullMailRules().then(function(){ generateMailNow(ctx0); });
 }
 function generateMailNow(ctx0){
-  var inquiryEl=document.getElementById('mail-inquiry-text');
-  var inquiryText=inquiryEl?String(inquiryEl.value||'').trim():'';
-  if(mailType==='inquiry'&&!inquiryText){
+  if(mailType==='inquiry'){
     setMailGenerating(false);
-    showToast('请先填写客户沟通内容','error');
+    showToast('请从收件箱打开客户邮件，再生成回复草稿','error');
     return;
   }
-  if(mailType==='inquiry')checkNamedMailProducts(inquiryText);
   var models=getSelectedMailProducts().map(function(p){return p.model}).filter(Boolean);
   var leadId=(ctx0.lead&&ctx0.lead.record_id)?ctx0.lead.record_id:'';
   var styleText=getStylePromptText()||'';
@@ -1917,7 +1906,6 @@ function generateMailNow(ctx0){
       customer_name:ctx0.name||'',
       country:ctx0.country||'',
       product_models:models,
-      inquiry_text:inquiryText,
       style_text:styleText
     })
   }).then(function(r){
@@ -2664,6 +2652,7 @@ function saveLead(rid,btn){
       if(res.status===200&&res.data&&res.data.ok){
         showToast('线索已保存','success');
         delete leadEmailAdopted[rid];
+        paintIdentifyAfterSave(res.data, true);
         loadLeads();
       }else{
         if(btn){btn.disabled=false;btn.textContent='保存'}
@@ -2868,7 +2857,7 @@ function pullMailRules(){
       ['inquiry','development','followup','quotation'].forEach(function(k){
         if(rules[k]) MAIL_TYPES[k].rule=rules[k];
       });
-      if(document.getElementById('mail-rule')) switchMailTab(mailType);
+      switchMailTab(mailType);
     }).catch(function(){});
 }
 
@@ -3259,8 +3248,6 @@ function requestInboxReply(id, btn, confirmedPi){
     switchPage('mail', mailNav);
     switchMailTab('inquiry');
     fillInboxReplyParty(inboxMailById(id)||window.__piReplyMail);
-    var inquiryEl=document.getElementById('mail-inquiry-text');
-    if(inquiryEl)inquiryEl.value=data.inquiry_text||'';
     checkNamedMailProducts(data.inquiry_text||text);
     applyServerDraft(data);
     syncMailPaneHeight();
@@ -3328,7 +3315,7 @@ function linkInboxMail(btn, ev){
     .then(function(res){
       if(res.status===200&&res.data&&res.data.ok){
         showToast('已关联客户','success');
-        loadInbox();
+        paintIdentifyAfterSave(res.data, true);
         loadCustomers();
         if(typeof loadMyCustomers==='function')loadMyCustomers(true);
       }else{
@@ -3336,23 +3323,17 @@ function linkInboxMail(btn, ev){
       }
     }).catch(function(){showToast('关联失败：网络异常','error')});
 }
-function reidentifyInbox(){
-  var btn=document.getElementById('mail-reidentify-btn');
-  if(btn){btn.disabled=true;btn.textContent='识别中…'}
-  fetch('/api/mails/reidentify',{method:'POST',headers:authHeaders()})
-    .then(function(r){return r.json().then(function(d){return {status:r.status,data:d||{}}})})
-    .then(function(res){
-      if(btn){btn.disabled=false;btn.textContent='重新识别'}
-      if(res.status===200&&res.data&&res.data.ok){
-        showToast('重新识别了 '+(res.data.processed!=null?res.data.processed:0)+' 封，其中新关联了 '+(res.data.linked!=null?res.data.linked:0)+' 封','success');
-        loadInbox();
-      }else{
-        showToast((res.data&&res.data.message)||'重新识别失败','error');
-      }
-    }).catch(function(){
-      if(btn){btn.disabled=false;btn.textContent='重新识别'}
-      showToast('重新识别失败：网络异常','error');
-    });
+function paintIdentifyAfterSave(data, hadSuccessToast){
+  data=data||{};
+  var linked=Number(data.linked||0);
+  var delay=hadSuccessToast?1600:0;
+  function later(fn){if(delay)setTimeout(fn,delay);else fn()}
+  if(data.identify_ok===false){
+    later(function(){showToast('客户资料已保存，邮件识别失败，请稍后同步收件箱','error')});
+  }else if(linked>0){
+    later(function(){showToast('已关联 '+linked+' 封客户邮件','success')});
+  }
+  if(typeof loadInbox==='function')loadInbox();
 }
 function syncInbox(){
   var btn=document.getElementById('mail-sync-btn');
@@ -5062,6 +5043,7 @@ function saveContactEdit(raw, originals, btn){
         else delete raw[k];
       });
       repaintContact(raw);
+      paintIdentifyAfterSave(res.data, false);
     }).catch(function(){
       btn.disabled=false;
       btn.classList.remove('btn-settled');

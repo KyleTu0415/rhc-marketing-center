@@ -1865,7 +1865,10 @@ async def api_leads_update(record_id: str, req: LeadUpdateRequest, request: Requ
                     customer_created = created
             except Exception as ce:
                 print(f"[leads] 转客户自动建档失败（不阻断状态更新）{record_id}: {ce}")
-        return {"ok": True, "customer_created": customer_created}
+        payload = {"ok": True, "customer_created": customer_created}
+        if req.email is not None or fields.get("状态") == "已转客户":
+            payload.update(_identify_after_customer_save(user_info))
+        return payload
     except Exception as e:
         print(f"[leads] 更新线索失败（{record_id}）: {e}")
         return JSONResponse({"ok": False, "message": f"更新线索失败：飞书线索服务暂时不可用（{e}）"},
@@ -3276,7 +3279,9 @@ async def api_customers_create(req: CustomerUpsertRequest, request: Request):
         if req.source_lead:
             fields["来源线索"] = req.source_lead.strip()
         rec = business.create_customer(fields)
-        return {"ok": True, "customer": rec}
+        payload = {"ok": True, "customer": rec}
+        payload.update(_identify_after_customer_save(user_info))
+        return payload
     except Exception as e:
         print(f"[customers] 新建失败: {e}")
         return JSONResponse({"ok": False, "message": f"客户档案创建失败：{e}"}, status_code=502)
@@ -3331,10 +3336,28 @@ async def api_customers_update(record_id: str, req: CustomerUpsertRequest, reque
         if not fields:
             return {"ok": True, "message": "无需要更新的内容"}
         business.update_customer(record_id, fields)
-        return {"ok": True}
+        payload = {"ok": True}
+        payload.update(_identify_after_customer_save(user_info))
+        return payload
     except Exception as e:
         print(f"[customers] 更新失败（{record_id}）: {e}")
         return JSONResponse({"ok": False, "message": f"客户档案更新失败：{e}"}, status_code=502)
+
+
+def _identify_after_customer_save(user_info) -> dict:
+    """保存客户资料后识别一次可见的无关收件。识别失败不回滚已经保存的资料。"""
+    try:
+        from app import business
+        address = str(_login_account(user_info).get("email_address") or "").strip()
+        result = business.reidentify_visible_mails(address)
+        return {
+            "identify_ok": True,
+            "linked": int(result.get("linked") or 0),
+            "processed": int(result.get("processed") or 0),
+        }
+    except Exception as e:
+        print(f"[mails] 保存后邮件识别失败: {type(e).__name__}")
+        return {"identify_ok": False, "linked": 0, "processed": 0}
 
 
 def _login_account(user_info) -> dict:
@@ -3502,20 +3525,15 @@ async def api_mails_draft(req: MailDraftRequest, request: Request):
     try:
         if kind not in ("inquiry", "development", "followup", "quotation"):
             raise DraftError("邮件类型无效")
-        if kind == "inquiry" and not (req.inquiry_text or "").strip():
-            raise DraftError("请先填写客户沟通内容")
+        if kind == "inquiry":
+            raise DraftError("请从收件箱打开客户邮件，再生成回复草稿")
         from app import business
-        from app.mail_draft import models_named_in_text
         products = []
-        if req.product_models or kind == "inquiry":
+        if req.product_models:
             payload = await api_products_list()
             if isinstance(payload, dict):
                 products = payload.get("items") or []
         selected_models = list(req.product_models or [])
-        if kind == "inquiry":
-            for model in models_named_in_text(req.inquiry_text or "", products):
-                if model not in selected_models:
-                    selected_models.append(model)
         orders = business.fetch_pi() if kind == "quotation" else []
         outreach = _draft_outreach_rows(lead_id) if kind == "followup" and lead_id else []
         sent_mails = business.fetch_mails(lead_id=lead_id) if kind == "followup" and lead_id else []
@@ -3523,14 +3541,13 @@ async def api_mails_draft(req: MailDraftRequest, request: Request):
         rule_text = ""
         if isinstance(loaded, dict):
             rule_text = str(((loaded.get("rules") or {}).get(kind)) or "")
-        knowledge = _published_knowledge_rows() if kind == "inquiry" else []
         plan = prepare_draft(
             draft_type=kind,
             customer_name=req.customer_name or "",
             country=req.country or "",
             product_models=selected_models,
             products=products,
-            inquiry_text=req.inquiry_text or "",
+            inquiry_text="",
             style_text=req.style_text or "",
             rule_text=rule_text,
             orders=orders,
@@ -3538,7 +3555,6 @@ async def api_mails_draft(req: MailDraftRequest, request: Request):
             outreach=outreach,
             mails=sent_mails,
             lead_id=lead_id,
-            knowledge=knowledge,
         )
         api_key = os.getenv("OPENAI_API_KEY", "").strip()
         base_url = os.getenv("OPENAI_BASE_URL", "").strip().rstrip("/")
@@ -3550,14 +3566,10 @@ async def api_mails_draft(req: MailDraftRequest, request: Request):
             timeout=60,
         )
         written = apply_model_text(raw, plan["facts"])
-        from app.mail_draft import finalize_reply_body
-        body = written["body"]
-        if kind == "inquiry":
-            body = finalize_reply_body(plan, written["body"])
         return {
             "ok": True,
             "subject": written["subject"],
-            "body": body,
+            "body": written["body"],
             "missing": plan["missing"],
             "facts": plan["facts"],
         }
@@ -3847,7 +3859,9 @@ async def api_mails_link(req: MailLinkRequest, request: Request):
         })
         if plan.get("mark_reply") and plan.get("lead_id"):
             apply_lead_reply(plan["lead_id"])
-        return {"ok": True, "lead_id": plan.get("lead_id") or "", "customer_id": plan.get("customer_id") or ""}
+        payload = {"ok": True, "lead_id": plan.get("lead_id") or "", "customer_id": plan.get("customer_id") or ""}
+        payload.update(_identify_after_customer_save(user_info))
+        return payload
     except Exception as e:
         print(f"[mails] 关联客户失败: {e}")
         return JSONResponse({"ok": False, "message": f"关联失败：{e}"}, status_code=502)
