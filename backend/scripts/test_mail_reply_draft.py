@@ -13,10 +13,13 @@ from app.mail_draft import (  # noqa: E402
     pdf_plain_text,
     pi_amount_total,
     prefer_reply_party,
+    normalize_pi,
+    pi_line_amount,
     prepare_pi_draft,
     prepare_reply_draft,
     render_confirmed_pi,
     render_confirmed_pi_pdf,
+    usd_amount_words,
 )
 
 V5 = {
@@ -182,28 +185,56 @@ def test_knowledge_and_pi():
 
     draft = prepare_pi_draft(
         customer_name="Acme Vet",
+        contact_person="Ann",
         models=["V5 Plus"],
         products=[V5],
         knowledge=[],
         pi_no="PI-1",
+        invoice_date="21 Dec 2026",
     )
     check("pi-blank-price", draft["lines"][0]["unit_price"] == "" and draft["lines"][0]["amount"] == "")
+    check("pi-draft-defaults", draft["shipping_term"] == "FOB" and draft["payment_terms"] == "100% advance payment by TT")
+    check("pi-draft-contact", draft["company"] == "Acme Vet" and draft["contact_person"] == "Ann" and draft["address"] == "")
+    check("pi-draft-currency", draft["currency"] == "USD" and "warranty" not in draft and "validity" not in draft)
     confirmed = {
         "pi_no": "PI-1",
+        "company": "Acme Vet",
         "customer_name": "Acme Vet",
-        "currency": "USD",
-        "payment": "",
-        "trade_terms": "",
-        "lead_time": "",
-        "warranty": "",
-        "validity": "15 days",
-        "note": "Sales confirmed",
-        "lines": [{"model": "V5 Plus", "qty": "2", "unit_price": "1800", "amount": "3600"}],
+        "contact_person": "Ann",
+        "invoice_date": "21 Dec 2026",
+        "shipping_term": "FOB",
+        "payment_terms": "100% advance payment by TT",
+        "deliver_to": "The Same as INVOICE TO",
+        "freight_cost": "",
+        "font_size": "12",
+        "lines": [
+            {"model": "V5 Plus", "qty": "2", "unit_price": "1800"},
+            {"model": "M800", "qty": "1", "unit_price": "200"},
+            {"model": "X35VET", "qty": "3", "unit_price": "100"},
+            {"model": "SA Series", "qty": "1", "unit_price": "50"},
+        ],
     }
+    normalized = normalize_pi(confirmed)
     text = render_confirmed_pi(confirmed)
     pdf = render_confirmed_pi_pdf(confirmed)
-    check("pi-file-confirmed", "unit 1800" in text and "amount 3600" in text and "qty 2" in text)
-    check("pi-pdf-confirmed", pdf.startswith(b"%PDF") and pdf_plain_text(pdf) == text)
+    check("pi-line-amount", pi_line_amount("2", "1800") == "3600" and pi_line_amount("x", "1800") == "")
+    check("pi-subtotal-all-lines", normalized["subtotal"] == "4150" and normalized["grand_total"] == "4150")
+    check("pi-freight-blank-zero", normalize_pi({**confirmed, "freight_cost": ""})["grand_total"] == "4150")
+    check("pi-freight-added", normalize_pi({**confirmed, "freight_cost": "50"})["grand_total"] == "4200")
+    check("pi-amount-words", usd_amount_words("4150") == "FOUR THOUSAND ONE HUNDRED FIFTY")
+    check("pi-file-confirmed", "Invoice No: PI-1" in text and "unit 1800" in text and "amount 3600" in text and "qty 2" in text)
+    check("pi-file-template", "Unit Price (USD)" in text and "Signature" in text and "CHINA CITIC BANK" in text)
+    check("pi-pdf-confirmed", pdf.startswith(b"%PDF") and b"/Helvetica" not in pdf)
+    multi = dict(confirmed)
+    multi["lines"] = [
+        {"model": "V5 Plus row %s extra description text for wrap" % (i + 1), "qty": "1", "unit_price": "100"}
+        for i in range(12)
+    ]
+    multi_pdf = render_confirmed_pi_pdf(multi)
+    check(
+        "pi-pdf-multipage",
+        multi_pdf.startswith(b"%PDF") and b"/Helvetica" not in multi_pdf and multi_pdf.count(b"/Type /Page") >= 2,
+    )
     check("pi-file-not-draft", "unit \n" not in text and draft["lines"][0]["unit_price"] not in ("1800",))
     check("pi-amount-sum", pi_amount_total([{"amount": "100"}, {"amount": "200"}, {"amount": ""}]) == "300")
     check("pi-amount-blank", pi_amount_total([{"amount": ""}, {"amount": ""}]) == "")
@@ -211,7 +242,7 @@ def test_knowledge_and_pi():
         mail=_mail(body=asked),
         products=[V5],
         customer_name="Acme Vet",
-        confirmed_pi={"pi_no": "PI-1", "amount": "3600", "currency": "USD", "validity": "15 days", "payment": "T/T"},
+        confirmed_pi={"pi_no": "PI-1", "amount": "3600", "currency": "USD", "validity": "", "payment": "T/T"},
         is_claimer=True,
     )
     check("pi-mail-confirmed", "PI number: PI-1" in priced["body"] and "Amount: 3600" in priced["body"])

@@ -1085,15 +1085,168 @@ def prepare_reply_draft(
     return plan
 
 
+PI_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+PI_DEFAULTS = {
+    "shipping_term": "FOB",
+    "payment_terms": "100% advance payment by TT",
+    "deliver_to": "The Same as INVOICE TO",
+    "delivery_time": "10 working days after receipt of payment",
+    "ship_via": "By Air",
+    "departure_port": "China Port",
+}
+
+
+def pi_invoice_date(today: date | None = None) -> str:
+    day = today or datetime.now(TZ).date()
+    return f"{day.day} {PI_MONTHS[day.month - 1]} {day.year}"
+
+
+def _pi_number(value) -> float | None:
+    text = str(value or "").strip().replace(",", "")
+    if not text:
+        return None
+    try:
+        return float(text)
+    except ValueError:
+        return None
+
+
+def _fmt_pi_amount(value: float) -> str:
+    if value == int(value):
+        return str(int(value))
+    return ("%.2f" % value).rstrip("0").rstrip(".")
+
+
+def pi_line_amount(qty, unit_price) -> str:
+    quantity = _pi_number(qty)
+    price = _pi_number(unit_price)
+    if quantity is None or price is None:
+        return ""
+    return _fmt_pi_amount(quantity * price)
+
+
+def _under_thousand_words(number: int) -> str:
+    ones = (
+        "", "ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT", "NINE",
+        "TEN", "ELEVEN", "TWELVE", "THIRTEEN", "FOURTEEN", "FIFTEEN", "SIXTEEN",
+        "SEVENTEEN", "EIGHTEEN", "NINETEEN",
+    )
+    tens = ("", "", "TWENTY", "THIRTY", "FORTY", "FIFTY", "SIXTY", "SEVENTY", "EIGHTY", "NINETY")
+    parts = []
+    hundred, rest = divmod(number, 100)
+    if hundred:
+        parts.append(ones[hundred] + " HUNDRED")
+    if rest >= 20:
+        ten, one = divmod(rest, 10)
+        parts.append(tens[ten] + ((" " + ones[one]) if one else ""))
+    elif rest:
+        parts.append(ones[rest])
+    return " ".join(parts)
+
+
+def usd_amount_words(amount) -> str:
+    number = _pi_number(amount)
+    if number is None:
+        return ""
+    negative = number < 0
+    number = abs(number)
+    dollars = int(number)
+    cents = int(round((number - dollars) * 100))
+    if cents == 100:
+        dollars += 1
+        cents = 0
+    scales = ("", "THOUSAND", "MILLION", "BILLION")
+    chunks = []
+    remaining = dollars
+    scale = 0
+    if remaining == 0:
+        chunks.append("ZERO")
+    while remaining and scale < len(scales):
+        remaining, chunk = divmod(remaining, 1000)
+        if chunk:
+            words = _under_thousand_words(chunk)
+            if scales[scale]:
+                words += " " + scales[scale]
+            chunks.append(words)
+        scale += 1
+    text = " ".join(reversed(chunks))
+    if cents:
+        text += f" AND {cents:02d}/100"
+    if negative:
+        text = "MINUS " + text
+    return text
+
+
+def normalize_pi(data: dict | None) -> dict:
+    """按确认内容重算行金额、小计、总额和大写金额。币种固定 USD。"""
+    raw = dict(data or {})
+    lines = []
+    subtotal = 0.0
+    seen = False
+    for item in raw.get("lines") or []:
+        row = dict(item or {}) if isinstance(item, dict) else {}
+        model = str(row.get("description") or row.get("model") or "").strip()
+        amount = pi_line_amount(row.get("qty"), row.get("unit_price"))
+        row["model"] = model
+        row["description"] = model
+        row["qty"] = str(row.get("qty") or "").strip()
+        row["unit_price"] = str(row.get("unit_price") or "").strip()
+        row["amount"] = amount
+        if amount:
+            subtotal += float(amount)
+            seen = True
+        lines.append(row)
+    if not lines:
+        lines = [{"model": "", "description": "", "qty": "", "unit_price": "", "amount": ""}]
+    freight_raw = str(raw.get("freight_cost") or "").strip()
+    freight_num = _pi_number(freight_raw)
+    freight_for_total = freight_num if freight_num is not None else 0.0
+    if seen or freight_num is not None:
+        grand = _fmt_pi_amount((subtotal if seen else 0.0) + freight_for_total)
+    else:
+        grand = ""
+    company = str(raw.get("company") or raw.get("customer_name") or "").strip()
+    normalized = {
+        "pi_no": str(raw.get("pi_no") or raw.get("invoice_no") or "").strip(),
+        "invoice_no": str(raw.get("pi_no") or raw.get("invoice_no") or "").strip(),
+        "customer_name": company,
+        "company": company,
+        "address": str(raw.get("address") or "").strip(),
+        "contact_person": str(raw.get("contact_person") or "").strip(),
+        "tel": str(raw.get("tel") or "").strip(),
+        "cell": str(raw.get("cell") or "").strip(),
+        "po_no": str(raw.get("po_no") or "").strip(),
+        "invoice_date": str(raw.get("invoice_date") or "").strip(),
+        "shipping_term": str(raw.get("shipping_term") or "").strip(),
+        "payment_terms": str(raw.get("payment_terms") or "").strip(),
+        "deliver_to": str(raw.get("deliver_to") or "").strip(),
+        "delivery_time": str(raw.get("delivery_time") or "").strip(),
+        "ship_via": str(raw.get("ship_via") or "").strip(),
+        "departure_port": str(raw.get("departure_port") or "").strip(),
+        "destination_port": str(raw.get("destination_port") or "").strip(),
+        "freight_cost": freight_raw if freight_num is not None or freight_raw == "" else freight_raw,
+        "currency": "USD",
+        "font_size": str(raw.get("font_size") or "12").strip() or "12",
+        "lines": lines,
+        "subtotal": _fmt_pi_amount(subtotal) if seen else "",
+        "grand_total": grand,
+        "amount": grand,
+        "amount_words": usd_amount_words(grand) if grand else "",
+    }
+    return normalized
+
+
 def prepare_pi_draft(
     *,
     customer_name: str = "",
+    contact_person: str = "",
     models: list | None = None,
     products: list | None = None,
     knowledge: list | None = None,
     pi_no: str = "",
+    invoice_date: str = "",
 ) -> dict:
-    """PI 起草。没有已确认单价时，单价和金额留空。"""
+    """PI 起草。带入模板默认条款。没有已确认单价时，单价和金额留空。"""
     selected_models = [str(model or "").strip() for model in (models or []) if str(model or "").strip()]
     lines = []
     for model in selected_models:
@@ -1103,52 +1256,49 @@ def prepare_pi_draft(
             [{"product_model": str(product.get("product_model") or product.get("model") or model)}],
         )
         unit = _explicit_unit_price(product, linked)
+        name = str(product.get("product_name") or product.get("name") or model).strip() or model
+        if name == model or name.lower().startswith(model.lower()):
+            description = name
+        else:
+            description = f"{model} {name}"
         lines.append({
-            "model": model,
-            "name": str(product.get("product_name") or product.get("name") or model).strip() or model,
+            "model": description,
+            "description": description,
+            "name": name,
             "qty": "1",
             "unit_price": unit,
             "amount": unit if unit else "",
         })
-    return {
+    draft = {
         "pi_no": str(pi_no or "").strip(),
+        "invoice_no": str(pi_no or "").strip(),
         "customer_name": str(customer_name or "").strip(),
-        "currency": "",
-        "payment": "",
-        "trade_terms": "",
-        "lead_time": "",
-        "warranty": "",
-        "validity": "",
-        "note": "",
+        "company": str(customer_name or "").strip(),
+        "address": "",
+        "contact_person": str(contact_person or "").strip(),
+        "tel": "",
+        "cell": "",
+        "po_no": "",
+        "invoice_date": str(invoice_date or "").strip() or pi_invoice_date(),
+        "destination_port": "",
+        "freight_cost": "",
+        "currency": "USD",
+        "font_size": "12",
         "lines": lines,
+        **PI_DEFAULTS,
     }
+    return normalize_pi(draft)
 
 
 def apply_pi_model(draft: dict, model_data: dict | None) -> dict:
-    """模型可以补客户和备注。价格、付款、交期只保留起草时已有的依据。"""
-    base = dict(draft or {})
+    """模型只允许整理客户名称。价格、付款、交期、港口和运费保持起草结果。"""
+    base = normalize_pi(draft)
     incoming = model_data if isinstance(model_data, dict) else {}
-    for key in ("customer_name", "note"):
-        shown = str(incoming.get(key) or "").strip()
-        if shown:
-            base[key] = shown
-    for key in ("currency", "payment", "trade_terms", "lead_time", "warranty", "validity"):
-        if not str(base.get(key) or "").strip():
-            base[key] = ""
-    lines = []
-    source_lines = base.get("lines") or []
-    model_lines = incoming.get("lines") if isinstance(incoming.get("lines"), list) else []
-    for index, item in enumerate(source_lines):
-        row = dict(item or {})
-        extra = model_lines[index] if index < len(model_lines) and isinstance(model_lines[index], dict) else {}
-        qty = str(extra.get("qty") or row.get("qty") or "1").strip() or "1"
-        row["qty"] = qty
-        if not str(row.get("unit_price") or "").strip():
-            row["unit_price"] = ""
-            row["amount"] = ""
-        lines.append(row)
-    base["lines"] = lines
-    return base
+    shown = str(incoming.get("customer_name") or incoming.get("company") or "").strip()
+    if shown:
+        base["customer_name"] = shown
+        base["company"] = shown
+    return normalize_pi(base)
 
 
 def pi_amount_total(lines: list | None) -> str:
@@ -1160,6 +1310,8 @@ def pi_amount_total(lines: list | None) -> str:
             continue
         raw = str(item.get("amount") or "").strip()
         if not raw:
+            raw = pi_line_amount(item.get("qty"), item.get("unit_price"))
+        if not raw:
             continue
         try:
             total += float(raw)
@@ -1168,30 +1320,34 @@ def pi_amount_total(lines: list | None) -> str:
         seen = True
     if not seen:
         return ""
-    if total == int(total):
-        return str(int(total))
-    return ("%.2f" % total).rstrip("0").rstrip(".")
+    return _fmt_pi_amount(total)
 
 
 def render_confirmed_pi(confirmed: dict) -> str:
     """下载文件只使用销售确认后的字段。"""
-    data = confirmed or {}
+    data = normalize_pi(confirmed)
     lines = [
-        "PROFORMA INVOICE",
-        "PI number: " + str(data.get("pi_no") or ""),
-        "Customer: " + str(data.get("customer_name") or ""),
-        "Currency: " + str(data.get("currency") or ""),
-        "Payment: " + str(data.get("payment") or ""),
-        "Trade terms: " + str(data.get("trade_terms") or ""),
-        "Lead time: " + str(data.get("lead_time") or ""),
-        "Warranty: " + str(data.get("warranty") or ""),
-        "Validity: " + str(data.get("validity") or ""),
-        "Note: " + str(data.get("note") or ""),
+        "Proforma Invoice",
+        "Company: " + data["company"],
+        "Address: " + data["address"],
+        "Contact Person: " + data["contact_person"],
+        "Tel: " + data["tel"],
+        "Cell: " + data["cell"],
+        "PO No: " + data["po_no"],
+        "Invoice No: " + data["pi_no"],
+        "Invoice Date: " + data["invoice_date"],
+        "Shipping Term: " + data["shipping_term"],
+        "Payment Terms: " + data["payment_terms"],
+        "DELIVER TO: " + data["deliver_to"],
+        "Delivery Time: " + data["delivery_time"],
+        "Ship Via: " + data["ship_via"],
+        "Departure Port: " + data["departure_port"],
+        "Destination Port: " + data["destination_port"],
+        "Unit Price (USD)",
+        "Signature",
         "Lines:",
     ]
     for item in data.get("lines") or []:
-        if not isinstance(item, dict):
-            continue
         lines.append(
             " | ".join((
                 str(item.get("model") or ""),
@@ -1200,13 +1356,21 @@ def render_confirmed_pi(confirmed: dict) -> str:
                 "amount " + str(item.get("amount") or ""),
             ))
         )
+    lines.extend((
+        "Sub-Total: " + data["subtotal"],
+        "Freight Cost: " + data["freight_cost"],
+        "Grand Total US$: " + data["grand_total"],
+        "TOTAL AMOUNT: SAY US DOLLARS " + data["amount_words"] + " ONLY.",
+        "Beneficiary's Bank: CHINA CITIC BANK",
+        "SWIFT CODE: CIBKCNBJ100",
+    ))
     return "\n".join(lines)
 
 
 def render_confirmed_pi_pdf(confirmed: dict) -> bytes:
-    """PDF 只写入销售确认后的字段。未确认字段保持空白。"""
-    text = render_confirmed_pi(confirmed)
-    return _simple_pdf(text)
+    """按模板版式生成 PDF。只使用销售确认后的内容和调整后的字号。"""
+    from app.pi_pdf import render_pi_template_pdf
+    return render_pi_template_pdf(normalize_pi(confirmed))
 
 
 def pdf_plain_text(pdf: bytes) -> str:

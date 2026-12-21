@@ -3159,20 +3159,37 @@ class MailReplyDraftRequest(BaseModel):
 
 class PiDraftRequest(BaseModel):
     customer_name: str = ""
+    contact_person: str = ""
     models: Optional[List[str]] = None
     pi_no: str = ""
+    invoice_date: str = ""
 
 
 class PiFileRequest(BaseModel):
     pi_no: str = ""
+    invoice_no: str = ""
     customer_name: str = ""
-    currency: str = ""
-    payment: str = ""
-    trade_terms: str = ""
-    lead_time: str = ""
-    warranty: str = ""
-    validity: str = ""
-    note: str = ""
+    company: str = ""
+    address: str = ""
+    contact_person: str = ""
+    tel: str = ""
+    cell: str = ""
+    po_no: str = ""
+    invoice_date: str = ""
+    shipping_term: str = ""
+    payment_terms: str = ""
+    deliver_to: str = ""
+    delivery_time: str = ""
+    ship_via: str = ""
+    departure_port: str = ""
+    destination_port: str = ""
+    freight_cost: str = ""
+    currency: str = "USD"
+    font_size: str = "12"
+    subtotal: str = ""
+    grand_total: str = ""
+    amount: str = ""
+    amount_words: str = ""
     lines: Optional[List[Dict[str, Any]]] = None
 
 
@@ -3917,10 +3934,12 @@ async def api_pi_draft(req: PiDraftRequest, request: Request):
     products = payload.get("items") or [] if isinstance(payload, dict) else []
     draft = prepare_pi_draft(
         customer_name=req.customer_name or "",
+        contact_person=req.contact_person or "",
         models=list(req.models or []),
         products=products,
         knowledge=_published_knowledge_rows(),
         pi_no=req.pi_no or "",
+        invoice_date=req.invoice_date or "",
     )
     api_key = os.getenv("OPENAI_API_KEY", "").strip()
     base_url = os.getenv("OPENAI_BASE_URL", "").strip().rstrip("/")
@@ -3928,9 +3947,9 @@ async def api_pi_draft(req: PiDraftRequest, request: Request):
     if api_key and base_url and model:
         prompt = (
             "根据下面的 PI 起草结果输出 JSON。"
-            "可以整理客户名称和备注。"
-            "没有依据时，单价、金额、币种、付款方式、贸易术语、交期、质保和有效期必须留空。"
-            "不要编造价格、折扣、付款比例或交期。\n"
+            "只允许整理客户名称。"
+            "不要编造价格、付款、交期、港口或运费。"
+            "没有依据的单价和金额必须留空。\n"
             + json.dumps(draft, ensure_ascii=False)
         )
         try:
@@ -3960,8 +3979,9 @@ async def api_pi_file(req: PiFileRequest, request: Request):
         return blocked
     from app.mail_draft import render_confirmed_pi_pdf
     from fastapi.responses import Response
-    pdf = render_confirmed_pi_pdf(req.dict() if hasattr(req, "dict") else req.model_dump())
-    filename = (req.pi_no or "PI").strip() or "PI"
+    payload = req.dict() if hasattr(req, "dict") else req.model_dump()
+    pdf = render_confirmed_pi_pdf(payload)
+    filename = (req.pi_no or req.invoice_no or "PI").strip() or "PI"
     return Response(
         content=pdf,
         media_type="application/pdf",
