@@ -63,19 +63,15 @@ PRODUCT_FIELD_MAP = {
     "certifications": "certifications",
 }
 FIXED_LOGOS = (
-    {"key": "fixed-0", "name": "RHC 主Logo（透明底）", "url": "https://iili.io/CZ0tVNn.png"},
-    {"key": "fixed-1", "name": "RHC 圆形头像", "url": "https://iili.io/CthILR2.jpg"},
-    {"key": "fixed-2", "name": "RHC 主Logo（白底）", "url": "https://iili.io/CZ19Hcx.jpg"},
+    {"key": "fixed-0", "name": "RHC 主Logo（透明底）", "url": "assets/rhc-logo-full.png", "local": "rhc-logo-full.png"},
+    {"key": "fixed-1", "name": "RHC 圆形头像", "url": "assets/rhc-logo-mark.png", "local": "rhc-logo-mark.png"},
+    {"key": "fixed-2", "name": "RHC 主Logo（白底）", "url": "assets/rhc-logo-full.png", "local": "rhc-logo-full.png"},
     {"key": "fixed-3", "name": "RHC 横版", "url": "assets/rhc-logo-full.png", "local": "rhc-logo-full.png"},
     {"key": "fixed-4", "name": "RHC 标", "url": "assets/rhc-logo-mark.png", "local": "rhc-logo-mark.png"},
 )
 FIXED_LOGO_KEYS = tuple(item["key"] for item in FIXED_LOGOS)
 MEDIA_PREFIX = "/api/knowledge/media/"
-ALLOWED_FIXED_LOGO_URLS = (
-    "https://iili.io/CZ0tVNn.png",
-    "https://iili.io/CthILR2.jpg",
-    "https://iili.io/CZ19Hcx.jpg",
-)
+ALLOWED_FIXED_LOGO_URLS = ()
 ALLOWED_LOCAL_LOGOS = ("rhc-logo-full.png", "rhc-logo-mark.png")
 
 

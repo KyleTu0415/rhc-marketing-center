@@ -331,17 +331,18 @@ def test_download_permissions():
     linked_promo["附件"] = []
     assert _raises(lambda: plan_promo_download(linked_promo), "文件暂时无法下载").status == 502
     assert download_guard(_user("Sales_002", "sales"), "宣传素材") is True
-    assert ALLOWED_FIXED_LOGO_URLS == (
-        "https://iili.io/CZ0tVNn.png",
-        "https://iili.io/CthILR2.jpg",
-        "https://iili.io/CZ19Hcx.jpg",
-    )
-    for url in ALLOWED_FIXED_LOGO_URLS:
-        assert external_download_allowed(url) is True
+    assert ALLOWED_FIXED_LOGO_URLS == ()
     assert external_download_allowed("https://evil.example/logo.png") is False
-    assert external_download_allowed("https://iili.io/CZ0tVNn.png?x=1") is False
+    assert external_download_allowed("https://iili.io/CZ0tVNn.png") is False
+    assert external_download_allowed("https://iili.io/CthILR2.jpg") is False
+    assert external_download_allowed("https://iili.io/CZ19Hcx.jpg") is False
+    assert external_download_allowed("https://iili.io/CtTySJ2.png") is False
     fixed = plan_logo_download("fixed-0", [])
-    assert fixed == {"source": "fixed", "url": "https://iili.io/CZ0tVNn.png", "name": "RHC 主Logo（透明底）"}
+    assert fixed == {"source": "local", "filename": "rhc-logo-full.png", "name": "RHC 主Logo（透明底）"}
+    avatar = plan_logo_download("fixed-1", [])
+    assert avatar == {"source": "local", "filename": "rhc-logo-mark.png", "name": "RHC 圆形头像"}
+    white = plan_logo_download("fixed-2", [])
+    assert white == {"source": "local", "filename": "rhc-logo-full.png", "name": "RHC 主Logo（白底）"}
     local = plan_logo_download("fixed-3", [])
     assert local["source"] == "local" and local["filename"] == "rhc-logo-full.png"
 
