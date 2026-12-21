@@ -196,10 +196,10 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 .pi-table td,.pi-items th,.pi-items td,.pi-pay td{border:1px solid #222;padding:4px 6px;vertical-align:middle;overflow:hidden;box-sizing:border-box}
 .pi-bar{background:#d9d9d9;font-weight:700;text-align:left}
 .pi-lab{background:#d9d9d9;font-weight:700;white-space:nowrap;width:124px;text-align:left;vertical-align:middle}
-.pi-val{background:#fff;width:168px;vertical-align:middle}
+.pi-val{background:#fff;width:268px;vertical-align:middle}
 .pi-party{width:auto;background:#fff;vertical-align:middle}
 .pi-table col.pi-lab{width:124px}
-.pi-table col.pi-val{width:168px}
+.pi-table col.pi-val{width:268px}
 .pi-party-line{display:grid;grid-template-columns:118px 1fr;gap:4px;align-items:center;margin:0 0 4px}
 .pi-party-line:last-child{margin-bottom:0}
 .pi-party-lab{font-weight:700;white-space:nowrap}
@@ -208,10 +208,10 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 .pi-items{margin-top:0}
 .pi-items th{font-weight:700;text-align:center;background:#d9d9d9;vertical-align:middle}
 .pi-items th.pi-bar{text-align:left}
-.pi-items .pi-col-no,.pi-items col.pi-col-no{width:24px;text-align:center;padding:1px}
-.pi-items .pi-col-qty,.pi-items col.pi-col-qty{width:55px}
-.pi-items .pi-col-unit,.pi-items col.pi-col-unit{width:108px}
-.pi-items .pi-col-amt,.pi-items col.pi-col-amt{width:70px}
+.pi-items .pi-col-no,.pi-items col.pi-col-no{width:36px;text-align:center;padding:1px}
+.pi-items .pi-col-qty,.pi-items col.pi-col-qty{width:72px}
+.pi-items .pi-col-unit,.pi-items col.pi-col-unit{width:120px}
+.pi-items .pi-col-amt,.pi-items col.pi-col-amt{width:84px}
 .pi-items td.pi-col-qty,.pi-items td.pi-col-unit,.pi-items td.pi-col-amt,.pi-items td.pi-col-no{text-align:center}
 .pi-row-index{display:flex;align-items:center;justify-content:center;width:100%;min-height:24px;border:none;background:transparent;cursor:pointer;font:inherit;color:inherit;padding:0}
 .pi-row-minus{display:none;font-weight:700}
@@ -1988,8 +1988,19 @@ function piDefaults(){
     deliver_to:'The Same as INVOICE TO',
     delivery_time:'10 working days after receipt of payment',
     ship_via:'By Air',
-    departure_port:'China Port'
+    departure_port:'China Port',
+    beneficiary_bank:'CHINA CITIC BANK',
+    beneficiary_bank_address:'China CITIC Bank H.0.General Banking,Beijing, China',
+    beneficiary_swift:'CIBKCNBJ100',
+    beneficiary_account:'A/C No.: 8110701014202067410',
+    beneficiary_name:'Beijing Real Healthcare Medical Equipment Co.,Ltd',
+    beneficiary_address:'Room 401, 4th Floor, Building 2, No. 3 Yard, Hongda South Road, Beijing Economic-Technological Development Area, Beijing, China'
   };
+}
+function piPaymentValue(data, key){
+  var defaults=piDefaults();
+  if(data&&Object.prototype.hasOwnProperty.call(data, key))return String(data[key]||'');
+  return defaults[key]||'';
 }
 function padPiLines(lines){
   var rows=(lines||[]).slice();
@@ -2168,13 +2179,13 @@ function renderPiEditor(draft){
         piMetaRow('Invoice No:', piAreaField('pi-no', data.pi_no, 1))+
         piMetaRow('Invoice Date:', piAreaField('pi-date', data.invoice_date, 1))+
         piMetaRow('Shipping Term:', piAreaField('pi-shipping', data.shipping_term, 1))+
-        piMetaRow('Payment Terms:', piAreaField('pi-payment', data.payment_terms, 2))+
+        piMetaRow('Payment Terms:', piAreaField('pi-payment', data.payment_terms, 1))+
       '</table>'+
       '<table class="pi-table">'+
         '<colgroup><col class="pi-party"><col class="pi-lab"><col class="pi-val"></colgroup>'+
         '<tr><td class="pi-bar" colspan="3">DELIVER TO:</td></tr>'+
         '<tr>'+
-          '<td class="pi-party" rowspan="4">'+piAreaField('pi-deliver', data.deliver_to, 4)+'</td>'+
+          '<td class="pi-party" rowspan="4"><div class="pi-static">The Same as INVOICE TO</div></td>'+
           '<td class="pi-lab">Delivery Time:</td><td class="pi-val">'+piAreaField('pi-delivery-time', data.delivery_time, 1)+'</td>'+
         '</tr>'+
         piMetaRow('Ship Via:', piAreaField('pi-ship-via', data.ship_via, 1))+
@@ -2203,12 +2214,12 @@ function renderPiEditor(draft){
       '<div class="pi-close">'+
         '<div class="pi-bar">INFORMATION FOR THE PAYMENT:</div>'+
         '<table class="pi-pay">'+
-          '<tr><td>Beneficiary\'s Bank:</td><td>CHINA CITIC BANK</td></tr>'+
-          '<tr><td>Beneficiary\'s Bank Address:</td><td>China CITIC Bank H.0.General Banking,Beijing, China</td></tr>'+
-          '<tr><td>SWIFT CODE:</td><td>CIBKCNBJ100</td></tr>'+
-          '<tr><td>Beneficiary\'s Account No. (USD):</td><td>A/C No.: 8110701014202067410</td></tr>'+
-          '<tr><td>Beneficiary\'s Name.:</td><td>Beijing Real Healthcare Medical Equipment Co.,Ltd</td></tr>'+
-          '<tr><td>Beneficiary\'s Address:</td><td>Room 401, 4th Floor, Building 2, No. 3 Yard, Hongda South Road, Beijing Economic-Technological Development Area, Beijing, China</td></tr>'+
+          '<tr><td>Beneficiary\'s Bank:</td><td>'+piAreaField('pi-beneficiary-bank', piPaymentValue(data, 'beneficiary_bank'), 1)+'</td></tr>'+
+          '<tr><td>Beneficiary\'s Bank Address:</td><td>'+piAreaField('pi-beneficiary-bank-address', piPaymentValue(data, 'beneficiary_bank_address'), 1)+'</td></tr>'+
+          '<tr><td>SWIFT CODE:</td><td>'+piAreaField('pi-beneficiary-swift', piPaymentValue(data, 'beneficiary_swift'), 1)+'</td></tr>'+
+          '<tr><td>Beneficiary\'s Account No. (USD):</td><td>'+piAreaField('pi-beneficiary-account', piPaymentValue(data, 'beneficiary_account'), 1)+'</td></tr>'+
+          '<tr><td>Beneficiary\'s Name.:</td><td>'+piAreaField('pi-beneficiary-name', piPaymentValue(data, 'beneficiary_name'), 1)+'</td></tr>'+
+          '<tr><td>Beneficiary\'s Address:</td><td>'+piAreaField('pi-beneficiary-address', piPaymentValue(data, 'beneficiary_address'), 2)+'</td></tr>'+
         '</table>'+
         '<div class="pi-sign"><div class="pi-sign-text"><div>Authorized by:</div><div>Signature:</div></div><img src="assets/pi-signature.png" alt="Authorized Signature"></div>'+
       '</div>'+
@@ -2265,6 +2276,12 @@ function piFillSnapshot(data){
     departure_port:String(src.departure_port||''),
     destination_port:String(src.destination_port||''),
     freight_cost:String(src.freight_cost||''),
+    beneficiary_bank:String(src.beneficiary_bank||''),
+    beneficiary_bank_address:String(src.beneficiary_bank_address||''),
+    beneficiary_swift:String(src.beneficiary_swift||''),
+    beneficiary_account:String(src.beneficiary_account||''),
+    beneficiary_name:String(src.beneficiary_name||''),
+    beneficiary_address:String(src.beneficiary_address||''),
     lines:(src.lines||[]).map(function(line){
       var row=line||{};
       return {
@@ -2397,12 +2414,18 @@ function readPiEditor(){
     invoice_date:(document.getElementById('pi-date')||{}).value||'',
     shipping_term:(document.getElementById('pi-shipping')||{}).value||'',
     payment_terms:(document.getElementById('pi-payment')||{}).value||'',
-    deliver_to:(document.getElementById('pi-deliver')||{}).value||'',
+    deliver_to:'The Same as INVOICE TO',
     delivery_time:(document.getElementById('pi-delivery-time')||{}).value||'',
     ship_via:(document.getElementById('pi-ship-via')||{}).value||'',
     departure_port:(document.getElementById('pi-departure')||{}).value||'',
     destination_port:(document.getElementById('pi-destination')||{}).value||'',
     freight_cost:(document.getElementById('pi-freight')||{}).value||'',
+    beneficiary_bank:(document.getElementById('pi-beneficiary-bank')||{}).value||'',
+    beneficiary_bank_address:(document.getElementById('pi-beneficiary-bank-address')||{}).value||'',
+    beneficiary_swift:(document.getElementById('pi-beneficiary-swift')||{}).value||'',
+    beneficiary_account:(document.getElementById('pi-beneficiary-account')||{}).value||'',
+    beneficiary_name:(document.getElementById('pi-beneficiary-name')||{}).value||'',
+    beneficiary_address:(document.getElementById('pi-beneficiary-address')||{}).value||'',
     font_size:String(window.__piFontSize||12),
     currency:'USD',
     lines:lines

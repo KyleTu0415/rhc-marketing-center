@@ -188,8 +188,29 @@ def _pad_lines(lines) -> list[dict]:
 
 
 def _item_cols() -> tuple[int, int, int, int, int]:
-    no_w, qty_w, unit_w, amt_w = 28, 65, 114, 75
+    no_w, qty_w, unit_w, amt_w = 40, 84, 128, 96
     return (no_w, CONTENT_W - no_w - qty_w - unit_w - amt_w, qty_w, unit_w, amt_w)
+
+
+def _payment_rows(data: dict) -> tuple[tuple[str, str], ...]:
+    src = data or {}
+    values = []
+    for (label, default), key in zip(
+        PAYMENT_ROWS,
+        (
+            "beneficiary_bank",
+            "beneficiary_bank_address",
+            "beneficiary_swift",
+            "beneficiary_account",
+            "beneficiary_name",
+            "beneficiary_address",
+        ),
+    ):
+        if key in src and src.get(key) is not None:
+            values.append((label, str(src.get(key) or "")))
+        else:
+            values.append((label, default))
+    return tuple(values)
 
 
 class _Pager:
@@ -252,9 +273,9 @@ class _Pager:
             _needed_height(value, CONTENT_W - 340, row_h, self.font_size),
         )
 
-    def payment_block_height(self) -> int:
+    def payment_block_height(self, rows: tuple[tuple[str, str], ...] | None = None) -> int:
         bar_h = max(32, self.font_size + 16)
-        rows_h = sum(self.payment_row_height(label, value) for label, value in PAYMENT_ROWS)
+        rows_h = sum(self.payment_row_height(label, value) for label, value in (rows or PAYMENT_ROWS))
         return bar_h + rows_h + 168
 
     def draw_payment_row(self, label: str, value: str) -> None:
@@ -381,7 +402,7 @@ def render_pi_template_pdf(confirmed: dict) -> bytes:
     _draw_party_table(
         pager,
         "DELIVER TO:",
-        str(data.get("deliver_to") or ""),
+        "The Same as INVOICE TO",
         (
             ("Delivery Time:", data.get("delivery_time") or ""),
             ("Ship Via:", data.get("ship_via") or ""),
@@ -449,7 +470,8 @@ def render_pi_template_pdf(confirmed: dict) -> bytes:
     pager.y += amount_h + 12
 
     pager.continue_kind = "plain"
-    if pager.y + pager.payment_block_height() > PAGE_H - MARGIN:
+    payment_rows = _payment_rows(data)
+    if pager.y + pager.payment_block_height(payment_rows) > PAGE_H - MARGIN:
         pager.image = pager._new_page()
         pager.draw = ImageDraw.Draw(pager.image)
         pager.y = MARGIN
@@ -458,7 +480,7 @@ def render_pi_template_pdf(confirmed: dict) -> bytes:
     close_top = pager.y
     pager.draw_bar("INFORMATION FOR THE PAYMENT:")
     pager.continue_kind = "payment"
-    for label, value in PAYMENT_ROWS:
+    for label, value in payment_rows:
         page_before = pager.image
         pager.draw_payment_row(label, value)
         if pager.image is not page_before:

@@ -3183,6 +3183,12 @@ class PiFileRequest(BaseModel):
     ship_via: str = ""
     departure_port: str = ""
     destination_port: str = ""
+    beneficiary_bank: Optional[str] = None
+    beneficiary_bank_address: Optional[str] = None
+    beneficiary_swift: Optional[str] = None
+    beneficiary_account: Optional[str] = None
+    beneficiary_name: Optional[str] = None
+    beneficiary_address: Optional[str] = None
     freight_cost: str = ""
     currency: str = "USD"
     font_size: str = "12"

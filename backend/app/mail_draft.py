@@ -1395,6 +1395,12 @@ PI_DEFAULTS = {
     "delivery_time": "10 working days after receipt of payment",
     "ship_via": "By Air",
     "departure_port": "China Port",
+    "beneficiary_bank": "CHINA CITIC BANK",
+    "beneficiary_bank_address": "China CITIC Bank H.0.General Banking,Beijing, China",
+    "beneficiary_swift": "CIBKCNBJ100",
+    "beneficiary_account": "A/C No.: 8110701014202067410",
+    "beneficiary_name": "Beijing Real Healthcare Medical Equipment Co.,Ltd",
+    "beneficiary_address": "Room 401, 4th Floor, Building 2, No. 3 Yard, Hongda South Road, Beijing Economic-Technological Development Area, Beijing, China",
 }
 
 
@@ -1479,6 +1485,12 @@ def usd_amount_words(amount) -> str:
     return text
 
 
+def _pi_payment_field(raw: dict, key: str) -> str:
+    if key not in raw or raw.get(key) is None:
+        return PI_DEFAULTS[key]
+    return str(raw.get(key) or "").strip()
+
+
 def normalize_pi(data: dict | None) -> dict:
     """按确认内容重算行金额、小计、总额和大写金额。币种固定 USD。"""
     raw = dict(data or {})
@@ -1518,11 +1530,17 @@ def normalize_pi(data: dict | None) -> dict:
         "invoice_date": str(raw.get("invoice_date") or "").strip(),
         "shipping_term": str(raw.get("shipping_term") or "").strip(),
         "payment_terms": str(raw.get("payment_terms") or "").strip(),
-        "deliver_to": str(raw.get("deliver_to") or "").strip(),
+        "deliver_to": "The Same as INVOICE TO",
         "delivery_time": str(raw.get("delivery_time") or "").strip(),
         "ship_via": str(raw.get("ship_via") or "").strip(),
         "departure_port": str(raw.get("departure_port") or "").strip(),
         "destination_port": str(raw.get("destination_port") or "").strip(),
+        "beneficiary_bank": _pi_payment_field(raw, "beneficiary_bank"),
+        "beneficiary_bank_address": _pi_payment_field(raw, "beneficiary_bank_address"),
+        "beneficiary_swift": _pi_payment_field(raw, "beneficiary_swift"),
+        "beneficiary_account": _pi_payment_field(raw, "beneficiary_account"),
+        "beneficiary_name": _pi_payment_field(raw, "beneficiary_name"),
+        "beneficiary_address": _pi_payment_field(raw, "beneficiary_address"),
         "freight_cost": freight_raw if freight_num is not None or freight_raw == "" else freight_raw,
         "currency": "USD",
         "font_size": str(raw.get("font_size") or "12").strip() or "12",
@@ -1660,8 +1678,8 @@ def render_confirmed_pi(confirmed: dict) -> str:
         "Freight Cost: " + data["freight_cost"],
         "Grand Total US$: " + data["grand_total"],
         "TOTAL AMOUNT: SAY US DOLLARS " + data["amount_words"] + " ONLY.",
-        "Beneficiary's Bank: CHINA CITIC BANK",
-        "SWIFT CODE: CIBKCNBJ100",
+        "Beneficiary's Bank: " + data["beneficiary_bank"],
+        "SWIFT CODE: " + data["beneficiary_swift"],
     ))
     return "\n".join(lines)
 
