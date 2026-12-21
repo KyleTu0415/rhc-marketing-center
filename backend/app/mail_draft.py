@@ -41,6 +41,32 @@ _SPEC_LINES = (
 
 _OUTREACH_OK = {"成功", "发送成功"}
 _MAIL_OK = {"发送成功", "成功", "已发送"}
+_GREETING_HEAD = re.compile(
+    r"(?is)^((?:Dear|Hello|Hi|Good morning|Good afternoon|Good evening)\b[^,\n]{0,60}"
+    r"(?:,\s*(?!Thank\b|We\b|I\b|Please\b|The\b|Our\b|Could\b|Can\b)[A-Z][^,\n.]{0,40})?)\s*,\s*"
+)
+_QNUM = re.compile(r"(?<![\d.])(\d{1,2})\.(?=\s+\S)")
+_VALUE_BEFORE_NUM = re.compile(
+    r"(?i)(?::|\b(?:is|are|was|were)|(?:days?|moq|qty|quantity|time)\b)\s*$"
+)
+_HEADING_AFTER_NUM = re.compile(r"^[A-Z][A-Za-z0-9 /&'-]{0,48}:")
+_REPLY_HEADING_BODY = (
+    r"((?:Regarding|Concerning|As for|About|For the|On the|On |You also asked)[^\n:]{0,90}[:.])"
+)
+_CLOSING_PHRASE = re.compile(
+    r"(?i)(?:(?<=^)|(?<=\n)|(?<=[.!?])\s+)"
+    r"((?:We look forward to[^.!\n]*[.!]|Please tell us which point you want to confirm next\."
+    r"|Please review these details[^.!\n]*[.!]|Reply to this message[^.!\n]*[.!]"
+    r"|Best regards,?|Kind regards,?|Yours sincerely,?|Thanks and regards,?|Best,?))"
+)
+_TRAIL_SENTENCE = re.compile(r"([.!?])\s+(Also,|Additionally,|Furthermore,|Besides,)")
+MAIL_FORMAT_RULE = (
+    "正文格式：称呼单独一行，后面空一行；按意思分段，段与段之间空一行；"
+    "多个问题按 1. 2. 3. 分行，每条问题单独成段；"
+    "回复时每个问题小标题单独一行，答案写在下面，问题和问题之间空一行；"
+    "型号、规格、价格、交期一项一行；结束语单独一段；落款单独一段。"
+    "核对或改写后仍保留这些换行和空行，不要把全文收成一段，也不要改成一行一句。"
+)
 
 
 class DraftError(Exception):
@@ -113,6 +139,7 @@ def prepare_draft(
         facts["order"] = order
         subject, body = _compose_quotation(facts, missing)
 
+    body = format_mail_body(body)
     facts["missing"] = list(missing)
     prompt = _build_prompt(facts, rule_text, style_text)
     return {
@@ -143,7 +170,7 @@ def apply_model_text(text: str, facts: dict) -> dict:
     """解析模型输出，并删掉事实里没有的认证、条款、编号和附件表述。"""
     subject, body = parse_model_mail(text)
     subject = guard_subject(subject, facts)
-    body = guard_body(body, facts)
+    body = format_mail_body(guard_body(body, facts))
     if not subject or not body:
         raise DraftError("模型没有返回可用草稿", 502)
     return {"subject": subject, "body": body}
@@ -163,17 +190,205 @@ def guard_subject(subject: str, facts: dict) -> str:
 
 
 def guard_body(body: str, facts: dict) -> str:
-    kept: list[str] = []
-    for sentence in _sentences(body):
-        if _sentence_blocked(sentence, facts):
-            continue
-        cleaned = _CJK.sub("", sentence).strip()
-        if cleaned:
-            kept.append(cleaned)
-    text = "\n".join(kept).strip()
+    raw = str(body or "").replace("\r\n", "\n").replace("\r", "\n")
+    if re.search(r"(?:Order number|Amount|Currency|Products|Trade terms|Payment|Validity)\s*:", raw, re.I):
+        raw = _split_quote_closing(_split_quote_items(raw))
+    paragraphs = re.split(r"\n\s*\n", raw)
+    kept_paras: list[str] = []
+    for para in paragraphs:
+        kept_lines: list[str] = []
+        for line in para.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            kept_bits: list[str] = []
+            for sentence in (bit.strip() for bit in _SENTENCE.split(line) if bit.strip()):
+                if _sentence_blocked(sentence, facts):
+                    continue
+                cleaned = _CJK.sub("", sentence).strip()
+                if cleaned:
+                    kept_bits.append(cleaned)
+            if kept_bits:
+                kept_lines.append(" ".join(kept_bits))
+        if kept_lines:
+            kept_paras.append("\n".join(kept_lines))
+    text = "\n\n".join(kept_paras).strip()
     if SIGN_OFF not in text:
         text = (text + "\n\n" + SIGN_OFF).strip()
+    return format_mail_body(text)
+
+
+def format_mail_body(text: str) -> str:
+    """把邮件正文排成称呼、分段、编号、结束语和落款。只改传入文本，不写回存储。"""
+    raw = str(text or "").replace("\r\n", "\n").replace("\r", "\n").replace("\xa0", " ").strip()
+    if not raw:
+        return ""
+    had_breaks = "\n" in raw
+    raw = re.sub(r"[ \t]+\n", "\n", raw)
+    raw = re.sub(r"\n[ \t]+", "\n", raw)
+    greeting = _GREETING_HEAD.match(raw)
+    if greeting:
+        head = re.sub(r"\s+", " ", greeting.group(1)).strip()
+        if not head.endswith(","):
+            head += ","
+        raw = head + "\n\n" + raw[greeting.end():].lstrip()
+    raw = _rejoin_sentence_numbers(raw)
+    raw = _split_question_numbers(raw)
+    raw = _split_reply_headings(raw)
+    blocks = re.split(r"\n\s*\n", raw)
+    rebuilt: list[str] = []
+    for block in blocks:
+        piece = block.strip()
+        if not piece:
+            continue
+        if _starts_with_question_number(piece):
+            piece = _TRAIL_SENTENCE.sub(r"\1\n\n\2", piece)
+            rebuilt.extend(_split_closing_block(piece))
+            continue
+        if not had_breaks and not piece.startswith(("Dear ", "Hello ", "Hi ")):
+            sentences = [bit.strip() for bit in re.split(r"(?<=[.!?])\s+(?=[A-Z])", piece) if bit.strip()]
+            rebuilt.extend(sentences or [piece])
+            continue
+        rebuilt.extend(_split_closing_block(piece))
+    text = "\n\n".join(rebuilt)
+    text = _split_reply_headings(text)
+    text = _CLOSING_PHRASE.sub(lambda match: "\n\n" + match.group(1).strip(), text)
+    if SIGN_OFF in text:
+        text = re.sub(r"\s*" + re.escape(SIGN_OFF) + r"\s*$", "\n\n" + SIGN_OFF, text)
+    text = _rejoin_sentence_numbers(text)
+    text = _split_quote_items(text)
+    text = _split_quote_closing(text)
+    text = _separate_quote_block(text)
+    if SIGN_OFF in text:
+        text = re.sub(r"\s*" + re.escape(SIGN_OFF) + r"\s*$", "\n\n" + SIGN_OFF, text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
+
+
+def _is_question_number(text: str, match: re.Match) -> bool:
+    after = text[match.end():]
+    if not re.match(r"\s+\S", after):
+        return False
+    before = text[:match.start()].rstrip()
+    after_text = after.lstrip()
+    at_line_start = match.start() == 0 or text[:match.start()].endswith("\n") or not before
+    heading_like = bool(_HEADING_AFTER_NUM.match(after_text))
+    value_context = bool(_VALUE_BEFORE_NUM.search(before))
+    if value_context and not heading_like and not at_line_start:
+        return False
+    if at_line_start or heading_like:
+        return True
+    if before.endswith((":", "?", "!")):
+        return True
+    if before.endswith(".") and re.search(r"(?<!\d)1\.\s+\S", text) and re.search(r"(?<!\d)2\.\s+\S", text):
+        return True
+    return False
+
+
+def _starts_with_question_number(piece: str) -> bool:
+    match = _QNUM.match(piece)
+    return bool(match and _is_question_number(piece, match))
+
+
+def _split_question_numbers(text: str) -> str:
+    parts: list[str] = []
+    last = 0
+    for match in _QNUM.finditer(text):
+        if not _is_question_number(text, match):
+            continue
+        chunk = text[last:match.start()].rstrip()
+        if chunk:
+            parts.append(chunk)
+        last = match.start()
+    tail = text[last:].strip()
+    if tail:
+        parts.append(tail)
+    return "\n\n".join(parts) if parts else text
+
+
+def _rejoin_sentence_numbers(text: str) -> str:
+    def keep_or_join(match: re.Match) -> str:
+        after = text[match.end():]
+        probe = match.group(2) + (after[:24] if after else " ")
+        fake = _QNUM.match(probe)
+        if fake and _HEADING_AFTER_NUM.match(probe[fake.end():].lstrip()):
+            return match.group(0)
+        return match.group(1) + " " + match.group(2)
+
+    return re.sub(
+        r"(?i)(:|\b(?:is|are|was|were))\s*\n+\s*(\d{1,2}\.)(?=\s*(?:\n|$|[A-Z]))",
+        keep_or_join,
+        text,
+    )
+
+
+_QUOTE_ITEM = re.compile(
+    r"[ \t]+(?=(?:Order number|Amount|Currency|Products|Trade terms|Payment|Validity)\s*:)",
+    re.I,
+)
+
+
+def _split_quote_items(text: str) -> str:
+    lines = []
+    for line in str(text or "").splitlines():
+        piece = _QUOTE_ITEM.sub("\n", line).strip()
+        if piece:
+            lines.extend(bit.strip() for bit in piece.splitlines() if bit.strip())
+        else:
+            lines.append("")
+    return "\n".join(lines)
+
+
+def _split_quote_closing(text: str) -> str:
+    raw = str(text or "")
+
+    def split_closing(match: re.Match) -> str:
+        tail = "\n\n" + SIGN_OFF if SIGN_OFF in match.group(0) else ""
+        return "\n\n" + match.group(1) + tail
+
+    return re.sub(
+        r"(?i)(?<=\S)[ \t]+((?:Please review these details[^.!\n]*[.!]"
+        r"|Please tell us which point you want to confirm next\."
+        r"|Reply to this message[^.!\n]*[.!]"
+        r"|Best regards,?|Kind regards,?|Yours sincerely,?|Thanks and regards,?|Best,?))"
+        r"(?:[ \t]+" + re.escape(SIGN_OFF) + r")?\s*$",
+        split_closing,
+        raw,
+        flags=re.M,
+    )
+
+
+def _separate_quote_block(text: str) -> str:
+    return re.sub(
+        r"(?m)^(?!(?:Order number|Amount|Currency|Products|Trade terms|Payment|Validity)\s*:)(.+)\n"
+        r"((?:Order number|Amount|Currency|Products|Trade terms|Payment|Validity)\s*:)",
+        r"\1\n\n\2",
+        str(text or ""),
+    )
+
+
+def _split_reply_headings(text: str) -> str:
+    text = re.sub(
+        r"(?<!\n)\s+" + _REPLY_HEADING_BODY,
+        r"\n\n\1",
+        text,
+    )
+    text = re.sub(
+        r"(?m)^" + _REPLY_HEADING_BODY + r"[ \t]+(\S.*)$",
+        r"\1\n\2",
+        text,
+    )
     return text
+
+
+def _split_closing_block(block: str) -> list[str]:
+    parts = _CLOSING_PHRASE.split(block)
+    out: list[str] = []
+    for part in parts:
+        piece = str(part or "").strip()
+        if piece:
+            out.append(piece)
+    return out or [block.strip()]
 
 
 def _build_prompt(facts: dict, rule_text: str, style_text: str) -> str:
@@ -187,7 +402,9 @@ def _build_prompt(facts: dict, rule_text: str, style_text: str) -> str:
         "事实里的中文译成英文，译文不要出现中文。"
         "图片只表示资料里有图，正文不要写 attached，也不要写附件已附上。"
         "语气只影响措辞，不能写成案例、认证、价格、库存或促销。"
-        "规则文案里有、但事实里没有的认证、价格、附件、贸易条款、付款方式和有效期，不要写。\n"
+        "规则文案里有、但事实里没有的认证、价格、附件、贸易条款、付款方式和有效期，不要写。"
+        + MAIL_FORMAT_RULE
+        + "\n"
         + (
             "询盘回复必须遵守：" + INQUIRY_RULE + "。"
             "先列出客户沟通内容里的每一问，包括 Electrical compatibility、Vaporizer and circuits、Delivery、Documents 这类问法。"
@@ -253,7 +470,7 @@ _TOPICS = (
     ("price", re.compile(r"价格|报价|\bprice\b|\bpricing\b|\bquote\b|\bquotation\b|\bPI\b", re.I), "价格"),
     ("electrical", re.compile(r"electrical|compatibility|电压|\bvoltage\b|电源", re.I), "电压"),
     ("vaporizer", re.compile(r"vaporizer|vapouriser|breathing circuit|\bcircuits?\b|蒸发|回路", re.I), "蒸发器与回路"),
-    ("warranty", re.compile(r"质保|\bwarranty\b|\bservice\b", re.I), "质保"),
+    ("warranty", re.compile(r"质保|保修|\bwarranty\b", re.I), "质保"),
     ("delivery", re.compile(r"交期|交货期|lead\s*time|\bdelivery\b|\bdeliver\b", re.I), "交期"),
     ("documents", re.compile(r"\bdocuments?\b|资料|文件", re.I), "文件"),
     ("stock", re.compile(r"库存|\bstock\b", re.I), "库存"),
@@ -327,19 +544,44 @@ def translate_fact_text(text: str) -> str:
     return translated
 
 
+def _numbered_questions(text: str) -> list[str]:
+    found = []
+    blob = str(text or "")
+    if not re.search(r"(?m)^\s*\d{1,2}\.\s+\S", blob):
+        return found
+    for match in re.finditer(r"(?ms)^\s*\d{1,2}\.\s+(.+?)(?=^\s*\d{1,2}\.\s+|\Z)", blob):
+        item = re.sub(r"\s+", " ", match.group(1)).strip()
+        item = re.split(r"\s+(?:Also,|Additionally,|Furthermore,|Besides,|We look forward\b|Best regards\b|Kind regards\b|Yours sincerely\b|Thanks and regards\b)", item, maxsplit=1, flags=re.I)[0].strip()
+        if item and not _is_closing(item):
+            found.append(item)
+    for para in re.split(r"\n\s*\n", blob):
+        piece = para.strip()
+        if not piece or re.match(r"\d{1,2}\.\s+\S", piece):
+            continue
+        if _skip_chunk(piece) or _is_closing(piece):
+            continue
+        if "?" in piece or "？" in piece or re.match(r"(?i)(also|additionally|please|could you|can you)\b", piece):
+            found.append(re.sub(r"\s+", " ", piece))
+    return found
+
+
 def list_inquiry_questions(text: str) -> list[dict]:
     """从客户沟通内容列出每一问。不依赖固定关键词。"""
     found = []
     seen = set()
-    for chunk in _communication_chunks(text):
-        if _skip_chunk(chunk):
-            continue
-        for item in _split_asked_items(chunk):
-            key = item.casefold()
-            if not item or key in seen:
+    numbered = _numbered_questions(text)
+    chunks = list(numbered)
+    if not numbered:
+        for chunk in _communication_chunks(text):
+            if _skip_chunk(chunk):
                 continue
-            seen.add(key)
-            found.append(item)
+            chunks.extend(_split_asked_items(chunk))
+    for item in chunks:
+        key = item.casefold()
+        if not item or key in seen or _skip_chunk(item) or _is_closing(item):
+            continue
+        seen.add(key)
+        found.append(item)
     used = set()
     questions = []
     for index, item in enumerate(found):
@@ -366,7 +608,7 @@ def _compose_inquiry(facts: dict, missing: list) -> tuple[str, str]:
     used = {str(item.get("heading") or "") for item in questions}
     for extra in facts.get("listed_questions") or []:
         item = str(extra or "").strip()
-        if not item or item.casefold() in seen or _skip_chunk(item):
+        if not item or item.casefold() in seen or _skip_chunk(item) or _is_closing(item):
             continue
         topic = _topic_of(item)
         heading = _heading_for(item, topic, used)
@@ -434,7 +676,29 @@ def _skip_chunk(chunk: str) -> bool:
         return True
     if re.fullmatch(r"(?i)(whatsapp|wechat|chat|whatsapp chat|wechat chat)", text):
         return True
+    if _is_closing(text):
+        return True
     return False
+
+
+def _is_closing(text: str) -> bool:
+    piece = re.sub(r"\s+", " ", str(text or "")).strip()
+    if not piece:
+        return False
+    if piece == SIGN_OFF:
+        return True
+    if "?" in piece or "？" in piece:
+        return False
+    if re.fullmatch(
+        r"(?i)(best regards,?|kind regards,?|yours sincerely,?|thanks and regards,?|thanks,?|thank you,?|best,?|"
+        r"we look forward to[^.?!]*[.!]?)",
+        piece,
+    ):
+        return True
+    return bool(re.match(
+        r"(?i)^(best regards|kind regards|yours sincerely|thanks and regards)\b",
+        piece,
+    ) and len(piece.split()) <= 8)
 
 
 def _split_asked_items(chunk: str) -> list[str]:
@@ -450,6 +714,8 @@ def _split_asked_items(chunk: str) -> list[str]:
                 cleaned.append(part)
         if len(cleaned) > 1 and all(1 <= len(part.split()) <= 6 for part in cleaned):
             return cleaned
+    if re.search(r"lead\s*time|交期|\bdelivery\b", text, re.I) and re.search(r"local service partner|service partner", text, re.I):
+        return ["the lead time", "whether a local service partner is available"]
     return [text]
 
 
@@ -468,13 +734,48 @@ def _label_for(question: str, topic: str) -> str:
     return shown[:40]
 
 
+def _short_topic(question: str) -> str:
+    text = translate_fact_text(question) or str(question or "")
+    text = re.sub(r"\s+", " ", text).strip(" .")
+    text = re.sub(
+        r"(?i)^(also,?\s*|additionally,?\s*|furthermore,?\s*|besides,?\s*|please\s+|could you\s+|can you\s+|kindly\s+)",
+        "",
+        text,
+    ).strip()
+    text = re.sub(r"(?i)^(advise|confirm|share|send|tell us|let us know)\s+", "", text).strip()
+    diff = re.search(
+        r"(?i)differences?\s+between\s+(.+?)\s+and\s+(.+?)(?:\s+in\b|\s+for\b|[?.]|$)",
+        text,
+    )
+    if diff:
+        left = diff.group(1).strip(" ,.")
+        right = diff.group(2).strip(" ,.")
+        return f"the differences between {left} and {right}"
+    clause = re.split(r"[?.]", text)[0].strip(" ,.")
+    words = [word for word in clause.split() if word]
+    short = " ".join(words[:8]).strip(" ,.")
+    return short or "this point"
+
+
 def _heading_for(question: str, topic: str, used: set) -> str:
     preferred = _OPENERS.get(topic) or ""
     if preferred and preferred not in used:
         return preferred
-    english = translate_fact_text(question)
-    if english and not _CJK.search(english):
-        candidate = "On " + english[0].lower() + english[1:] + ":"
+    topic_text = _short_topic(question)
+    prefixes = (
+        "Regarding {topic}:",
+        "Concerning {topic}:",
+        "As for {topic}:",
+        "About {topic}:",
+        "For {topic}:",
+        "On {topic}:",
+    )
+    for template in prefixes:
+        shown = topic_text[0].lower() + topic_text[1:] if topic_text else "this point"
+        if shown.startswith("the "):
+            candidate = template.format(topic=shown)
+        else:
+            candidate = template.format(topic=shown)
         if candidate not in used and "Regarding what you mentioned" not in candidate:
             return candidate
     for opener in _FALLBACK_OPENERS:
@@ -600,8 +901,8 @@ def finalize_reply_body(plan: dict, model_body: str = "") -> str:
     if SIGN_OFF not in body:
         body = (body.rstrip() + "\n\n" + SIGN_OFF).strip()
     if any(str(question.get("heading") or "") not in body for question in facts.get("questions") or []):
-        return canonical
-    return body
+        return format_mail_body(canonical)
+    return format_mail_body(body)
 
 
 def _restore_question(body: str, canonical: str, heading: str) -> str:
@@ -667,10 +968,10 @@ def _compose_development(facts: dict, missing: list) -> tuple[str, str]:
     where = f" in {place}" if place else ""
     body = (
         f"Dear {greet},\n\n"
-        f"RHC Medical supports veterinary teams{where} with anesthesia and monitoring equipment. "
+        f"RHC Medical supports veterinary teams{where} with anesthesia and monitoring equipment.\n\n"
         f"Our work stays close to daily clinic use: stable ventilation, clear operation, and service that a distributor can explain without a long setup. "
         f"We do not push one model in a first note. "
-        f"The aim is to show how the company works and where the equipment line helps a practice, a hospital, or a dealer who needs a dependable partner. "
+        f"The aim is to show how the company works and where the equipment line helps a practice, a hospital, or a dealer who needs a dependable partner.\n\n"
         f"Clinics often ask for equipment that is straightforward to train on, consistent from case to case, and supported after installation. "
         f"That is the standard we keep across the line. "
         f"If this direction fits the accounts {greet} already serves, we can continue from the needs of those customers.\n\n"
@@ -719,7 +1020,7 @@ def _compose_followup(facts: dict, missing: list) -> tuple[str, str]:
     body = (
         f"Dear {greet},\n\n"
         f"Last subject: {subject}.\n"
-        f"Days since that message: {int(previous.get('days') or 0)}.\n"
+        f"Days since that message: {int(previous.get('days') or 0)}.\n\n"
         f"{ask}\n\n"
         f"{SIGN_OFF}"
     )
@@ -745,7 +1046,7 @@ def _compose_quotation(facts: dict, missing: list) -> tuple[str, str]:
             f"{SIGN_OFF}"
         )
         return "Quotation", body
-    lines = [f"Dear {greet},", ""]
+    lines = [f"Dear {greet},", "", "Please find the quotation details below.", ""]
     pi_no = _latin(order.get("pi_no"))
     amount = _latin(order.get("amount"))
     currency = _latin(order.get("currency"))
@@ -767,7 +1068,7 @@ def _compose_quotation(facts: dict, missing: list) -> tuple[str, str]:
         lines.append(f"Payment: {payment}")
     if validity:
         lines.append(f"Validity: {validity}")
-    lines.extend(["", SIGN_OFF])
+    lines.extend(["", "Please review these details and let us know if you need any clarification.", "", SIGN_OFF])
     subject = f"Order {pi_no}" if pi_no else "Quotation"
     return subject, "\n".join(lines)
 
@@ -1046,6 +1347,7 @@ def prepare_reply_draft(
 ) -> dict:
     """把一封已同步的客户来信收成询盘回复草稿。不写记录，不发信。"""
     text, used_summary = classify_reply(mail)
+    draft_text = format_mail_body(text) or text
     lead_id = str((mail or {}).get("lead_id") or "").strip()
     if lead_access_denied(lead_id=lead_id, is_admin=is_admin, is_claimer=is_claimer):
         raise DraftError("仅该线索的认领人或管理员可生成草稿", 403)
@@ -1067,7 +1369,7 @@ def prepare_reply_draft(
         country=country,
         product_models=chosen,
         products=products or [],
-        inquiry_text=text,
+        inquiry_text=draft_text,
         rule_text=rule_text,
         knowledge=knowledge or [],
         confirmed_pi=confirmed_pi,

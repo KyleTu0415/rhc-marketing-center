@@ -1872,7 +1872,7 @@ function showMailMissing(list){
 }
 function applyServerDraft(d){
   var subject=d.subject||'';
-  var body=d.body||'';
+  var body=formatMailDisplay(d.body||'');
   currentMailSubject=subject;
   currentMailBody=body;
   currentMailText=(subject||body)?('Subject: '+subject+'\n\n'+body):'';
@@ -3432,6 +3432,117 @@ function clearUnrelatedMails(){
       }
     }).catch(function(){showToast('清除失败：网络异常','error')});
 }
+function isMailQuestionNumber(text, index){
+  var rest=text.slice(index);
+  var matched=/^(\d{1,2})\.(?=\s+\S)/.exec(rest);
+  if(!matched)return false;
+  var before=text.slice(0,index).replace(/\s+$/,'');
+  var after=rest.slice(matched[0].length).replace(/^\s+/,'');
+  var atLineStart=index===0||text.charAt(index-1)==='\n'||!before;
+  var headingLike=/^[A-Z][A-Za-z0-9 \/'&-]{0,48}:/.test(after);
+  var valueContext=/(?::|\b(?:is|are|was|were)|(?:days?|moq|qty|quantity|time)\b)\s*$/i.test(before);
+  if(valueContext&&!headingLike&&!atLineStart)return false;
+  if(atLineStart||headingLike)return true;
+  if(/[:?!]$/.test(before))return true;
+  if(/\.$/.test(before)&&/(^|[^\d])1\.\s+\S/.test(text)&&/(^|[^\d])2\.\s+\S/.test(text))return true;
+  return false;
+}
+function splitMailQuestionNumbers(text){
+  var re=/(^|[^\d.])(\d{1,2})\.(?=\s+\S)/g;
+  var parts=[], last=0, match;
+  while((match=re.exec(text))){
+    var index=match.index+(match[1]?match[1].length:0);
+    if(!isMailQuestionNumber(text,index))continue;
+    var chunk=text.slice(last,index).replace(/\s+$/,'');
+    if(chunk)parts.push(chunk);
+    last=index;
+  }
+  var tail=text.slice(last).trim();
+  if(tail)parts.push(tail);
+  return parts.length?parts.join('\n\n'):text;
+}
+function rejoinMailSentenceNumbers(text){
+  return String(text||'').replace(/(:|\b(?:is|are|was|were))\s*\n+\s*(\d{1,2}\.)(?=\s*(?:\n|$|[A-Z]))/gi,function(all, lead, num, offset, src){
+    var after=src.slice(offset+all.length);
+    var probe=num+after.slice(0,24);
+    var heading=/^\d{1,2}\.\s+[A-Z][A-Za-z0-9 \/'&-]{0,48}:/.test(probe);
+    return heading?all:(lead+' '+num);
+  });
+}
+function splitMailReplyHeadings(text){
+  var heading='((?:Regarding|Concerning|As for|About|For the|On the|On |You also asked)[^\\n:]{0,90}[:.])';
+  text=String(text||'').replace(new RegExp('(?<!\\n)\\s+'+heading,'g'),'\n\n$1');
+  text=text.replace(new RegExp('^'+heading+'[ \\t]+(\\S.*)$','gm'),'$1\n$2');
+  return text;
+}
+function splitMailQuoteItems(text){
+  return String(text||'').split('\n').map(function(line){
+    var piece=String(line||'').replace(/[ \t]+(?=(?:Order number|Amount|Currency|Products|Trade terms|Payment|Validity)\s*:)/gi,'\n').trim();
+    if(!piece)return '';
+    return piece.split('\n').map(function(bit){return bit.trim()}).filter(Boolean).join('\n');
+  }).join('\n');
+}
+function formatMailDisplay(raw){
+  var text=String(raw||'').replace(/\r\n/g,'\n').replace(/\r/g,'\n').replace(/\u00a0/g,' ').trim();
+  if(!text)return '';
+  var hadBreaks=text.indexOf('\n')>=0;
+  text=text.replace(/[ \t]+\n/g,'\n').replace(/\n[ \t]+/g,'\n');
+  var greet=/^((?:Dear|Hello|Hi|Good morning|Good afternoon|Good evening)\b[^,\n]{0,60}(?:,\s*(?!Thank\b|We\b|I\b|Please\b|The\b|Our\b|Could\b|Can\b)[A-Z][^,\n.]{0,40})?)\s*,\s*/i.exec(text);
+  if(greet){
+    var head=greet[1].replace(/\s+/g,' ').trim();
+    if(head.charAt(head.length-1)!==',')head+=',';
+    text=head+'\n\n'+text.slice(greet[0].length).replace(/^\s+/,'');
+  }
+  text=rejoinMailSentenceNumbers(text);
+  text=splitMailQuestionNumbers(text);
+  text=splitMailReplyHeadings(text);
+  var blocks=text.split(/\n\s*\n/);
+  var rebuilt=[];
+  for(var i=0;i<blocks.length;i++){
+    var piece=String(blocks[i]||'').trim();
+    if(!piece)continue;
+    if(isMailQuestionNumber(piece,0)){
+      piece=piece.replace(/([.!?])\s+(Also,|Additionally,|Furthermore,|Besides,)/g,'$1\n\n$2');
+      rebuilt=rebuilt.concat(splitMailClosing(piece));
+      continue;
+    }
+    if(!hadBreaks&&!/^(Dear |Hello |Hi )/i.test(piece)){
+      var sentences=piece.split(/(?<=[.!?])\s+(?=[A-Z])/).map(function(bit){return bit.trim()}).filter(Boolean);
+      rebuilt=rebuilt.concat(sentences.length?sentences:[piece]);
+      continue;
+    }
+    rebuilt=rebuilt.concat(splitMailClosing(piece));
+  }
+  text=rebuilt.join('\n\n');
+  text=splitMailReplyHeadings(text);
+  text=text.replace(/(^|\n|[.!?]\s+)(We look forward to[^.!\n]*[.!]|Please tell us which point you want to confirm next\.|Please review these details[^.!\n]*[.!]|Reply to this message[^.!\n]*[.!]|Best regards,?|Kind regards,?|Yours sincerely,?|Thanks and regards,?|Best,?)/gi,function(_, lead, phrase){
+    return lead+'\n\n'+phrase;
+  });
+  text=text.replace(/\s*Sales Team,\s*RHC Medical\s*$/,'\n\nSales Team, RHC Medical');
+  text=rejoinMailSentenceNumbers(text);
+  text=splitMailQuoteItems(text);
+  text=splitMailQuoteClosing(text);
+  text=separateMailQuoteBlock(text);
+  text=text.replace(/\s*Sales Team,\s*RHC Medical\s*$/,'\n\nSales Team, RHC Medical');
+  return text.replace(/\n{3,}/g,'\n\n').trim();
+}
+function splitMailQuoteClosing(text){
+  return String(text||'').replace(/(?<=\S)[ \t]+((?:Please review these details[^.!\n]*[.!]|Please tell us which point you want to confirm next\.|Reply to this message[^.!\n]*[.!]|Best regards,?|Kind regards,?|Yours sincerely,?|Thanks and regards,?|Best,?))(?:[ \t]+Sales Team,\s*RHC Medical)?\s*$/gim,function(all, phrase){
+    return '\n\n'+phrase+( /Sales Team,\s*RHC Medical/.test(all) ? '\n\nSales Team, RHC Medical' : '');
+  });
+}
+function separateMailQuoteBlock(text){
+  return String(text||'').replace(/^(?!(?:Order number|Amount|Currency|Products|Trade terms|Payment|Validity)\s*:)(.+)\n((?:Order number|Amount|Currency|Products|Trade terms|Payment|Validity)\s*:)/gim,'$1\n\n$2');
+}
+function splitMailClosing(block){
+  var parts=String(block||'').split(/(?:(?<=^)|(?<=\n)|(?<=[.!?])\s+)(We look forward to[^.!\n]*[.!]|Please tell us which point you want to confirm next\.|Please review these details[^.!\n]*[.!]|Reply to this message[^.!\n]*[.!]|Best regards,?|Kind regards,?|Yours sincerely,?|Thanks and regards,?|Best,?)/i);
+  var out=[];
+  for(var i=0;i<parts.length;i++){
+    var piece=String(parts[i]||'').trim();
+    if(piece)out.push(piece);
+  }
+  return out.length?out:[String(block||'').trim()];
+}
 function renderInbox(mails){
   var body=document.getElementById('mail-inbox-body');
   if(!body)return;
@@ -3469,9 +3580,9 @@ function renderInbox(mails){
     var detail='';
     if(open){
       if(full){
-        detail='<div class="inbox-full">'+esc(full)+'</div>';
+        detail='<div class="inbox-full">'+esc(formatMailDisplay(full))+'</div>';
       }else{
-        detail='<div class="inbox-full">'+esc(m.summary||'')+'<span class="inbox-legacy">此信同步于全文功能上线前，仅存摘要</span></div>';
+        detail='<div class="inbox-full">'+esc(formatMailDisplay(m.summary||''))+'<span class="inbox-legacy">此信同步于全文功能上线前，仅存摘要</span></div>';
       }
       if(kind==='customer'){
         detail+='<div class="inbox-reply"><button type="button" class="btn btn-primary btn-sm" data-id="'+esc(id)+'" onclick="draftInboxReply(this,event)">生成回复草稿</button></div>';
