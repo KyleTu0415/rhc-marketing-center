@@ -195,6 +195,7 @@ ORDER_PI_FIELDS_SCHEMA = [
      "property": {"options": [{"name": n} for n in
                               ("草稿", "已发送", "已确认", "已成交", "已取消")]}},
     {"field_name": "关联客户", "type": 1},       # 客户 record_id
+    {"field_name": "PI确认内容", "type": 1},     # 确认后的完整 PI JSON
 ]
 PI_FIELD_MAP = {
     "pi_no": "订单号",
@@ -209,6 +210,7 @@ PI_FIELD_MAP = {
     "sales": "负责销售",
     "customer_id": "关联客户",
     "note": "备注",
+    "confirmed": "PI确认内容",
     "record_id": "record_id",
 }
 PI_STATUS_OPTIONS = ("草稿", "已发送", "已确认", "已成交", "已取消")
@@ -429,8 +431,24 @@ def ensure_customer_from_lead(lead: dict):
 # PI 订单（复用订单表）
 # ============================================================
 
+def _parse_pi_confirmed(raw):
+    if isinstance(raw, dict):
+        return raw
+    text = str(raw or "").strip()
+    if not text:
+        return None
+    try:
+        data = json.loads(text)
+    except Exception:
+        return None
+    return data if isinstance(data, dict) else None
+
+
 def fetch_pi(force_refresh=False):
-    return _fetch_all(orders_table_id(), PI_FIELD_MAP, _pi_cache, force_refresh)
+    items = _fetch_all(orders_table_id(), PI_FIELD_MAP, _pi_cache, force_refresh)
+    for item in items:
+        item["confirmed"] = _parse_pi_confirmed(item.get("confirmed"))
+    return items
 
 
 def create_pi(fields: dict):
@@ -446,7 +464,9 @@ def create_pi(fields: dict):
         {"fields": fields})
     rec = resp.get("data", {}).get("record", {})
     _invalidate(_pi_cache)
-    return _norm(rec, PI_FIELD_MAP) if rec else dict(fields)
+    item = _norm(rec, PI_FIELD_MAP) if rec else dict(fields)
+    item["confirmed"] = _parse_pi_confirmed(item.get("confirmed") or fields.get("PI确认内容"))
+    return item
 
 
 def update_pi(record_id: str, fields: dict):
@@ -455,6 +475,30 @@ def update_pi(record_id: str, fields: dict):
     _feishu_api("PUT",
                 f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records/{record_id}",
                 {"fields": fields})
+    _invalidate(_pi_cache)
+
+
+def delete_pi(record_id: str) -> None:
+    """删除一条 PI 订单记录。记录不存在抛 ValueError。"""
+    from app.main import FEISHU_ATK
+    record_id = (record_id or "").strip()
+    if not record_id:
+        raise ValueError("记录不存在")
+    tid = orders_table_id()
+    path = f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records/{record_id}"
+    try:
+        resp = _feishu_api("DELETE", path)
+    except RuntimeError as e:
+        text = str(e)
+        if "HTTP 404" in text or "1254043" in text:
+            raise ValueError("记录不存在")
+        raise
+    code = resp.get("code")
+    if code not in (0, None):
+        msg = str(resp.get("msg") or "")
+        if code == 1254043 or "not found" in msg.lower() or "不存在" in msg:
+            raise ValueError("记录不存在")
+        raise RuntimeError(f"删除 PI 失败: {code} {msg}")
     _invalidate(_pi_cache)
 
 
@@ -632,9 +676,10 @@ def clear_unrelated_mails() -> int:
     return deleted
 
 
-def cleanup_expired_unrelated_mails(now=None) -> int:
+def cleanup_expired_unrelated_mails(now=None, mails=None) -> int:
     """无关邮件满 15 天删除。客户邮件和内部邮件保留。"""
-    mails = fetch_mails(force_refresh=True, create_if_missing=True)
+    if mails is None:
+        mails = fetch_mails(force_refresh=True, create_if_missing=True)
     deleted = 0
     for mail in cleanup_candidates(mails, now):
         rid = (mail.get("record_id") or "").strip()
@@ -1044,6 +1089,33 @@ def _message_plain_text(msg) -> str:
     return _html_to_text(html_part)
 
 
+def _imap_fetch_payload(msg_data):
+    if not msg_data:
+        return b""
+    for item in msg_data:
+        if isinstance(item, tuple) and len(item) >= 2 and isinstance(item[1], (bytes, bytearray)):
+            return bytes(item[1])
+    return b""
+
+
+def _imap_message_id(conn, num) -> str:
+    """只拉 Message-ID 头，已有邮件不必下载全文。"""
+    try:
+        typ, msg_data = conn.fetch(num, "(BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])")
+    except Exception:
+        return ""
+    if typ != "OK":
+        return ""
+    raw = _imap_fetch_payload(msg_data)
+    if not raw:
+        return ""
+    try:
+        msg = email.message_from_bytes(raw)
+    except Exception:
+        return ""
+    return (msg.get("Message-ID") or "").strip()
+
+
 def sync_inbox(email_address: str = "", email_auth_code: str = ""):
     """IMAP 拉取最近 30 天收件箱邮件，落「邮件记录」。
     凭证来自当前登录人的账号行；服务器参数仍用全局配置。
@@ -1056,10 +1128,6 @@ def sync_inbox(email_address: str = "", email_auth_code: str = ""):
     auth_code = (email_auth_code or "").strip()
     if not address or not auth_code:
         raise EmailNotConfigured("请先在配置中心绑定邮箱")
-    try:
-        cleanup_expired_unrelated_mails()
-    except Exception as e:
-        print(f"[business] 同步前清理无关邮件失败: {e}")
     server = get_mail_server_settings()
     # 同步前确保邮件记录表存在（写路径，允许建表）；读取已有消息ID 集合（去重）
     existing = {}
@@ -1072,12 +1140,19 @@ def sync_inbox(email_address: str = "", email_auth_code: str = ""):
     try:
         mails_table_id(create_if_missing=True)
         mail_rows = fetch_mails(force_refresh=True, create_if_missing=True)
-        for m in mail_rows:
-            mid_key = str(m.get("message_id") or "").strip()
-            if mid_key and mid_key not in existing:
-                existing[mid_key] = m
     except Exception as e:
         print(f"[business] 读取已有邮件记录失败（继续同步）: {e}")
+        mail_rows = []
+    try:
+        deleted_n = cleanup_expired_unrelated_mails(mails=mail_rows)
+        if deleted_n:
+            mail_rows = fetch_mails(force_refresh=True, create_if_missing=True)
+    except Exception as e:
+        print(f"[business] 同步前清理无关邮件失败: {e}")
+    for m in mail_rows:
+        mid_key = str(m.get("message_id") or "").strip()
+        if mid_key and mid_key not in existing:
+            existing[mid_key] = m
 
     # 线索/客户邮箱索引。多值按分号拆开，任一地址都能对上发件人。
     lead_by_email, cust_by_email = {}, {}
@@ -1088,7 +1163,7 @@ def sync_inbox(email_address: str = "", email_auth_code: str = ""):
         print(f"[business] 线索索引失败: {e}")
     try:
         cust_by_email = index_contact_emails(
-            fetch_customers(force_refresh=True), "email")
+            fetch_customers(force_refresh=False), "email")
     except Exception as e:
         print(f"[business] 客户索引失败: {e}")
     try:
@@ -1122,14 +1197,7 @@ def sync_inbox(email_address: str = "", email_auth_code: str = ""):
             return {"synced": 0, "skipped": 0}
         ids = data[0].split()
         for num in ids:
-            typ, msg_data = conn.fetch(num, "(RFC822)")
-            if typ != "OK" or not msg_data or not msg_data[0]:
-                continue
-            try:
-                msg = email.message_from_bytes(msg_data[0][1])
-            except Exception:
-                continue
-            mid = (msg.get("Message-ID") or "").strip()
+            mid = _imap_message_id(conn, num)
             if should_skip_sync(mid, existing, deleted_ids):
                 skipped += 1
                 prior = existing.get(mid)
@@ -1142,6 +1210,17 @@ def sync_inbox(email_address: str = "", email_auth_code: str = ""):
                             prior["to"] = patch["收件人邮箱"]
                         except Exception as e:
                             print(f"[business] 补写收件人邮箱失败: {e}")
+                continue
+            typ, msg_data = conn.fetch(num, "(RFC822)")
+            if typ != "OK" or not msg_data or not msg_data[0]:
+                continue
+            try:
+                msg = email.message_from_bytes(msg_data[0][1])
+            except Exception:
+                continue
+            mid = (msg.get("Message-ID") or "").strip() or mid
+            if should_skip_sync(mid, existing, deleted_ids):
+                skipped += 1
                 continue
             frm_addr = parseaddr(msg.get("From", ""))[1].strip().lower()
             to_addr = inbox_recipient_field(

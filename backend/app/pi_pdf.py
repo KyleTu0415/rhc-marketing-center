@@ -49,37 +49,14 @@ def _font_path() -> str:
     candidates = [
         here / "assets" / "NotoSansSC-Regular.otf",
         here / "assets" / "NotoSansSC-Regular.ttf",
-        Path("/Library/Fonts/Arial Unicode.ttf"),
-        Path("/System/Library/Fonts/Supplemental/Arial Unicode.ttf"),
-        Path("/System/Library/Fonts/Hiragino Sans GB.ttc"),
-        Path("/System/Library/Fonts/STHeiti Light.ttc"),
-        Path("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"),
-        Path("/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc"),
-        Path("/usr/share/fonts/truetype/wqy/wqy-microhei.ttc"),
-        Path("/usr/share/fonts/truetype/arphic/uming.ttc"),
     ]
-    assets = here / "assets"
-    if assets.is_dir():
-        for path in sorted(assets.glob("*")):
-            if path.suffix.lower() in {".otf", ".ttf", ".ttc"}:
-                candidates.insert(0, path)
     for path in candidates:
         if path.is_file():
             return str(path)
-    raise FileNotFoundError("找不到可显示中文的字体，无法生成 PI PDF")
+    raise FileNotFoundError("找不到项目内中文字体，无法生成 PI PDF")
 
 
 def _bold_font_path() -> str:
-    candidates = [
-        Path("/System/Library/Fonts/Supplemental/Arial Bold.ttf"),
-        Path("/Library/Fonts/Arial Bold.ttf"),
-        Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
-        Path("/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"),
-        Path("/usr/share/fonts/truetype/noto/NotoSansCJK-Bold.ttc"),
-    ]
-    for path in candidates:
-        if path.is_file():
-            return str(path)
     return _font_path()
 
 

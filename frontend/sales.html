@@ -107,7 +107,8 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 .inbox-del{flex:none;border:none;background:transparent;color:var(--color-text-tertiary);cursor:pointer;padding:2px;border-radius:6px}
 .inbox-del:hover{color:var(--color-danger);background:#FDECEC}
 .inbox-full{margin:8px 28px 0 0;padding:10px 12px;background:#F7F8F9;border-radius:8px;font-size:13px;line-height:1.7;white-space:pre-wrap;word-break:break-word}
-.inbox-reply{margin:8px 28px 0 0}
+.inbox-reply{margin:8px 28px 0 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.pi-list-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 .inbox-link{margin:8px 28px 0 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .inbox-link select{min-width:220px;max-width:100%}
 .inbox-legacy{display:block;margin-top:8px;font-size:12px;color:#9AA3AF}
@@ -1288,9 +1289,45 @@ var MAIL_TEMPLATES={
     'Sales Team, RHC Medical'
 };
 
+var piListCache=[];
+function piMonthPrefix(d){
+  d=d||new Date();
+  return 'PI-FRAME-'+String(d.getFullYear()).slice(2)+String(d.getMonth()+1).padStart(2,'0')+'-';
+}
+function nextPiNoFromItems(items, d){
+  var prefix=piMonthPrefix(d);
+  var max=0;
+  (items||[]).forEach(function(p){
+    var no=String((p&&p.pi_no)||'').trim();
+    if(no.indexOf(prefix)!==0)return;
+    var tail=no.slice(prefix.length);
+    if(!/^\d+$/.test(tail))return;
+    var n=parseInt(tail,10);
+    if(n>max)max=n;
+  });
+  var seq=String(max+1);
+  while(seq.length<3)seq='0'+seq;
+  return prefix+seq;
+}
 function piNo(){
-  var t=new Date();
-  return 'PI-FRAME-'+String(t.getFullYear()).slice(2)+String(t.getMonth()+1).padStart(2,'0')+'-'+String(Math.floor(Math.random()*900)+100);
+  return nextPiNoFromItems(piListCache);
+}
+function applyNextPiNo(piNoValue){
+  var field=document.getElementById('pi-no');
+  if(field&&piNoValue)field.value=piNoValue;
+}
+function refreshNextPiNo(done){
+  fetch('/api/pi/next-no',{headers:authHeaders(),cache:'no-store'})
+    .then(function(r){return r.json().then(function(j){return {status:r.status,data:j||{}}})})
+    .then(function(res){
+      var next=(res.data&&res.data.pi_no)||'';
+      if(res.status===200&&next){
+        if(typeof done==='function')done(next);
+        return;
+      }
+      if(typeof done==='function')done(piNo());
+    })
+    .catch(function(){if(typeof done==='function')done(piNo())});
 }
 
 /* ===== 客户沟通风格维度 ===== */
@@ -1792,11 +1829,19 @@ function markMailConfirmed(){
   if(send)send.style.display='none';
   if(btn){btn.disabled=true;btn.textContent='发送已确认';btn.style.display='inline-flex';}
 }
+function setMailSentBusy(busy){
+  var yes=document.getElementById('mail-sent-yes');
+  var no=document.getElementById('mail-sent-no');
+  if(yes){
+    yes.disabled=!!busy;
+    yes.textContent=busy?'处理中…':'确认发送';
+  }
+  if(no)no.disabled=!!busy;
+}
 function openMailSentModal(){
   var box=document.getElementById('mail-sent-modal');
   if(box)box.style.display='flex';
-  var yes=document.getElementById('mail-sent-yes');
-  if(yes)yes.disabled=false;
+  setMailSentBusy(false);
 }
 function closeMailSentModal(){
   var box=document.getElementById('mail-sent-modal');
@@ -1818,7 +1863,7 @@ function openMailClient(){
 function copyMailParts(){
   var draft=readEditedMail();
   var text='收件人：'+readMailRecipient()+'\n主题：'+draft.subject+'\n正文：\n'+draft.body;
-  function ok(){showToast('已复制，可粘贴到网页版邮箱','success')}
+  function ok(){showToast('已复制，可粘贴到网页版邮箱','success');openMailSentModal()}
   function fail(){showToast('复制失败，请手动选择文本复制','error')}
   try{
     if(navigator&&navigator.clipboard&&navigator.clipboard.writeText){
@@ -1834,7 +1879,7 @@ function confirmMailSent(){
   var yes=document.getElementById('mail-sent-yes');
   if(yes&&yes.disabled)return;
   if(!recipientsReady(readMailRecipient())){showToast('请检查收件人邮箱','error');return}
-  if(yes)yes.disabled=true;
+  setMailSentBusy(true);
   var draft=readEditedMail();
   fetch('/api/mails/confirm',{
     method:'POST',
@@ -1853,11 +1898,11 @@ function confirmMailSent(){
       markMailConfirmed();
       showToast('已留痕：发信次数+1、状态已更新','success');
     }else{
-      if(yes)yes.disabled=false;
+      setMailSentBusy(false);
       showToast((res.data&&(res.data.message||res.data.detail))||'留痕失败，请稍后重试','error');
     }
   }).catch(function(){
-    if(yes)yes.disabled=false;
+    setMailSentBusy(false);
     showToast('留痕失败：网络异常，请稍后重试','error');
   });
 }
@@ -1972,8 +2017,7 @@ function fallbackCopy(text){
 
 /* ===== PI 工作台 ===== */
 function nextPiNo(){
-  var today=new Date();
-  return 'PI-FRAME-'+String(today.getFullYear()).slice(2)+String(today.getMonth()+1).padStart(2,'0')+'-'+String(Math.floor(Math.random()*900)+100);
+  return piNo();
 }
 function piInvoiceDate(){
   var months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -2390,7 +2434,16 @@ function onPiFieldInput(){
 function renderBlankPiForm(){
   window.__piReplyMailId='';
   window.__piReplyMail=null;
-  renderPiEditor(blankPiDraft('', [], nextPiNo()));
+  window.__piRecordId='';
+  window.__confirmedPi=null;
+  window.__confirmedPiFill='';
+  window.__piNeedsReconfirm=false;
+  var localNo=nextPiNo();
+  renderPiEditor(blankPiDraft('', [], localNo));
+  refreshNextPiNo(function(next){
+    var field=document.getElementById('pi-no');
+    if(field&&String(field.value||'')===localNo)applyNextPiNo(next);
+  });
 }
 function openPiWorkbenchDirect(el){
   switchPage('pi', el);
@@ -2522,17 +2575,28 @@ function piAmountTotal(lines){
   if(!seen)return '';
   return String(total);
 }
-function downloadConfirmedPi(){
-  if(!requireFreshPiConfirm())return;
-  var confirmed=readPiEditor();
-  confirmed.font_size=String(window.__piFontSize||12);
-  window.__confirmedPi.font_size=confirmed.font_size;
-  fetch('/api/pi/file',{
+function piFileErrorMessage(r){
+  return r.text().then(function(text){
+    var msg='';
+    try{
+      var data=text?JSON.parse(text):{};
+      msg=(data&&(data.message||data.detail||data.error))||'';
+      if(Array.isArray(msg))msg=msg.map(function(item){return item.msg||item.message||item}).join('；');
+    }catch(e){msg=String(text||'').trim()}
+    if(!msg&&r.status===401)msg='登录已过期，请重新登录';
+    if(!msg)msg='PI 文件下载失败（HTTP '+r.status+'）';
+    throw new Error(msg);
+  });
+}
+function downloadPiPdf(confirmed, noteAfter){
+  confirmed=confirmed||{};
+  confirmed.font_size=String(confirmed.font_size||window.__piFontSize||12);
+  return fetch('/api/pi/file',{
     method:'POST',
     headers:Object.assign({'Content-Type':'application/json'},authHeaders()),
     body:JSON.stringify(confirmed)
   }).then(function(r){
-    if(!r.ok)throw new Error('pdf');
+    if(!r.ok)return piFileErrorMessage(r);
     return r.blob();
   }).then(function(blob){
     var link=document.createElement('a');
@@ -2541,13 +2605,37 @@ function downloadConfirmedPi(){
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    var note=document.getElementById('pi-download-note');
-    if(note)note.style.display='block';
-    showToast('请把 PI 文件手动添加到邮件附件。当前跳转不会带上附件。','success');
-  }).catch(function(){showToast('PI 文件下载失败','error')});
+    if(noteAfter){
+      var note=document.getElementById('pi-download-note');
+      if(note)note.style.display='block';
+      showToast('请把 PI 文件手动添加到邮件附件。当前跳转不会带上附件。','success');
+    }else{
+      showToast('PI 文件已下载','success');
+    }
+  });
+}
+function downloadConfirmedPi(){
+  if(!requireFreshPiConfirm())return;
+  var confirmed=readPiEditor();
+  confirmed.font_size=String(window.__piFontSize||12);
+  window.__confirmedPi.font_size=confirmed.font_size;
+  downloadPiPdf(confirmed, true).catch(function(err){
+    showToast((err&&err.message)||'PI 文件下载失败','error');
+  });
 }
 function fillPiFromMailDraft(custName, models, piNo, contactPerson){
   var fallback=blankPiDraft(custName, models, piNo, contactPerson);
+  renderPiEditor(fallback);
+  var started=piFillSnapshot(readPiEditor());
+  function fillStillUnchanged(){
+    try{
+      var before=JSON.parse(started);
+      var now=JSON.parse(piFillSnapshot(readPiEditor()));
+      before.pi_no='';
+      now.pi_no='';
+      return JSON.stringify(before)===JSON.stringify(now);
+    }catch(e){return false}
+  }
   fetch('/api/pi/draft',{
     method:'POST',
     headers:Object.assign({'Content-Type':'application/json'},authHeaders()),
@@ -2581,12 +2669,16 @@ function fillPiFromMailDraft(custName, models, piNo, contactPerson){
         return row;
       });
       draft.lines=padPiLines(draft.lines);
-      renderPiEditor(recalcPiDraft(draft));
+      if(fillStillUnchanged()){
+        var currentNo=String((document.getElementById('pi-no')||{}).value||'').trim();
+        draft.pi_no=currentNo||draft.pi_no||fallback.pi_no;
+        renderPiEditor(recalcPiDraft(draft));
+      }
       if(!(models&&models.length))showToast('请填写产品后确认 PI','error');
       else showToast(res.status===200?'已带入客户和来信产品，请核对后确认':'PI 起草未完成，单价和金额已留空','success');
     })
     .catch(function(){
-      renderPiEditor(fallback);
+      if(fillStillUnchanged())renderPiEditor(fallback);
       if(!(models&&models.length))showToast('请填写产品后确认 PI','error');
       else showToast('PI 起草未完成，单价和金额已留空','error');
     });
@@ -2601,15 +2693,25 @@ function savePiDraft(){
   if(!window.confirm('确认将该 PI 保存为草稿？\n\n客户：'+d.customer_name+'\n编号：'+d.pi_no+'\n\n保存后进入「已开 PI 列表」，可在后续推进状态。')){
     return;
   }
-  fetch('/api/pi',{
+  confirmed.font_size=String(confirmed.font_size||window.__piFontSize||12);
+  var payload={
     method:'POST',
     headers:Object.assign({'Content-Type':'application/json'},authHeaders()),
     body:JSON.stringify({pi_no:d.pi_no,customer_name:d.customer_name,region:d.region,
       products:d.products,customer_id:d.customer_id,created_at:d.date,status:'草稿',
-      amount:d.amount||'',currency:'USD',note:''})
-  }).then(function(r){return r.json().then(function(j){return {status:r.status,data:j}})})
+      amount:d.amount||'',currency:'USD',note:'',confirmed:confirmed})
+  };
+  var recordId=String(window.__piRecordId||'').trim();
+  var req=recordId?{
+    method:'PUT',
+    headers:payload.headers,
+    body:payload.body
+  }:payload;
+  fetch(recordId?('/api/pi/'+encodeURIComponent(recordId)):'/api/pi', req)
+    .then(function(r){return r.json().then(function(j){return {status:r.status,data:j}})})
     .then(function(res){
       if(res.status===200&&res.data.ok){
+        if(res.data.pi&&res.data.pi.record_id)window.__piRecordId=res.data.pi.record_id;
         showToast('PI 草稿已保存','success');
         loadPiList();
       }else{
@@ -2643,13 +2745,93 @@ function renderPiList(items){
       '</div>'+
       '<div class="ii-desc">'+esc(p.customer_name||'—')+'　·　'+esc(p.region||'—')+'　·　'+amt+'</div>'+
       (p.products?'<div class="ii-hint" style="margin-top:6px">'+esc(p.products)+'</div>':'')+
+      (st==='草稿'?'<div class="pi-list-actions">'+
+        '<button type="button" class="btn btn-outline btn-sm" data-id="'+esc(p.record_id||'')+'" onclick="reopenPiDraft(this)">再次打开编辑</button>'+
+        '<button type="button" class="btn btn-outline btn-sm" data-id="'+esc(p.record_id||'')+'" onclick="downloadSavedPi(this)">下载</button>'+
+        '<button type="button" class="btn btn-outline-danger btn-sm" data-id="'+esc(p.record_id||'')+'" onclick="deletePiDraft(this)">删除</button>'+
+      '</div>':'')+
     '</div>';
   }).join('');
+}
+function piListItemById(id){
+  return (piListCache||[]).filter(function(item){return String(item.record_id||'')===String(id||'')})[0]||null;
+}
+function savedPiConfirmed(item){
+  var confirmed=item&&item.confirmed;
+  if(confirmed&&typeof confirmed==='object')return confirmed;
+  return null;
+}
+function reopenPiDraft(btn){
+  var id=btn?btn.getAttribute('data-id')||'':'';
+  var item=piListItemById(id);
+  if(!item){showToast('找不到这份 PI 草稿','error');return}
+  var confirmed=savedPiConfirmed(item);
+  var nav=document.querySelector('.sidebar-nav .nav-item[data-page="pi"]');
+  switchPage('pi', nav);
+  window.__piReplyMailId='';
+  window.__piReplyMail=null;
+  window.__piRecordId=id;
+  if(!confirmed){
+    renderPiEditor(blankPiDraft(item.customer_name||'', [], item.pi_no||nextPiNo(), ''));
+    showToast('这份草稿没有保存完整内容，请重新填写后确认','error');
+    return;
+  }
+  var draft=recalcPiDraft(confirmed);
+  if(!draft.pi_no)draft.pi_no=item.pi_no||'';
+  renderPiEditor(draft);
+  window.__confirmedPi=readPiEditor();
+  window.__confirmedPi.font_size=String(window.__piFontSize||12);
+  window.__confirmedPiFill=piFillSnapshot(window.__confirmedPi);
+  window.__piNeedsReconfirm=false;
+  var amount=window.__confirmedPi.grand_total||item.amount||'';
+  window.__lastPiDraft={
+    customer_name:window.__confirmedPi.customer_name||item.customer_name||'',
+    region:item.region||'',
+    customer_id:item.customer_id||'',
+    products:item.products||'',
+    pi_no:window.__confirmedPi.pi_no||item.pi_no||'',
+    date:item.created_at||'',
+    amount:amount,
+    currency:item.currency||'USD',
+    note:''
+  };
+  setPiActionButtons(true);
+  showToast('已还原保存的 PI 内容，可继续修改','success');
+}
+function downloadSavedPi(btn){
+  var id=btn?btn.getAttribute('data-id')||'':'';
+  var item=piListItemById(id);
+  var confirmed=savedPiConfirmed(item);
+  if(!confirmed){showToast('这份草稿没有保存完整内容，无法下载','error');return}
+  downloadPiPdf(confirmed, false).catch(function(err){
+    showToast((err&&err.message)||'PI 文件下载失败','error');
+  });
+}
+function deletePiDraft(btn){
+  var id=btn?btn.getAttribute('data-id')||'':'';
+  var item=piListItemById(id);
+  if(!item){showToast('找不到这份 PI 草稿','error');return}
+  if(!window.confirm('确认删除该 PI 草稿？\n\n编号：'+(item.pi_no||'（未编号）')+'\n客户：'+(item.customer_name||'—')))return;
+  fetch('/api/pi/'+encodeURIComponent(id),{method:'DELETE',headers:authHeaders()})
+    .then(function(r){return r.json().then(function(j){return {status:r.status,data:j||{}}})})
+    .then(function(res){
+      if(res.status===200&&res.data.ok){
+        if(String(window.__piRecordId||'')===id)window.__piRecordId='';
+        showToast('PI 草稿已删除','success');
+        loadPiList();
+      }else{
+        showToast((res.data&&res.data.message)||'删除失败，请稍后重试','error');
+      }
+    })
+    .catch(function(){showToast('删除失败：网络异常，请稍后重试','error')});
 }
 function loadPiList(){
   fetch('/api/pi',{headers:authHeaders(),cache:'no-store'})
     .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json()})
-    .then(function(d){renderPiList((d&&d.items)||[])})
+    .then(function(d){
+      piListCache=(d&&d.items)||[];
+      renderPiList(piListCache);
+    })
     .catch(function(){/* 未登录或暂不可用：保持空状态 */});
 }
 loadPiList();
@@ -3654,7 +3836,7 @@ function renderInbox(mails){
         detail='<div class="inbox-full">'+esc(formatMailDisplay(m.summary||''))+'<span class="inbox-legacy">此信同步于全文功能上线前，仅存摘要</span></div>';
       }
       if(kind==='customer'){
-        detail+='<div class="inbox-reply"><button type="button" class="btn btn-primary btn-sm" data-id="'+esc(id)+'" onclick="draftInboxReply(this,event)">生成回复草稿</button></div>';
+        detail+='<div class="inbox-reply"><button type="button" class="btn btn-primary btn-sm" data-id="'+esc(id)+'" onclick="draftInboxReply(this,event)">生成回复草稿</button><button type="button" class="btn btn-outline btn-sm" data-id="'+esc(id)+'" onclick="openPiFromInbox(this,event)">制作 PI</button></div>';
       }else if(kind==='unrelated'){
         detail+='<div class="inbox-link"><select id="inbox-link-'+esc(id)+'">'+inboxLinkOptionsHtml()+'</select><button type="button" class="btn btn-outline btn-sm" data-id="'+esc(id)+'" onclick="linkInboxMail(this,event)">关联客户</button></div>';
       }
@@ -3752,7 +3934,16 @@ function openPiFromMail(mail){
   }
   window.__piReplyMailId=mail&&mail.record_id||'';
   window.__piReplyMail=mail||null;
-  fillPiFromMailDraft(custName, models, nextPiNo(), contactPerson);
+  window.__piRecordId='';
+  window.__confirmedPi=null;
+  window.__confirmedPiFill='';
+  window.__piNeedsReconfirm=false;
+  var localNo=nextPiNo();
+  fillPiFromMailDraft(custName, models, localNo, contactPerson);
+  refreshNextPiNo(function(next){
+    var field=document.getElementById('pi-no');
+    if(field&&String(field.value||'')===localNo)applyNextPiNo(next);
+  });
 }
 function replyWithConfirmedPi(){
   var mail=window.__piReplyMail;
@@ -3808,15 +3999,14 @@ function draftInboxReply(btn, ev){
   if(ev&&ev.stopPropagation)ev.stopPropagation();
   var id=btn?btn.getAttribute('data-id')||'':'';
   if(!id||(btn&&btn.disabled))return;
-  var mail=inboxMailById(id);
-  var text=String((mail&&(mail.body||mail.summary))||'');
-  if(letterAsksQuotation(text)){
-    if(window.confirm('是否制作 PI？')){
-      openPiFromMail(mail);
-      return;
-    }
-  }
   requestInboxReply(id, btn, null);
+}
+function openPiFromInbox(btn, ev){
+  if(ev&&ev.stopPropagation)ev.stopPropagation();
+  var id=btn?btn.getAttribute('data-id')||'':'';
+  var mail=inboxMailById(id);
+  if(!mail){showToast('请从收件箱打开客户邮件，再制作 PI','error');return}
+  openPiFromMail(mail);
 }
 function loadInbox(){
   fetch('/api/mails',{headers:authHeaders(),cache:'no-store'})
@@ -5709,7 +5899,7 @@ function setSearchProgressLine(text, kind){
   }
 }
 function searchProgressText(phase, done, total){
-  var p=phase||'正在全网搜索买家线索…';
+  var p=phase||'正在全网搜索信号…';
   var frac=(total>0)?(' '+(done||0)+'/'+total):'';
   return '搜索中：'+p+frac;
 }
@@ -6015,7 +6205,7 @@ function searchNewLeads() {
   var token = localStorage.getItem('rhc_auth_token');
   publicPoolCache=null;
   stopSearchPoll();
-  setSearchProgressLine(searchProgressText('正在全网搜索买家线索…', 0, 0));
+  setSearchProgressLine(searchProgressText('正在全网搜索信号…', 0, 0));
   // 禁用按钮，显示灰色"搜索中..."
   if(btn){ btn.disabled=true; btn.textContent='搜索中…'; btn.style.opacity='0.5'; btn.style.cursor='not-allowed'; }
 
@@ -6078,7 +6268,7 @@ function searchNewLeads() {
       // 命中缓存：直接返回结果
       if(data.status==='finished'){ resetSearchButton(); finishSearch(data); return; }
       // 已启动后台任务：进入轮询
-      renderProgress('正在全网搜索买家线索…', 0, 0);
+      renderProgress('正在全网搜索信号…', 0, 0);
       var elapsed=0, interval=2500, maxWait=300000;  // 最多等 5 分钟
       searchPollTimer=setInterval(function(){
         elapsed+=interval;

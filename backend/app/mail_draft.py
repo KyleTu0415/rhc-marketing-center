@@ -1554,6 +1554,27 @@ def normalize_pi(data: dict | None) -> dict:
     return normalized
 
 
+def pi_month_prefix(when=None) -> str:
+    now = when or datetime.now(TZ)
+    if isinstance(now, date) and not isinstance(now, datetime):
+        now = datetime(now.year, now.month, now.day, tzinfo=TZ)
+    return f"PI-FRAME-{now.strftime('%y%m')}-"
+
+
+def next_pi_no(saved_numbers=None, when=None) -> str:
+    """按已保存编号生成当月下一个 PI 号。外形 PI-FRAME-年月-序号，序号从 001 起。"""
+    prefix = pi_month_prefix(when)
+    max_seq = 0
+    for raw in saved_numbers or []:
+        text = str(raw or "").strip()
+        if not text.startswith(prefix):
+            continue
+        tail = text[len(prefix):]
+        if tail.isdigit():
+            max_seq = max(max_seq, int(tail))
+    return f"{prefix}{max_seq + 1:03d}"
+
+
 def prepare_pi_draft(
     *,
     customer_name: str = "",

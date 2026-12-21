@@ -3222,6 +3222,7 @@ class PiUpsertRequest(BaseModel):
     customer_id: Optional[str] = None
     note: Optional[str] = None
     created_at: Optional[str] = None
+    confirmed: Optional[Any] = None
 
 
 class ConfigUpdateRequest(BaseModel):
@@ -3729,18 +3730,21 @@ async def api_mails_confirm(req: MailConfirmRequest, request: Request):
     if blocked:
         return blocked
     lead_id = (req.lead_id or "").strip()
-    fields = _load_lead_fields(lead_id) if lead_id else None
+    fields = (_cached_lead_fields(lead_id) or _load_lead_fields(lead_id)) if lead_id else None
     if fields is None:
         return JSONResponse({"ok": False, "message": "线索不存在"}, status_code=404)
     from app.mail_address import outbound_stored_recipient
-    _record_assistant_outreach(
+    ok, reason = _record_assistant_outreach(
         lead_id,
         outbound_stored_recipient(req.to_addr or ""),
         (req.subject or "").strip(),
         req.body or "",
         "邮箱客户端",
         source="邮箱客户端",
+        fields=fields,
     )
+    if not ok:
+        return JSONResponse({"ok": False, "message": reason or "留痕失败，请稍后重试"}, status_code=502)
     return {"ok": True}
 
 
@@ -3910,6 +3914,17 @@ async def api_mails_reidentify(request: Request):
         return JSONResponse({"ok": False, "message": f"重新识别失败：{e}"}, status_code=502)
 
 
+def _pi_confirmed_text(value) -> str:
+    if value in (None, ""):
+        return ""
+    if isinstance(value, str):
+        return value.strip()
+    try:
+        return json.dumps(value, ensure_ascii=False)
+    except Exception:
+        return ""
+
+
 @app.get("/api/pi")
 async def api_pi_list(request: Request):
     """PI 订单列表（复用飞书「订单表」，幂等补 PI 字段）。需登录。"""
@@ -3925,6 +3940,22 @@ async def api_pi_list(request: Request):
     except Exception as e:
         print(f"[pi] 列表读取失败: {e}")
         return JSONResponse({"ok": False, "message": f"PI 列表读取失败：{e}"}, status_code=502)
+
+
+@app.get("/api/pi/next-no")
+async def api_pi_next_no(request: Request):
+    """按已保存 PI 生成当月下一个编号。需登录。"""
+    user_info, err = _business_auth(request)
+    if err:
+        return err
+    try:
+        from app import business
+        from app.mail_draft import next_pi_no
+        items = business.fetch_pi(force_refresh=True)
+        return {"ok": True, "pi_no": next_pi_no([item.get("pi_no") for item in items])}
+    except Exception as e:
+        print(f"[pi] 编号生成失败: {e}")
+        return JSONResponse({"ok": False, "message": f"PI 编号生成失败：{e}"}, status_code=502)
 
 
 @app.post("/api/pi/draft")
@@ -3987,7 +4018,11 @@ async def api_pi_file(req: PiFileRequest, request: Request):
     from app.mail_draft import render_confirmed_pi_pdf
     from fastapi.responses import Response
     payload = req.dict() if hasattr(req, "dict") else req.model_dump()
-    pdf = render_confirmed_pi_pdf(payload)
+    try:
+        pdf = render_confirmed_pi_pdf(payload)
+    except Exception as e:
+        print(f"[pi] PDF 生成失败: {e}")
+        return JSONResponse({"ok": False, "message": f"PI 文件生成失败：{e}"}, status_code=500)
     filename = (req.pi_no or req.invoice_no or "PI").strip() or "PI"
     return Response(
         content=pdf,
@@ -4027,6 +4062,9 @@ async def api_pi_create(req: PiUpsertRequest, request: Request):
             "备注": (req.note or "").strip(),
             "下单日期": (req.created_at or now_str),
         }
+        confirmed_text = _pi_confirmed_text(req.confirmed)
+        if confirmed_text:
+            fields["PI确认内容"] = confirmed_text
         if req.customer_id:
             fields["关联客户"] = req.customer_id.strip()
         rec = business.create_pi(fields)
@@ -4063,6 +4101,12 @@ async def api_pi_update(record_id: str, req: PiUpsertRequest, request: Request):
             fields["产品明细"] = req.products.strip()
         if req.note is not None:
             fields["备注"] = req.note.strip()
+        if req.confirmed is not None:
+            fields["PI确认内容"] = _pi_confirmed_text(req.confirmed)
+        if req.created_at is not None and str(req.created_at).strip():
+            ms = business._to_epoch_ms(req.created_at)
+            if ms:
+                fields["下单日期"] = ms
         if req.sales is not None:
             fields["负责销售"] = req.sales.strip()
         if req.status is not None:
@@ -4081,6 +4125,35 @@ async def api_pi_update(record_id: str, req: PiUpsertRequest, request: Request):
     except Exception as e:
         print(f"[pi] 更新失败（{record_id}）: {e}")
         return JSONResponse({"ok": False, "message": f"PI 更新失败：{e}"}, status_code=502)
+
+
+@app.delete("/api/pi/{record_id}")
+async def api_pi_delete(record_id: str, request: Request):
+    """删除一份 PI 草稿。需登录。观察者只读。"""
+    user_info, err = _business_auth(request)
+    if err:
+        return err
+    blocked = _reject_viewer(user_info)
+    if blocked:
+        return blocked
+    record_id = (record_id or "").strip()
+    if not record_id:
+        return JSONResponse({"ok": False, "message": "缺少记录 id"}, status_code=400)
+    try:
+        from app import business
+        items = business.fetch_pi(force_refresh=True)
+        item = next((row for row in items if str(row.get("record_id") or "") == record_id), None)
+        if not item:
+            return JSONResponse({"ok": False, "message": "记录不存在"}, status_code=404)
+        if str(item.get("status") or "草稿") != "草稿":
+            return JSONResponse({"ok": False, "message": "只能删除草稿"}, status_code=400)
+        business.delete_pi(record_id)
+        return {"ok": True}
+    except ValueError as e:
+        return JSONResponse({"ok": False, "message": str(e) or "记录不存在"}, status_code=404)
+    except Exception as e:
+        print(f"[pi] 删除失败（{record_id}）: {e}")
+        return JSONResponse({"ok": False, "message": f"PI 删除失败：{e}"}, status_code=502)
 
 
 @app.get("/api/settings/switches")
@@ -7331,7 +7404,7 @@ def _run_lead_search(max_results: int = 30, custom_queries: Optional[list] = Non
     try:
         _lead_search_job["total_queries"] = max_queries
         _lead_search_job["done_queries"] = 0
-        _lead_search_job["phase"] = _market_phase(market_code, "正在全网搜索买家线索…")
+        _lead_search_job["phase"] = _market_phase(market_code, "正在全网搜索信号…")
     except Exception:
         pass
     # 熔断/免费回退/硬超时控制
@@ -7830,7 +7903,7 @@ async def api_leads_search(request: Request, req: Optional[LeadSearchRequest] = 
     round_id = _search_round
     _lead_search_job.update({
         "running": True, "searching": True, "status": "running", "round": round_id,
-        "phase": _market_phase(market_codes[0], "正在全网搜索买家线索…"),
+        "phase": _market_phase(market_codes[0], "正在全网搜索信号…"),
         "done_queries": 0, "total_queries": 0,
         "result": None, "error": "", "ts": time.time(),
     })
@@ -8136,6 +8209,26 @@ def _pick_email_from_homepage(html: str) -> str:
         return ""
     ranked.sort()
     return ranked[0][1]
+
+
+def _cached_lead_fields(record_id: str):
+    """确认留痕优先用未过期的线索缓存，避免再打一轮单条读取。"""
+    rid = str(record_id or "").strip()
+    if not rid:
+        return None
+    cache = _leads_cache.get("data")
+    ts = float(_leads_cache.get("ts") or 0)
+    if cache is None or time.time() - ts >= _LEADS_CACHE_TTL:
+        return None
+    for item in cache:
+        if str(item.get("record_id") or "") != rid:
+            continue
+        return {
+            "公司/机构": item.get("公司机构") or item.get("公司/机构") or "",
+            "跟进状态": item.get("跟进状态") or "",
+            "发信次数": item.get("发信次数") or "",
+        }
+    return None
 
 
 def _load_lead_fields(record_id: str):
@@ -8686,7 +8779,7 @@ def _run_lead_search_job(max_results: int = 30, custom_queries: Optional[list] =
         else:
             codes = [market_code] if market_code else [None]
         _lead_search_job["searching"] = True
-        _lead_search_job["phase"] = _market_phase(codes[0] if codes else None, "正在全网搜索买家线索…")
+        _lead_search_job["phase"] = _market_phase(codes[0] if codes else None, "正在全网搜索信号…")
         diags = []
         _company_count = 0
         _rule_finalized_count = 0
@@ -9152,6 +9245,7 @@ EMAIL_STATUS_OPTIONS = ("成功", "失败")
 EMAIL_GEN_OPTIONS = ("AI", "模板")
 
 _emails_table_id = None
+_email_source_field_ready = False
 
 
 def _settings_val(name: str, default=""):
@@ -9200,63 +9294,73 @@ def _ensure_emails_table():
 
 def _ensure_email_source_field(tid: str):
     """开发信记录表补文本字段「来源」。已有则跳过，失败不阻断发信留痕。"""
+    global _email_source_field_ready
+    if _email_source_field_ready:
+        return
     try:
         resp = _feishu_api(
             "GET", f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/fields?page_size=100")
         names = {f.get("field_name", "") for f in resp.get("data", {}).get("items", [])}
         if "来源" in names:
+            _email_source_field_ready = True
             return
         _feishu_api(
             "POST", f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/fields",
             {"field_name": "来源", "type": 1})
+        _email_source_field_ready = True
     except Exception as e:
         print(f"[emails] 补「来源」字段失败: {e}")
 
 
 def _record_assistant_outreach(record_id: str, recipient: str, subject: str,
                                body: str, sender_email: str = "",
-                               source: str = "邮件助手"):
+                               source: str = "邮件助手", fields=None):
     """对线索写一次开发信记录，按发信规则转移跟进状态，发信次数 +1。
 
     来源默认「邮件助手」。邮箱客户端确认留痕传入「邮箱客户端」，发件人写调用方传入的值。
     读不到线索则整段不写。记录和计数各写一次，其中一步失败不再重试。
+    返回 (计数是否写成功, 失败原因)。
     """
-    fields = _load_lead_fields(record_id)
+    if fields is None:
+        fields = _load_lead_fields(record_id)
     if fields is None:
         print(f"[mails] 线索不存在，跳过发信留痕 {record_id}")
-        return
+        return False, "线索不存在"
     company = str(_tv(fields.get("公司/机构")) or "").strip()
     now_bj = datetime.now(timezone(timedelta(hours=8)))
     sent_at = now_bj.strftime("%Y-%m-%d %H:%M:%S")
     sent_min = now_bj.strftime("%Y-%m-%d %H:%M")
     sender = (sender_email or "").strip()
-    try:
-        tid = _ensure_emails_table()
-        _ensure_email_source_field(tid)
-        email_fields = {
-            "客户公司": company,
-            "收件邮箱": recipient,
-            "主题": subject,
-            "正文": body,
-            "发件人": sender,
-            "发送状态": "成功",
-            "发送时间": sent_at,
-            "线索record_id": record_id,
-            "来源": source or "邮件助手",
-        }
-        resp = _feishu_api(
-            "POST", f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records",
-            {"fields": email_fields})
-        if resp.get("code") not in (0, None):
-            email_fields.pop("来源", None)
+
+    def write_email_record():
+        try:
+            tid = _ensure_emails_table()
+            _ensure_email_source_field(tid)
+            email_fields = {
+                "客户公司": company,
+                "收件邮箱": recipient,
+                "主题": subject,
+                "正文": body,
+                "发件人": sender,
+                "发送状态": "成功",
+                "发送时间": sent_at,
+                "线索record_id": record_id,
+                "来源": source or "邮件助手",
+            }
             resp = _feishu_api(
                 "POST", f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records",
                 {"fields": email_fields})
             if resp.get("code") not in (0, None):
-                raise RuntimeError(resp.get("msg") or "开发信记录写入失败")
-    except Exception as e:
-        print(f"[mails] 开发信记录落库失败（邮件已发送，{record_id}）: {e}")
-    try:
+                email_fields.pop("来源", None)
+                resp = _feishu_api(
+                    "POST", f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records",
+                    {"fields": email_fields})
+                if resp.get("code") not in (0, None):
+                    raise RuntimeError(resp.get("msg") or "开发信记录写入失败")
+        except Exception as e:
+            print(f"[mails] 开发信记录落库失败（邮件已发送，{record_id}）: {e}")
+
+    def write_lead_count():
         old_count = 0
         old_val = fields.get("发信次数")
         if old_val not in (None, ""):
@@ -9273,8 +9377,19 @@ def _record_assistant_outreach(record_id: str, recipient: str, subject: str,
                 "发信次数": old_count + 1,
             }})
         _invalidate_leads_cache()
+
+    email_thread = threading.Thread(target=write_email_record)
+    email_thread.start()
+    count_ok = True
+    reason = ""
+    try:
+        write_lead_count()
     except Exception as e:
+        count_ok = False
+        reason = str(e) or "更新发信次数失败"
         print(f"[mails] 更新线索跟进字段失败（{record_id}，邮件已发送）: {e}")
+    email_thread.join()
+    return count_ok, reason
 
 
 def _norm_email_record(rec: dict) -> dict:

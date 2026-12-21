@@ -15,6 +15,7 @@ from app.mail_draft import (  # noqa: E402
     prefer_reply_party,
     normalize_pi,
     pi_line_amount,
+    next_pi_no,
     prepare_pi_draft,
     prepare_reply_draft,
     render_confirmed_pi,
@@ -225,6 +226,11 @@ def test_knowledge_and_pi():
     check("pi-file-confirmed", "Invoice No: PI-1" in text and "unit 1800" in text and "amount 3600" in text and "qty 2" in text)
     check("pi-file-template", "Unit Price (USD)" in text and "Signature" in text and "CHINA CITIC BANK" in text)
     check("pi-pdf-confirmed", pdf.startswith(b"%PDF") and b"/Helvetica" not in pdf)
+    from datetime import datetime, timezone, timedelta
+    when = datetime(2026, 12, 22, tzinfo=timezone(timedelta(hours=8)))
+    check("pi-no-first", next_pi_no([], when) == "PI-FRAME-2612-001")
+    check("pi-no-keep-old", next_pi_no(["PI-FRAME-2612-622", "PI-FRAME-2611-009"], when) == "PI-FRAME-2612-623")
+    check("pi-no-pad", next_pi_no(["PI-FRAME-2612-001"], when) == "PI-FRAME-2612-002")
     multi = dict(confirmed)
     multi["lines"] = [
         {"model": "V5 Plus row %s extra description text for wrap" % (i + 1), "qty": "1", "unit_price": "100"}
