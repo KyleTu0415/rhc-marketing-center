@@ -186,38 +186,46 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 .pi-toolbar label{font-size:12px;color:var(--color-text-secondary);display:flex;align-items:center;gap:6px}
 .pi-toolbar input{width:64px}
 .pi-sheet-wrap{overflow-x:auto;padding-bottom:8px}
-.pi-sheet{width:980px;min-width:980px;background:#fff;border:1px solid #222;padding:22px 24px 28px;color:#111;box-sizing:border-box}
-.pi-sheet-head{display:grid;grid-template-columns:220px 1fr;gap:18px;align-items:start;margin-bottom:12px}
-.pi-sheet-logo{width:210px;height:auto;display:block}
-.pi-sheet-company{font-size:12px;line-height:1.45;white-space:pre-wrap}
-.pi-sheet-title{text-align:center;font-size:26px;font-weight:800;margin:8px 0 16px;letter-spacing:.4px}
-.pi-sheet-grid{display:grid;grid-template-columns:1.15fr .85fr;gap:14px;margin-bottom:14px}
-.pi-sheet-label{font-weight:700;margin-bottom:6px}
-.pi-box{border:1px solid #222;min-height:34px;padding:4px 6px;box-sizing:border-box}
-.pi-box + .pi-box{border-top:none}
-.pi-meta-row{display:grid;grid-template-columns:130px 1fr}
-.pi-meta-row .pi-box{border-top:none}
-.pi-meta-row:first-child .pi-box{border-top:1px solid #222}
-.pi-fit{display:block;width:100%;border:none;outline:none;resize:none;background:transparent;font:inherit;line-height:1.35;overflow:hidden;white-space:pre-wrap;word-break:break-word}
-.pi-static{white-space:pre-wrap;word-break:break-word;line-height:1.35}
-.pi-items{width:100%;border-collapse:collapse;margin-top:6px}
-.pi-items th,.pi-items td{border:1px solid #222;padding:4px 6px;vertical-align:top}
-.pi-items th{font-weight:700;text-align:center}
-.pi-items .pi-col-no{width:42px;text-align:center}
-.pi-items .pi-col-qty,.pi-items .pi-col-unit,.pi-items .pi-col-amt{width:120px}
+.pi-sheet{width:100%;min-width:920px;background:#fff;border:1px solid #222;padding:18px 20px 22px;color:#111;box-sizing:border-box}
+.pi-sheet-head{display:grid;grid-template-columns:minmax(180px,240px) 1fr;gap:16px;align-items:start;margin-bottom:10px}
+.pi-sheet-logo{width:210px;max-width:100%;height:auto;display:block}
+.pi-sheet-company{font-size:12px;line-height:1.45;white-space:pre-wrap;text-align:right}
+.pi-sheet-title{text-align:center;font-size:26px;font-weight:800;margin:8px 0 14px;letter-spacing:.4px;text-decoration:underline}
+.pi-table,.pi-items,.pi-pay{width:100%;border-collapse:collapse;table-layout:fixed}
+.pi-table td,.pi-items th,.pi-items td,.pi-pay td{border:1px solid #222;padding:4px 6px;vertical-align:top;overflow:hidden;box-sizing:border-box}
+.pi-bar{background:#d9d9d9;font-weight:700;text-align:left}
+.pi-lab{background:#d9d9d9;font-weight:700;white-space:nowrap;width:168px}
+.pi-val{background:#fff}
+.pi-party{width:52%;background:#fff;vertical-align:top}
+.pi-party-line{display:grid;grid-template-columns:118px 1fr;gap:4px;align-items:start;margin:0 0 4px}
+.pi-party-line:last-child{margin-bottom:0}
+.pi-party-lab{font-weight:700;white-space:nowrap}
+.pi-fit{display:block;width:100%;max-width:100%;border:none;outline:none;resize:none;background:transparent;font:inherit;line-height:1.35;overflow:hidden;white-space:pre-wrap;word-break:break-word;box-sizing:border-box}
+.pi-static{white-space:pre-wrap;word-break:break-word;line-height:1.35;overflow:hidden}
+.pi-items{margin-top:0}
+.pi-items th{font-weight:700;text-align:center;background:#d9d9d9;vertical-align:middle}
+.pi-items .pi-col-no{width:46px;text-align:center}
+.pi-items .pi-col-qty{width:110px}
+.pi-items .pi-col-unit{width:168px}
+.pi-items .pi-col-amt{width:140px}
+.pi-items td.pi-col-qty,.pi-items td.pi-col-unit,.pi-items td.pi-col-amt,.pi-items td.pi-col-no{text-align:center}
 .pi-amount{min-height:24px}
-.pi-totals{width:360px;margin:0 0 10px auto;border-collapse:collapse}
-.pi-totals td{border:1px solid #222;padding:4px 6px}
-.pi-pay{width:100%;border-collapse:collapse;margin-top:8px}
-.pi-pay td{border:1px solid #222;padding:4px 6px;vertical-align:top}
-.pi-pay td:first-child{width:280px;font-weight:700}
-.pi-sign{display:flex;justify-content:flex-end;margin-top:22px}
-.pi-sign-box{width:340px}
-.pi-sign-box img{display:block;width:260px;height:auto;margin-top:6px}
+.pi-total-blank{background:#fff}
+.pi-total-lab{background:#d9d9d9;font-weight:700;white-space:nowrap;text-align:left}
+.pi-total-amt{background:#fff;text-align:center}
+.pi-words{font-weight:700;margin:8px 0 12px;white-space:pre-wrap;word-break:break-word}
+.pi-close{border:1px solid #222;margin-top:4px}
+.pi-close .pi-bar{border:none;border-bottom:1px solid #222;padding:4px 6px}
+.pi-pay td:first-child{width:280px;font-weight:700;background:#d9d9d9}
+.pi-pay td:last-child{background:#fff}
+.pi-sign{display:flex;justify-content:flex-end;align-items:flex-end;gap:18px;padding:16px 14px 12px}
+.pi-sign-text{min-width:140px;padding-bottom:28px}
+.pi-sign img{display:block;width:280px;max-width:46%;height:auto}
 .pi-line-actions{display:flex;gap:8px;margin:10px 0 0;flex-wrap:wrap}
 .pi-actions{display:flex;gap:10px;margin-top:16px;justify-content:flex-end;flex-wrap:wrap}
 .pi-note{font-size:11px;color:var(--color-warning);margin-top:10px}
 #page-pi .card-body{overflow-x:auto}
+#pi-card{width:100%}
 
 /* 素材库 chip */
 .material-chip{
@@ -1975,9 +1983,19 @@ function piDefaults(){
     departure_port:'China Port'
   };
 }
+function padPiLines(lines){
+  var rows=(lines||[]).slice();
+  while(rows.length<3)rows.push(emptyPiLine());
+  return rows;
+}
+function piMoneyText(value, zeroWhenEmpty){
+  var text=String(value||'').trim();
+  if(!text)return zeroWhenEmpty?'$0':'';
+  if(text==='0'||text==='$0')return '$0';
+  return text;
+}
 function blankPiDraft(customerName, models, piNo, contactPerson){
-  var lines=namedPiLines(models);
-  if(!lines.length)lines=[emptyPiLine()];
+  var lines=padPiLines(namedPiLines(models));
   var draft={
     pi_no:piNo||'',
     invoice_no:piNo||'',
@@ -2072,7 +2090,7 @@ function recalcPiDraft(draft){
       amount:piLineAmount(row.qty, row.unit_price)
     };
   });
-  if(!lines.length)lines=[emptyPiLine()];
+  lines=padPiLines(lines);
   var subtotal=0;
   var seen=false;
   lines.forEach(function(line){
@@ -2081,13 +2099,12 @@ function recalcPiDraft(draft){
     seen=true;
   });
   var freightNum=piNumber(data.freight_cost);
-  var grand='';
-  if(seen||freightNum!==null)grand=fmtPiAmount((seen?subtotal:0)+(freightNum!==null?freightNum:0));
+  var grand=fmtPiAmount((seen?subtotal:0)+(freightNum!==null?freightNum:0));
   data.lines=lines;
-  data.subtotal=seen?fmtPiAmount(subtotal):'';
+  data.subtotal=seen?fmtPiAmount(subtotal):'0';
   data.grand_total=grand;
   data.amount=grand;
-  data.amount_words=grand?usdAmountWords(grand):'';
+  data.amount_words=usdAmountWords(grand);
   data.currency='USD';
   data.company=String(data.company||data.customer_name||'');
   data.customer_name=data.company;
@@ -2096,13 +2113,16 @@ function recalcPiDraft(draft){
 function piAreaField(id, value, rows){
   return '<textarea class="pi-fit" id="'+id+'" rows="'+(rows||1)+'" oninput="onPiFieldInput()">'+esc(value||'')+'</textarea>';
 }
+function piMetaRow(label, fieldHtml){
+  return '<tr><td class="pi-lab">'+label+'</td><td class="pi-val">'+fieldHtml+'</td></tr>';
+}
 function renderPiEditor(draft){
   var area=document.getElementById('pi-area');
   if(!area)return;
   var data=recalcPiDraft(draft||blankPiDraft('', [], nextPiNo()));
   var fontSize=Number(data.font_size||window.__piFontSize||12)||12;
   window.__piFontSize=fontSize;
-  var lines=data.lines||[emptyPiLine()];
+  var lines=padPiLines(data.lines||[]);
   var rows=lines.map(function(line,i){
     return '<tr>'+
       '<td class="pi-col-no">'+(i+1)+'</td>'+
@@ -2110,8 +2130,10 @@ function renderPiEditor(draft){
       '<td class="pi-col-qty">'+piAreaField('pi-line-qty-'+i, line.qty||'', 1)+'</td>'+
       '<td class="pi-col-unit">'+piAreaField('pi-line-unit-'+i, line.unit_price||'', 1)+'</td>'+
       '<td class="pi-col-amt"><div class="pi-amount pi-static" id="pi-line-amount-'+i+'">'+esc(line.amount||'')+'</div></td>'+
-      '<td><button type="button" class="btn btn-outline btn-sm" onclick="removePiLine('+i+')">删除</button></td>'+
     '</tr>';
+  }).join('');
+  var lineButtons=lines.map(function(_line,i){
+    return '<button type="button" class="btn btn-outline btn-sm" onclick="removePiLine('+i+')">删除第 '+(i+1)+' 行</button>';
   }).join('');
   area.innerHTML=
     '<div class="pi-toolbar">'+
@@ -2123,51 +2145,65 @@ function renderPiEditor(draft){
         '<div class="pi-sheet-company">Beijing Real Healthcare Medical Equipment Co.,Ltd.\nRoom 401, 4th Floor, Building 2, No. 3 Yard, Hongda South Road,\nBeijing Economic-Technological Development Area, Beijing, China\nTel: +86 178 4368 3760\nEmail: Juriane@rhcmed.com</div>'+
       '</div>'+
       '<div class="pi-sheet-title">Proforma Invoice</div>'+
-      '<div class="pi-sheet-grid">'+
-        '<div><div class="pi-sheet-label">INVOICE TO:</div>'+
-          '<div class="pi-box">Company: '+piAreaField('pi-company', data.company, 1)+'</div>'+
-          '<div class="pi-box">Address: '+piAreaField('pi-address', data.address, 2)+'</div>'+
-          '<div class="pi-box">Contact Person: '+piAreaField('pi-contact', data.contact_person, 1)+'</div>'+
-          '<div class="pi-box">Tel: '+piAreaField('pi-tel', data.tel, 1)+'</div>'+
-          '<div class="pi-box">Cell: '+piAreaField('pi-cell', data.cell, 1)+'</div>'+
-        '</div>'+
-        '<div>'+
-          '<div class="pi-meta-row"><div class="pi-box">PO No</div><div class="pi-box">'+piAreaField('pi-po', data.po_no, 1)+'</div></div>'+
-          '<div class="pi-meta-row"><div class="pi-box">Invoice No</div><div class="pi-box">'+piAreaField('pi-no', data.pi_no, 1)+'</div></div>'+
-          '<div class="pi-meta-row"><div class="pi-box">Invoice Date</div><div class="pi-box">'+piAreaField('pi-date', data.invoice_date, 1)+'</div></div>'+
-          '<div class="pi-meta-row"><div class="pi-box">Shipping Term</div><div class="pi-box">'+piAreaField('pi-shipping', data.shipping_term, 1)+'</div></div>'+
-          '<div class="pi-meta-row"><div class="pi-box">Payment Terms</div><div class="pi-box">'+piAreaField('pi-payment', data.payment_terms, 2)+'</div></div>'+
-        '</div>'+
-      '</div>'+
-      '<div class="pi-sheet-grid">'+
-        '<div><div class="pi-sheet-label">DELIVER TO:</div><div class="pi-box">'+piAreaField('pi-deliver', data.deliver_to, 4)+'</div></div>'+
-        '<div>'+
-          '<div class="pi-meta-row"><div class="pi-box">Delivery Time</div><div class="pi-box">'+piAreaField('pi-delivery-time', data.delivery_time, 2)+'</div></div>'+
-          '<div class="pi-meta-row"><div class="pi-box">Ship Via</div><div class="pi-box">'+piAreaField('pi-ship-via', data.ship_via, 1)+'</div></div>'+
-          '<div class="pi-meta-row"><div class="pi-box">Departure Port</div><div class="pi-box">'+piAreaField('pi-departure', data.departure_port, 1)+'</div></div>'+
-          '<div class="pi-meta-row"><div class="pi-box">Destination Port</div><div class="pi-box">'+piAreaField('pi-destination', data.destination_port, 1)+'</div></div>'+
-        '</div>'+
-      '</div>'+
-      '<div class="pi-sheet-label">ITEMS:</div>'+
-      '<table class="pi-items"><thead><tr><th class="pi-col-no">#</th><th>Model No. & Description</th><th>Quantity (Units)</th><th>Unit Price (USD)</th><th>Total Price (USD)</th><th></th></tr></thead><tbody>'+rows+'</tbody></table>'+
-      '<table class="pi-totals">'+
-        '<tr><td>Sub-Total</td><td id="pi-subtotal">'+esc(data.subtotal||'')+'</td></tr>'+
-        '<tr><td>Freight Cost</td><td>'+piAreaField('pi-freight', data.freight_cost, 1)+'</td></tr>'+
-        '<tr><td>Grand Total US$</td><td id="pi-grand">'+esc(data.grand_total||'')+'</td></tr>'+
+      '<table class="pi-table">'+
+        '<tr><td class="pi-bar" colspan="3">INVOICE TO:</td></tr>'+
+        '<tr>'+
+          '<td class="pi-party" rowspan="5">'+
+            '<div class="pi-party-line"><span class="pi-party-lab">Company:</span>'+piAreaField('pi-company', data.company, 1)+'</div>'+
+            '<div class="pi-party-line"><span class="pi-party-lab">Address:</span>'+piAreaField('pi-address', data.address, 2)+'</div>'+
+            '<div class="pi-party-line"><span class="pi-party-lab">Contact Person:</span>'+piAreaField('pi-contact', data.contact_person, 1)+'</div>'+
+            '<div class="pi-party-line"><span class="pi-party-lab">Tel:</span>'+piAreaField('pi-tel', data.tel, 1)+'</div>'+
+            '<div class="pi-party-line"><span class="pi-party-lab">Cell:</span>'+piAreaField('pi-cell', data.cell, 1)+'</div>'+
+          '</td>'+
+          '<td class="pi-lab">PO No:</td><td class="pi-val">'+piAreaField('pi-po', data.po_no, 1)+'</td>'+
+        '</tr>'+
+        piMetaRow('Invoice No:', piAreaField('pi-no', data.pi_no, 1))+
+        piMetaRow('Invoice Date:', piAreaField('pi-date', data.invoice_date, 1))+
+        piMetaRow('Shipping Term:', piAreaField('pi-shipping', data.shipping_term, 1))+
+        piMetaRow('Payment Terms:', piAreaField('pi-payment', data.payment_terms, 2))+
       '</table>'+
-      '<div class="pi-box" id="pi-amount-words">TOTAL AMOUNT: SAY US DOLLARS '+esc(data.amount_words||'')+' ONLY.</div>'+
-      '<div class="pi-sheet-label" style="margin-top:12px">INFORMATION FOR THE PAYMENT:</div>'+
-      '<table class="pi-pay">'+
-        '<tr><td>Beneficiary\'s Bank:</td><td>CHINA CITIC BANK</td></tr>'+
-        '<tr><td>Beneficiary\'s Bank Address:</td><td>China CITIC Bank H.0.General Banking,Beijing, China</td></tr>'+
-        '<tr><td>SWIFT CODE:</td><td>CIBKCNBJ100</td></tr>'+
-        '<tr><td>Beneficiary\'s Account No. (USD):</td><td>A/C No.: 8110701014202067410</td></tr>'+
-        '<tr><td>Beneficiary\'s Name.:</td><td>Beijing Real Healthcare Medical Equipment Co.,Ltd</td></tr>'+
-        '<tr><td>Beneficiary\'s Address:</td><td>Room 401, 4th Floor, Building 2, No. 3 Yard, Hongda South Road, Beijing Economic-Technological Development Area, Beijing, China</td></tr>'+
+      '<table class="pi-table">'+
+        '<tr><td class="pi-bar" colspan="3">DELIVER TO:</td></tr>'+
+        '<tr>'+
+          '<td class="pi-party" rowspan="4">'+piAreaField('pi-deliver', data.deliver_to, 4)+'</td>'+
+          '<td class="pi-lab">Delivery Time:</td><td class="pi-val">'+piAreaField('pi-delivery-time', data.delivery_time, 1)+'</td>'+
+        '</tr>'+
+        piMetaRow('Ship Via:', piAreaField('pi-ship-via', data.ship_via, 1))+
+        piMetaRow('Departure Port:', piAreaField('pi-departure', data.departure_port, 1))+
+        piMetaRow('Destination Port:', piAreaField('pi-destination', data.destination_port, 1))+
       '</table>'+
-      '<div class="pi-sign"><div class="pi-sign-box"><div>Authorized by:</div><div>Signature:</div><img src="assets/pi-signature.png" alt="Authorized Signature"></div></div>'+
+      '<table class="pi-items">'+
+        '<thead>'+
+          '<tr><th class="pi-bar" colspan="5">ITEMS:</th></tr>'+
+          '<tr>'+
+            '<th class="pi-col-no">#</th>'+
+            '<th>Model No. &amp; Description</th>'+
+            '<th class="pi-col-qty">Quantity<br>(Units)</th>'+
+            '<th class="pi-col-unit">Unite Price<br>(USD)</th>'+
+            '<th class="pi-col-amt">Total Price<br>(USD)</th>'+
+          '</tr>'+
+        '</thead>'+
+        '<tbody>'+rows+
+          '<tr><td class="pi-total-blank" colspan="3"></td><td class="pi-total-lab">Sub-Total</td><td class="pi-total-amt" id="pi-subtotal">'+esc(piMoneyText(data.subtotal, true))+'</td></tr>'+
+          '<tr><td class="pi-total-blank" colspan="3"></td><td class="pi-total-lab">Freight Cost</td><td class="pi-total-amt">'+piAreaField('pi-freight', data.freight_cost, 1)+'</td></tr>'+
+          '<tr><td class="pi-total-blank" colspan="3"></td><td class="pi-total-lab">Grand Total US$</td><td class="pi-total-amt" id="pi-grand">'+esc(piMoneyText(data.grand_total, true))+'</td></tr>'+
+        '</tbody>'+
+      '</table>'+
+      '<div class="pi-words" id="pi-amount-words">TOTAL AMOUNT: SAY US DOLLARS '+esc(data.amount_words||'ZERO')+' ONLY.</div>'+
+      '<div class="pi-close">'+
+        '<div class="pi-bar">INFORMATION FOR THE PAYMENT:</div>'+
+        '<table class="pi-pay">'+
+          '<tr><td>Beneficiary\'s Bank:</td><td>CHINA CITIC BANK</td></tr>'+
+          '<tr><td>Beneficiary\'s Bank Address:</td><td>China CITIC Bank H.0.General Banking,Beijing, China</td></tr>'+
+          '<tr><td>SWIFT CODE:</td><td>CIBKCNBJ100</td></tr>'+
+          '<tr><td>Beneficiary\'s Account No. (USD):</td><td>A/C No.: 8110701014202067410</td></tr>'+
+          '<tr><td>Beneficiary\'s Name.:</td><td>Beijing Real Healthcare Medical Equipment Co.,Ltd</td></tr>'+
+          '<tr><td>Beneficiary\'s Address:</td><td>Room 401, 4th Floor, Building 2, No. 3 Yard, Hongda South Road, Beijing Economic-Technological Development Area, Beijing, China</td></tr>'+
+        '</table>'+
+        '<div class="pi-sign"><div class="pi-sign-text"><div>Authorized by:</div><div>Signature:</div></div><img src="assets/pi-signature.png" alt="Authorized Signature"></div>'+
+      '</div>'+
     '</div></div>'+
-    '<div class="pi-line-actions"><button type="button" class="btn btn-outline btn-sm" onclick="addPiLine()">添加产品行</button></div>'+
+    '<div class="pi-line-actions"><button type="button" class="btn btn-outline btn-sm" onclick="addPiLine()">添加产品行</button>'+lineButtons+'</div>'+
     '<div class="pi-actions">'+
       '<button class="btn btn-primary btn-sm" type="button" onclick="confirmPiDraft()">确认 PI</button>'+
       '<button class="btn btn-outline btn-sm" type="button" id="pi-download-btn" onclick="downloadConfirmedPi()" disabled>下载</button>'+
@@ -2199,6 +2235,7 @@ function fitPiSheet(){
   var nodes=sheet.querySelectorAll('.pi-fit');
   for(var i=0;i<nodes.length;i++)fitPiBox(nodes[i]);
 }
+window.addEventListener('resize', function(){ if(document.getElementById('pi-sheet')) fitPiSheet(); });
 function piFillSnapshot(data){
   var src=data||{};
   return JSON.stringify({
@@ -2283,9 +2320,9 @@ function refreshPiAmounts(){
   var sub=document.getElementById('pi-subtotal');
   var grand=document.getElementById('pi-grand');
   var words=document.getElementById('pi-amount-words');
-  if(sub)sub.textContent=draft.subtotal||'';
-  if(grand)grand.textContent=draft.grand_total||'';
-  if(words)words.textContent='TOTAL AMOUNT: SAY US DOLLARS '+(draft.amount_words||'')+' ONLY.';
+  if(sub)sub.textContent=piMoneyText(draft.subtotal, true);
+  if(grand)grand.textContent=piMoneyText(draft.grand_total, true);
+  if(words)words.textContent='TOTAL AMOUNT: SAY US DOLLARS '+(draft.amount_words||'ZERO')+' ONLY.';
 }
 function onPiFieldInput(){
   refreshPiAmounts();
@@ -2314,6 +2351,7 @@ function addPiLine(){
 function removePiLine(index){
   var draft=readPiEditor();
   if((draft.lines||[]).length<=1){showToast('至少保留一行产品','error');return}
+  draft.lines=padPiLines(draft.lines);
   var wasConfirmed=!!window.__confirmedPi||!!window.__piNeedsReconfirm;
   draft.lines.splice(index,1);
   renderPiEditor(draft);
@@ -2478,7 +2516,7 @@ function fillPiFromMailDraft(custName, models, piNo, contactPerson){
         }
         return row;
       });
-      if(!draft.lines.length)draft.lines=[emptyPiLine()];
+      draft.lines=padPiLines(draft.lines);
       renderPiEditor(recalcPiDraft(draft));
       if(!(models&&models.length))showToast('请填写产品后确认 PI','error');
       else showToast(res.status===200?'已带入客户和来信产品，请核对后确认':'PI 起草未完成，单价和金额已留空','success');

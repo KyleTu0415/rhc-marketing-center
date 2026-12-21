@@ -11,6 +11,8 @@ PAGE_W = 1240
 PAGE_H = 1754
 MARGIN = 48
 CONTENT_W = PAGE_W - MARGIN * 2
+GRAY = (217, 217, 217)
+BLACK = (0, 0, 0)
 
 COMPANY_LINES = (
     "Beijing Real Healthcare Medical Equipment Co.,Ltd.",
@@ -115,8 +117,8 @@ def _fit_text(text: str, width: int, height: int, base_size: int) -> tuple[Image
     return font, _wrap_text(text, font, max(8, width)), 12
 
 
-def _draw_box(draw: ImageDraw.ImageDraw, box: tuple[int, int, int, int]) -> None:
-    draw.rectangle(box, outline=(0, 0, 0), width=1)
+def _draw_box(draw: ImageDraw.ImageDraw, box: tuple[int, int, int, int], fill: tuple[int, int, int] | None = None) -> None:
+    draw.rectangle(box, fill=fill, outline=BLACK, width=1)
 
 
 def _needed_height(text: str, width: int, height: int, base_size: int, bold: bool = False) -> int:
@@ -125,7 +127,14 @@ def _needed_height(text: str, width: int, height: int, base_size: int, bold: boo
     return pad * 2 + line_h * max(1, len(lines))
 
 
-def _draw_fitted(draw: ImageDraw.ImageDraw, box: tuple[int, int, int, int], text: str, base_size: int, bold: bool = False) -> int:
+def _draw_fitted(
+    draw: ImageDraw.ImageDraw,
+    box: tuple[int, int, int, int],
+    text: str,
+    base_size: int,
+    bold: bool = False,
+    align: str = "left",
+) -> int:
     x0, y0, x1, y1 = box
     pad = 6
     font, lines, line_h = _fit_text(text, x1 - x0 - pad * 2, y1 - y0 - pad * 2, base_size + (1 if bold else 0))
@@ -135,9 +144,37 @@ def _draw_fitted(draw: ImageDraw.ImageDraw, box: tuple[int, int, int, int], text
     for line in lines:
         if y + line_h > max_y + 1:
             break
-        draw.text((x0 + pad, y), line, fill=(0, 0, 0), font=font)
+        tw, _th = _text_size(font, line)
+        if align == "center":
+            x = x0 + max(pad, (x1 - x0 - tw) // 2)
+        elif align == "right":
+            x = max(x0 + pad, x1 - pad - tw)
+        else:
+            x = x0 + pad
+        draw.text((x, y), line, fill=BLACK, font=font)
         y += line_h
     return max(y1 - y0, needed)
+
+
+def _money_text(value, zero_when_empty: bool = False) -> str:
+    text = str(value or "").strip()
+    if not text:
+        return "$0" if zero_when_empty else ""
+    if text in {"0", "$0"}:
+        return "$0"
+    return text
+
+
+def _pad_lines(lines) -> list[dict]:
+    rows = [item if isinstance(item, dict) else {} for item in (lines or [])]
+    while len(rows) < 3:
+        rows.append({"model": "", "description": "", "qty": "", "unit_price": "", "amount": ""})
+    return rows
+
+
+def _item_cols() -> tuple[int, int, int, int, int]:
+    no_w, qty_w, unit_w, amt_w = 56, 130, 196, 150
+    return (no_w, CONTENT_W - no_w - qty_w - unit_w - amt_w, qty_w, unit_w, amt_w)
 
 
 class _Pager:
@@ -164,51 +201,57 @@ class _Pager:
 
     def draw_continue_header(self) -> None:
         font = _load_font(self.font_size)
-        self.draw.text((MARGIN, self.y), "Proforma Invoice", fill=(0, 0, 0), font=font)
+        self.draw.text((MARGIN, self.y), "Proforma Invoice", fill=BLACK, font=font)
         self.y += self.font_size + 16
         if self.continue_kind == "items":
             self.draw_item_header()
         elif self.continue_kind == "payment":
-            self.draw.text((MARGIN, self.y), "INFORMATION FOR THE PAYMENT:", fill=(0, 0, 0), font=font)
-            self.y += self.font_size + 10
-        elif self.continue_kind == "closing":
-            self.draw_payment_block()
+            self.draw_bar("INFORMATION FOR THE PAYMENT:")
+
+    def draw_bar(self, title: str) -> None:
+        row_h = max(32, self.font_size + 16)
+        self.ensure(row_h)
+        box = (MARGIN, self.y, MARGIN + CONTENT_W, self.y + row_h)
+        _draw_box(self.draw, box, GRAY)
+        _draw_fitted(self.draw, box, title, self.font_size, bold=True)
+        self.y += row_h
 
     def draw_item_header(self) -> None:
         cols = _item_cols()
-        headers = ("#", "Model No. & Description", "Quantity (Units)", "Unit Price (USD)", "Total Price (USD)")
-        row_h = 42
+        headers = ("#", "Model No. & Description", "Quantity\n(Units)", "Unite Price\n(USD)", "Total Price\n(USD)")
+        row_h = 52
         self.ensure(row_h)
         x = MARGIN
         for width, title in zip(cols, headers):
             box = (x, self.y, x + width, self.y + row_h)
-            _draw_box(self.draw, box)
-            _draw_fitted(self.draw, box, title, self.font_size, bold=True)
+            _draw_box(self.draw, box, GRAY)
+            _draw_fitted(self.draw, box, title, self.font_size, bold=True, align="center")
             x += width
         self.y += row_h
 
-    def draw_payment_block(self) -> None:
-        font = _load_font(self.font_size)
-        self.draw.text((MARGIN, self.y), "INFORMATION FOR THE PAYMENT:", fill=(0, 0, 0), font=font)
-        self.y += self.font_size + 10
-        for label, value in PAYMENT_ROWS:
-            row_h = 52 if "Address" in label else 36
-            row_h = max(
-                row_h,
-                _needed_height(label, 340, row_h, self.font_size, bold=True),
-                _needed_height(value, CONTENT_W - 340, row_h, self.font_size),
-            )
-            lab = (MARGIN, self.y, MARGIN + 340, self.y + row_h)
-            val = (MARGIN + 340, self.y, MARGIN + CONTENT_W, self.y + row_h)
-            _draw_box(self.draw, lab)
-            _draw_box(self.draw, val)
-            _draw_fitted(self.draw, lab, label, self.font_size, bold=True)
-            _draw_fitted(self.draw, val, value, self.font_size)
-            self.y += row_h
+    def payment_row_height(self, label: str, value: str) -> int:
+        row_h = 52 if "Address" in label else 36
+        return max(
+            row_h,
+            _needed_height(label, 340, row_h, self.font_size, bold=True),
+            _needed_height(value, CONTENT_W - 340, row_h, self.font_size),
+        )
 
+    def payment_block_height(self) -> int:
+        bar_h = max(32, self.font_size + 16)
+        rows_h = sum(self.payment_row_height(label, value) for label, value in PAYMENT_ROWS)
+        return bar_h + rows_h + 168
 
-def _item_cols() -> tuple[int, int, int, int, int]:
-    return (70, 520, 200, 210, CONTENT_W - 1000)
+    def draw_payment_row(self, label: str, value: str) -> None:
+        row_h = self.payment_row_height(label, value)
+        self.ensure(row_h)
+        lab = (MARGIN, self.y, MARGIN + 340, self.y + row_h)
+        val = (MARGIN + 340, self.y, MARGIN + CONTENT_W, self.y + row_h)
+        _draw_box(self.draw, lab, GRAY)
+        _draw_box(self.draw, val)
+        _draw_fitted(self.draw, lab, label, self.font_size, bold=True)
+        _draw_fitted(self.draw, val, value, self.font_size)
+        self.y += row_h
 
 
 def _open_logo() -> Image.Image | None:
@@ -236,6 +279,41 @@ def _paste(page: Image.Image, image: Image.Image | None, box: tuple[int, int, in
     page.paste(fitted, (x0, y0))
 
 
+def _draw_party_table(pager: _Pager, title: str, left_text: str, fields: tuple[tuple[str, str], ...], font_size: int) -> None:
+    left_w = 560
+    lab_w = 188
+    val_w = CONTENT_W - left_w - lab_w
+    pager.draw_bar(title)
+    row_heights = []
+    for label, value in fields:
+        row_h = 40
+        row_h = max(
+            row_h,
+            _needed_height(label, lab_w, row_h, font_size, bold=True),
+            _needed_height(str(value), val_w, row_h, font_size),
+        )
+        row_heights.append(row_h)
+    left_need = max(sum(row_heights), _needed_height(left_text, left_w, sum(row_heights), font_size))
+    if left_need > sum(row_heights):
+        row_heights[-1] += left_need - sum(row_heights)
+    block_h = sum(row_heights)
+    pager.ensure(block_h)
+    top = pager.y
+    left_box = (MARGIN, top, MARGIN + left_w, top + block_h)
+    _draw_box(pager.draw, left_box)
+    _draw_fitted(pager.draw, left_box, left_text, font_size)
+    y = top
+    for (label, value), row_h in zip(fields, row_heights):
+        lab = (MARGIN + left_w, y, MARGIN + left_w + lab_w, y + row_h)
+        val = (MARGIN + left_w + lab_w, y, MARGIN + CONTENT_W, y + row_h)
+        _draw_box(pager.draw, lab, GRAY)
+        _draw_box(pager.draw, val)
+        _draw_fitted(pager.draw, lab, label, font_size, bold=True)
+        _draw_fitted(pager.draw, val, str(value), font_size)
+        y += row_h
+    pager.y = top + block_h
+
+
 def render_pi_template_pdf(confirmed: dict) -> bytes:
     data = confirmed or {}
     font_size = int(str(data.get("font_size") or "12").strip() or "12")
@@ -247,106 +325,61 @@ def render_pi_template_pdf(confirmed: dict) -> bytes:
     pager.ensure(header_h)
     _paste(pager.image, logo, (MARGIN, pager.y, MARGIN + 280, pager.y + 90))
     info_font = _load_font(max(11, font_size))
-    info_x = MARGIN + 300
     info_y = pager.y
     for line in COMPANY_LINES:
-        pager.draw.text((info_x, info_y), line, fill=(0, 0, 0), font=info_font)
+        tw, _th = _text_size(info_font, line)
+        pager.draw.text((PAGE_W - MARGIN - tw, info_y), line, fill=BLACK, font=info_font)
         info_y += font_size + 8
     pager.y += header_h
 
     title_font = _load_font(max(22, font_size + 10))
     title = "Proforma Invoice"
     tw, th = _text_size(title_font, title)
-    pager.draw.text(((PAGE_W - tw) / 2, pager.y), title, fill=(0, 0, 0), font=title_font)
+    title_x = (PAGE_W - tw) / 2
+    pager.draw.text((title_x, pager.y), title, fill=BLACK, font=title_font)
+    pager.draw.line((title_x, pager.y + th + 4, title_x + tw, pager.y + th + 4), fill=BLACK, width=2)
     pager.y += th + 24
 
-    left_w = 620
-    right_x = MARGIN + left_w + 16
-    right_w = CONTENT_W - left_w - 16
-    block_top = pager.y
-    label_font = _load_font(font_size)
-    pager.draw.text((MARGIN, pager.y), "INVOICE TO:", fill=(0, 0, 0), font=label_font)
-    pager.y += font_size + 10
-    invoice_fields = (
-        ("Company", data.get("company") or data.get("customer_name") or ""),
-        ("Address", data.get("address") or ""),
-        ("Contact Person", data.get("contact_person") or ""),
-        ("Tel", data.get("tel") or ""),
-        ("Cell", data.get("cell") or ""),
+    invoice_left = "\n".join((
+        "Company: " + str(data.get("company") or data.get("customer_name") or ""),
+        "Address: " + str(data.get("address") or ""),
+        "Contact Person: " + str(data.get("contact_person") or ""),
+        "Tel: " + str(data.get("tel") or ""),
+        "Cell: " + str(data.get("cell") or ""),
+    ))
+    _draw_party_table(
+        pager,
+        "INVOICE TO:",
+        invoice_left,
+        (
+            ("PO No:", data.get("po_no") or ""),
+            ("Invoice No:", data.get("pi_no") or data.get("invoice_no") or ""),
+            ("Invoice Date:", data.get("invoice_date") or ""),
+            ("Shipping Term:", data.get("shipping_term") or ""),
+            ("Payment Terms:", data.get("payment_terms") or ""),
+        ),
+        font_size,
     )
-    left_y = pager.y
-    for label, value in invoice_fields:
-        text = f"{label}: {value}".rstrip()
-        box_h = 36 if label != "Address" else 64
-        box_h = max(box_h, _needed_height(text, left_w, box_h, font_size))
-        box = (MARGIN, left_y, MARGIN + left_w, left_y + box_h)
-        _draw_box(pager.draw, box)
-        _draw_fitted(pager.draw, box, text, font_size)
-        left_y += box_h
-
-    right_fields = (
-        ("PO No", data.get("po_no") or ""),
-        ("Invoice No", data.get("pi_no") or data.get("invoice_no") or ""),
-        ("Invoice Date", data.get("invoice_date") or ""),
-        ("Shipping Term", data.get("shipping_term") or ""),
-        ("Payment Terms", data.get("payment_terms") or ""),
+    pager.y += 12
+    _draw_party_table(
+        pager,
+        "DELIVER TO:",
+        str(data.get("deliver_to") or ""),
+        (
+            ("Delivery Time:", data.get("delivery_time") or ""),
+            ("Ship Via:", data.get("ship_via") or ""),
+            ("Departure Port:", data.get("departure_port") or ""),
+            ("Destination Port:", data.get("destination_port") or ""),
+        ),
+        font_size,
     )
-    right_y = block_top
-    for label, value in right_fields:
-        box_h = 48
-        box_h = max(
-            box_h,
-            _needed_height(label, 150, box_h, font_size, bold=True),
-            _needed_height(str(value), right_w - 150, box_h, font_size),
-        )
-        lab = (right_x, right_y, right_x + 150, right_y + box_h)
-        val = (right_x + 150, right_y, right_x + right_w, right_y + box_h)
-        _draw_box(pager.draw, lab)
-        _draw_box(pager.draw, val)
-        _draw_fitted(pager.draw, lab, label, font_size, bold=True)
-        _draw_fitted(pager.draw, val, str(value), font_size)
-        right_y += box_h
-    pager.y = max(left_y, right_y) + 18
-
-    pager.ensure(160)
-    pager.draw.text((MARGIN, pager.y), "DELIVER TO:", fill=(0, 0, 0), font=label_font)
-    deliver_top = pager.y + font_size + 10
-    deliver_h = max(120, _needed_height(str(data.get("deliver_to") or ""), left_w, 120, font_size))
-    deliver_box = (MARGIN, deliver_top, MARGIN + left_w, deliver_top + deliver_h)
-    _draw_box(pager.draw, deliver_box)
-    _draw_fitted(pager.draw, deliver_box, str(data.get("deliver_to") or ""), font_size)
-    ship_fields = (
-        ("Delivery Time", data.get("delivery_time") or ""),
-        ("Ship Via", data.get("ship_via") or ""),
-        ("Departure Port", data.get("departure_port") or ""),
-        ("Destination Port", data.get("destination_port") or ""),
-    )
-    ship_y = pager.y
-    for label, value in ship_fields:
-        box_h = 42
-        box_h = max(
-            box_h,
-            _needed_height(label, 160, box_h, font_size, bold=True),
-            _needed_height(str(value), right_w - 160, box_h, font_size),
-        )
-        lab = (right_x, ship_y, right_x + 160, ship_y + box_h)
-        val = (right_x + 160, ship_y, right_x + right_w, ship_y + box_h)
-        _draw_box(pager.draw, lab)
-        _draw_box(pager.draw, val)
-        _draw_fitted(pager.draw, lab, label, font_size, bold=True)
-        _draw_fitted(pager.draw, val, str(value), font_size)
-        ship_y += box_h
-    pager.y = max(deliver_box[3], ship_y) + 18
+    pager.y += 12
 
     pager.continue_kind = "items"
-    pager.ensure(70)
-    pager.draw.text((MARGIN, pager.y), "ITEMS:", fill=(0, 0, 0), font=label_font)
-    pager.y += font_size + 10
+    pager.draw_bar("ITEMS:")
     pager.draw_item_header()
     cols = _item_cols()
-    lines = data.get("lines") or [{}]
-    if not lines:
-        lines = [{}]
+    lines = _pad_lines(data.get("lines") or [])
     for index, item in enumerate(lines, start=1):
         row = item if isinstance(item, dict) else {}
         values = (
@@ -363,71 +396,73 @@ def render_pi_template_pdf(confirmed: dict) -> bytes:
         row_h = max(40, max(heights))
         pager.ensure(row_h)
         x = MARGIN
-        for width, value in zip(cols, values):
+        aligns = ("center", "left", "center", "center", "center")
+        for width, value, align in zip(cols, values, aligns):
             box = (x, pager.y, x + width, pager.y + row_h)
             _draw_box(pager.draw, box)
-            _draw_fitted(pager.draw, box, value, font_size)
+            _draw_fitted(pager.draw, box, value, font_size, align=align)
             x += width
         pager.y += row_h
 
-    pager.continue_kind = "plain"
     totals = (
-        ("Sub-Total", data.get("subtotal") or ""),
-        ("Freight Cost", data.get("freight_cost") or ""),
-        ("Grand Total US$", data.get("grand_total") or data.get("amount") or ""),
+        ("Sub-Total", _money_text(data.get("subtotal"), True)),
+        ("Freight Cost", _money_text(data.get("freight_cost"), False)),
+        ("Grand Total US$", _money_text(data.get("grand_total") or data.get("amount"), True)),
     )
+    blank_w = cols[0] + cols[1] + cols[2]
     for label, value in totals:
         pager.ensure(40)
-        lab = (MARGIN + cols[0] + cols[1] + cols[2], pager.y, MARGIN + cols[0] + cols[1] + cols[2] + cols[3], pager.y + 40)
+        blank = (MARGIN, pager.y, MARGIN + blank_w, pager.y + 40)
+        lab = (MARGIN + blank_w, pager.y, MARGIN + blank_w + cols[3], pager.y + 40)
         val = (lab[2], pager.y, MARGIN + CONTENT_W, pager.y + 40)
-        _draw_box(pager.draw, lab)
+        _draw_box(pager.draw, blank)
+        _draw_box(pager.draw, lab, GRAY)
         _draw_box(pager.draw, val)
         _draw_fitted(pager.draw, lab, label, font_size, bold=True)
-        _draw_fitted(pager.draw, val, str(value), font_size)
+        _draw_fitted(pager.draw, val, str(value), font_size, align="center")
         pager.y += 40
 
-    words = str(data.get("amount_words") or "")
-    amount_line = "TOTAL AMOUNT: SAY US DOLLARS " + (words or "") + " ONLY."
-    amount_h = max(56, _needed_height(amount_line, CONTENT_W, 56, font_size, bold=True))
-    pager.ensure(amount_h)
-    box = (MARGIN, pager.y, MARGIN + CONTENT_W, pager.y + amount_h)
-    _draw_box(pager.draw, box)
-    _draw_fitted(pager.draw, box, amount_line, font_size, bold=True)
-    pager.y = box[3] + 16
+    pager.continue_kind = "plain"
+    words = str(data.get("amount_words") or "ZERO")
+    amount_line = "TOTAL AMOUNT: SAY US DOLLARS " + words + " ONLY."
+    amount_h = max(36, _needed_height(amount_line, CONTENT_W, 36, font_size, bold=True))
+    pager.ensure(amount_h + 8)
+    pager.y += 8
+    _draw_fitted(pager.draw, (MARGIN, pager.y, MARGIN + CONTENT_W, pager.y + amount_h), amount_line, font_size, bold=True)
+    pager.y += amount_h + 12
 
-    pager.continue_kind = "payment"
-    pager.ensure(40)
-    pager.draw.text((MARGIN, pager.y), "INFORMATION FOR THE PAYMENT:", fill=(0, 0, 0), font=label_font)
-    pager.y += font_size + 10
-    for label, value in PAYMENT_ROWS:
-        row_h = 52 if "Address" in label else 36
-        row_h = max(
-            row_h,
-            _needed_height(label, 340, row_h, font_size, bold=True),
-            _needed_height(value, CONTENT_W - 340, row_h, font_size),
-        )
-        pager.ensure(row_h)
-        lab = (MARGIN, pager.y, MARGIN + 340, pager.y + row_h)
-        val = (MARGIN + 340, pager.y, MARGIN + CONTENT_W, pager.y + row_h)
-        _draw_box(pager.draw, lab)
-        _draw_box(pager.draw, val)
-        _draw_fitted(pager.draw, lab, label, font_size, bold=True)
-        _draw_fitted(pager.draw, val, value, font_size)
-        pager.y += row_h
-
-    sign_h = 180
-    if pager.y + sign_h > PAGE_H - MARGIN:
-        pager.continue_kind = "closing"
+    pager.continue_kind = "plain"
+    if pager.y + pager.payment_block_height() > PAGE_H - MARGIN:
         pager.image = pager._new_page()
         pager.draw = ImageDraw.Draw(pager.image)
         pager.y = MARGIN
         pager.draw_continue_header()
-    pager.y += 24
-    sign_x = MARGIN + CONTENT_W - 420
-    pager.draw.text((sign_x, pager.y), "Authorized by:", fill=(0, 0, 0), font=label_font)
-    pager.y += font_size + 12
-    pager.draw.text((sign_x, pager.y), "Signature:", fill=(0, 0, 0), font=label_font)
-    _paste(pager.image, signature, (sign_x + 110, pager.y - 10, sign_x + 400, pager.y + 110))
+    pager.continue_kind = "plain"
+    close_top = pager.y
+    pager.draw_bar("INFORMATION FOR THE PAYMENT:")
+    pager.continue_kind = "payment"
+    for label, value in PAYMENT_ROWS:
+        page_before = pager.image
+        pager.draw_payment_row(label, value)
+        if pager.image is not page_before:
+            close_top = MARGIN + pager.font_size + 16
+    sign_h = 168
+    page_before = pager.image
+    pager.continue_kind = "plain"
+    pager.ensure(sign_h)
+    if pager.image is not page_before:
+        close_top = pager.y
+    sign_top = pager.y
+    pager.y += sign_h
+    _draw_box(pager.draw, (MARGIN, close_top, MARGIN + CONTENT_W, pager.y))
+    stamp_box = (MARGIN + CONTENT_W - 340, sign_top + 16, MARGIN + CONTENT_W - 16, sign_top + 150)
+    _paste(pager.image, signature, stamp_box)
+    label_font = _load_font(font_size)
+    text_x = stamp_box[0] - 180
+    stamp_h = stamp_box[3] - stamp_box[1]
+    dash_y = stamp_box[1] + int(stamp_h * 0.75)
+    pager.draw.text((text_x, sign_top + 36), "Authorized by:", fill=BLACK, font=label_font)
+    pager.draw.text((text_x, dash_y - font_size + 2), "Signature:", fill=BLACK, font=label_font)
 
     pdf = io.BytesIO()
     pages = pager.pages

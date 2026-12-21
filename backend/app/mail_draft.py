@@ -1201,10 +1201,7 @@ def normalize_pi(data: dict | None) -> dict:
     freight_raw = str(raw.get("freight_cost") or "").strip()
     freight_num = _pi_number(freight_raw)
     freight_for_total = freight_num if freight_num is not None else 0.0
-    if seen or freight_num is not None:
-        grand = _fmt_pi_amount((subtotal if seen else 0.0) + freight_for_total)
-    else:
-        grand = ""
+    grand = _fmt_pi_amount((subtotal if seen else 0.0) + freight_for_total)
     company = str(raw.get("company") or raw.get("customer_name") or "").strip()
     normalized = {
         "pi_no": str(raw.get("pi_no") or raw.get("invoice_no") or "").strip(),
@@ -1228,10 +1225,10 @@ def normalize_pi(data: dict | None) -> dict:
         "currency": "USD",
         "font_size": str(raw.get("font_size") or "12").strip() or "12",
         "lines": lines,
-        "subtotal": _fmt_pi_amount(subtotal) if seen else "",
+        "subtotal": _fmt_pi_amount(subtotal) if seen else "0",
         "grand_total": grand,
         "amount": grand,
-        "amount_words": usd_amount_words(grand) if grand else "",
+        "amount_words": usd_amount_words(grand),
     }
     return normalized
 
