@@ -9899,7 +9899,7 @@ class ClaimByRecordRequest(BaseModel):
 
 
 def _filter_public_leads(all_leads, verdict_filter: str = "all", accounts=None, username: str = "", role: str = "") -> list:
-    """信号库：未认领、未被系统排除。系统管理员看全部已分配市场，其他人只看自己的负责市场。"""
+    """信号库：未认领、未被系统排除。系统管理员和管理员看全部已分配市场，其他人只看自己的负责市场。"""
     from app.account_market import lead_visible_in_signal_library
     mode = (verdict_filter or "all").strip().lower()
     if mode not in ("all", "qualified", "pending", "excluded"):
@@ -9941,7 +9941,7 @@ def _filter_public_leads(all_leads, verdict_filter: str = "all", accounts=None, 
 
 @app.get("/api/leads/public")
 async def api_leads_public(request: Request, verdict_filter: str = "all"):
-    """信号库。系统管理员看各市场待认领客户，其他人只看自己的负责市场。"""
+    """信号库。系统管理员和管理员看各市场待认领客户，其他人只看自己的负责市场。"""
     from app.account_market import codes_in_stored, public_lead_view
     token = _get_token_from_request(request)
     user_info = _verify_token(token) if token else None
@@ -9956,9 +9956,9 @@ async def api_leads_public(request: Request, verdict_filter: str = "all"):
         leads = _filter_public_leads(all_leads, verdict_filter, accounts, username, role)
         return {
             "ok": True,
-            "items": [public_lead_view(ld, accounts, username) for ld in leads],
+            "items": [public_lead_view(ld, accounts, username, role) for ld in leads],
             "stats": {"total": len(leads)},
-            "has_market": role == "sysadmin" or bool(codes_in_stored(mine.get("market"))),
+            "has_market": role in ("sysadmin", "admin") or bool(codes_in_stored(mine.get("market"))),
         }
     except Exception as e:
         print(f"[leads] 公海池读取失败: {e}")
@@ -11488,7 +11488,8 @@ def _signal_library_denial(user_info, fields):
     from app.account_market import lead_in_signal_library
     accounts = _account_rows(_get_users())
     username = str((user_info or {}).get("username") or "").strip()
-    if lead_in_signal_library(_lead_market_view(fields), accounts, username):
+    role = canonical_role((user_info or {}).get("role"))
+    if lead_in_signal_library(_lead_market_view(fields), accounts, username, role):
         return None
     return JSONResponse({"ok": False, "message": "该线索不在你的信号库"}, status_code=403)
 

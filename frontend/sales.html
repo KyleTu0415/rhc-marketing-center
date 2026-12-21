@@ -2658,9 +2658,14 @@ function paintMailBindBanner(){
 function paintSignalsSubtitle(){
   var el=document.getElementById('signals-subtitle');
   if(!el) return;
-  el.textContent=(currentUser&&currentUser.role==='sysadmin')
-    ? '查看各市场待认领客户。你负责的市场可以认领、无效和存疑，其他市场只供查看。'
-    : '系统自动分配你负责市场里的待认领客户';
+  var role=currentUser&&currentUser.role;
+  if(role==='sysadmin'){
+    el.textContent='查看各市场待认领客户。你负责的市场可以认领、无效和存疑，其他市场只供查看。';
+  }else if(role==='admin'){
+    el.textContent='可以查看各市场待认领客户，并可以认领、无效和存疑。';
+  }else{
+    el.textContent='系统自动分配你负责市场里的待认领客户';
+  }
 }
 function loadCurrentUser(){
   return fetch('/api/auth/me',{headers:authHeaders(),cache:'no-store'})

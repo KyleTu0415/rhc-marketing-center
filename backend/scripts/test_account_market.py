@@ -497,7 +497,8 @@ def test_signal_library_follows_enabled_market_owner():
     assert "lead_visible_in_signal_library" in _main_function("_filter_public_leads")
     public_src = _main_function("api_leads_public")
     assert "has_market" in public_src
-    assert 'role == "sysadmin"' in public_src
+    assert 'role in ("sysadmin", "admin")' in public_src
+    assert "public_lead_view(ld, accounts, username, role)" in public_src
     queue = _main_function("api_region_queue")
     assert "lead_in_region_queue" in queue
     assert "_reviewer_or_403" in queue
@@ -531,8 +532,8 @@ def test_sysadmin_sees_assigned_markets_but_cannot_claim():
     assert lead_visible_in_signal_library(mexico, accounts, "root", "sysadmin")
     assert lead_visible_in_signal_library(turkey, accounts, "Sales_002", "sales")
     assert not lead_visible_in_signal_library(mexico, accounts, "Sales_002", "sales")
-    assert not lead_visible_in_signal_library(turkey, accounts, "keeper", "admin")
-    assert not lead_visible_in_signal_library(mexico, accounts, "keeper", "admin")
+    assert lead_visible_in_signal_library(turkey, accounts, "keeper", "admin")
+    assert lead_visible_in_signal_library(mexico, accounts, "keeper", "admin")
     spain = _lead("直接相关", "Spain", "高")
     low = _lead("直接相关", "Turkey", "低")
     none = _lead("直接相关", "Turkey", "无")
@@ -583,10 +584,43 @@ def test_sysadmin_operable_only_on_owned_market():
         encoding="utf-8").read()
     assert page == mirror
     assert "查看各市场待认领客户。你负责的市场可以认领、无效和存疑，其他市场只供查看。" in page
+    assert "可以查看各市场待认领客户，并可以认领、无效和存疑。" in page
     assert "系统自动分配你负责市场里的待认领客户" in page
     assert "认领、无效和存疑仍由负责该市场的账号操作。" not in page
     assert "ld['可操作']" in page
     assert "!(currentUser&&currentUser.role==='sysadmin')" not in page
+
+
+def test_admin_sees_and_operates_assigned_markets():
+    accounts = [
+        _row("Sales_002", "甲", "sales", "TR"),
+        _row("Sales_003", "乙", "sales", "MX"),
+        _row("keeper", "管理员", "admin", ""),
+        _row("root", "系统", "sysadmin", ""),
+    ]
+    turkey = _lead("直接相关", "Turkey", "高")
+    mexico = _lead("待确认", "Mexico", "中")
+    assert lead_visible_in_signal_library(turkey, accounts, "keeper", "admin")
+    assert lead_visible_in_signal_library(mexico, accounts, "keeper", "admin")
+    assert lead_in_signal_library(turkey, accounts, "keeper", "admin")
+    assert lead_in_signal_library(mexico, accounts, "keeper", "admin")
+    turkey_view = public_lead_view(turkey, accounts, "keeper", "admin")
+    mexico_view = public_lead_view(mexico, accounts, "keeper", "admin")
+    assert turkey_view["可操作"] is True
+    assert mexico_view["可操作"] is True
+    assert not lead_in_signal_library(turkey, accounts, "keeper")
+    assert public_lead_view(turkey, accounts, "root", "sysadmin")["可操作"] is False
+    assert public_lead_view(turkey, accounts, "Sales_002", "sales")["可操作"] is True
+    assert not lead_visible_in_signal_library(mexico, accounts, "Sales_002", "sales")
+    spain = _lead("直接相关", "Spain", "高")
+    claimed = _lead("直接相关", "Turkey", "高", claimer="甲")
+    claimed["认领状态"] = "已认领"
+    assert not lead_visible_in_signal_library(spain, accounts, "keeper", "admin")
+    assert not lead_in_signal_library(spain, accounts, "keeper", "admin")
+    assert not lead_in_signal_library(claimed, accounts, "keeper", "admin")
+    denial = _main_function("_signal_library_denial")
+    assert "canonical_role" in denial
+    assert 'lead_in_signal_library(_lead_market_view(fields), accounts, username, role)' in denial
 
 
 def test_role_change_keeps_market():
@@ -619,5 +653,6 @@ if __name__ == "__main__":
     test_signal_library_follows_enabled_market_owner()
     test_sysadmin_sees_assigned_markets_but_cannot_claim()
     test_sysadmin_operable_only_on_owned_market()
+    test_admin_sees_and_operates_assigned_markets()
     test_role_change_keeps_market()
     print("ok")
