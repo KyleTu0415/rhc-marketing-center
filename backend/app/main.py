@@ -8295,30 +8295,79 @@ def _start_claim_enrich(record_id: str):
     ).start()
 
 
+def _claim_contact_update(fields: dict, contacts: dict) -> dict:
+    """认领补全只补空着的联系邮箱、电话、LinkedIn。已有值不覆盖，不写决策人。"""
+    fields = fields or {}
+    contacts = contacts or {}
+    update = {}
+    existing_email = str(_tv(fields.get("联系邮箱")) or "").strip()
+    existing_phone = str(_tv(fields.get("电话")) or "").strip()
+    existing_linkedin = str(_tv(fields.get("LinkedIn")) or "").strip()
+    found_email = _pack_emails(contacts.get("email") or "")
+    found_phone = _pack_phones(contacts.get("phone") or "")
+    found_linkedin = str(contacts.get("linkedin") or "").strip()
+    if found_email and not existing_email:
+        update["联系邮箱"] = found_email
+        page = str(contacts.get("email_page") or "").strip()
+        if page:
+            update["邮箱来源"] = page
+    if found_phone and not existing_phone:
+        update["电话"] = found_phone
+    if found_linkedin and not existing_linkedin:
+        update["LinkedIn"] = found_linkedin
+    return update
+
+
+def _claim_enrich_contacts(record_id: str, website: str) -> None:
+    """认领后抓官网首页、联系页、关于页，只回写空着的邮箱、电话、LinkedIn。"""
+    record_id = (record_id or "").strip()
+    website = (website or "").strip()
+    if not record_id or not website:
+        return
+    fields = _load_lead_fields(record_id)
+    if fields is None:
+        print(f"[enrich] 认领补全读取失败 {record_id}")
+        return
+    contacts = _fetch_official_site_contacts(website, "", contact_only=False)
+    fields = _load_lead_fields(record_id) or fields
+    update = _claim_contact_update(fields, contacts)
+    if not update:
+        return
+    if not _update_leads_record(record_id, update):
+        print(f"[enrich] 认领补全写回失败 {record_id}")
+        return
+    _invalidate_leads_cache()
+
+
 def _run_claim_enrich(record_id: str):
-    """补联系邮箱、地区、决策人。完成后写成「已深度补全」，卡片显示「信息完整」。
+    """认领后补联系邮箱、电话、LinkedIn 和地区。不写决策人，不覆盖已有联系方式。
 
     CLAIM_ENRICH_MOCK=1 时不访问网站，只写一份本地结果，供 staging 验收。
     """
     record_id = (record_id or "").strip()
     if not record_id:
         return
+    existing_email = ""
     try:
         _update_leads_record(record_id, {"补搜状态": "轻补搜中"})
         if os.environ.get("CLAIM_ENRICH_MOCK", "").strip().lower() in ("1", "true", "yes", "on"):
             time.sleep(0.4)
-            _update_leads_record(record_id, {
-                "联系邮箱": "mock-buyer@example.com",
+            fields = _load_lead_fields(record_id) or {}
+            existing_email = str(_tv(fields.get("联系邮箱")) or "").strip()
+            payload = {
                 "地区": "Turkey",
-                "决策人": "Mock Buyer",
                 "补搜状态": "已深度补全",
-            })
+            }
+            if not existing_email:
+                payload["联系邮箱"] = "mock-buyer@example.com"
+            _update_leads_record(record_id, payload)
             _invalidate_leads_cache()
             return
         fields = _load_lead_fields(record_id) or {}
+        existing_email = str(_tv(fields.get("联系邮箱")) or "").strip()
         website = str(_tv(fields.get("官网")) or _tv(fields.get("搜索来源")) or "").strip()
         if website:
-            _auto_enrich_one({"record_id": record_id, "website": website})
+            _claim_enrich_contacts(record_id, website)
         fresh = _load_lead_fields(record_id) or {}
         region_update = {}
         _fill_unknown_region(
@@ -8335,7 +8384,16 @@ def _run_claim_enrich(record_id: str):
         _invalidate_leads_cache()
     except Exception as e:
         print(f"[enrich] 认领补全失败 {record_id}: {e}")
-        _update_leads_record(record_id, {"补搜状态": "补搜失败"})
+        if not existing_email:
+            try:
+                fresh = _load_lead_fields(record_id) or {}
+                existing_email = str(_tv(fresh.get("联系邮箱")) or "").strip()
+            except Exception:
+                existing_email = ""
+        if existing_email:
+            _update_leads_record(record_id, {"补搜状态": "已深度补全"})
+        else:
+            _update_leads_record(record_id, {"补搜状态": "补搜失败"})
 
 
 def _enqueue_auto_enrich(record_id: str, website: str):
