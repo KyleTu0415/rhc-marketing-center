@@ -198,6 +198,11 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 .pi-lab{background:#d9d9d9;font-weight:700;white-space:nowrap;width:124px;text-align:left;vertical-align:middle}
 .pi-val{background:#fff;width:268px;vertical-align:middle}
 .pi-party{width:auto;background:#fff;vertical-align:middle}
+.pi-deliver-cell{height:1px}
+.pi-deliver-left{display:flex;align-items:stretch;gap:10px;width:100%;height:100%;min-height:88px;box-sizing:border-box}
+.pi-deliver-same{flex:0 0 auto;display:flex;align-items:center;white-space:nowrap}
+.pi-deliver-edit{flex:1 1 auto;min-width:0;display:flex;align-items:stretch}
+.pi-deliver-edit .pi-fit{width:100%;text-align:left}
 .pi-table col.pi-lab{width:124px}
 .pi-table col.pi-val{width:268px}
 .pi-party-line{display:grid;grid-template-columns:118px 1fr;gap:4px;align-items:center;margin:0 0 4px}
@@ -2185,7 +2190,7 @@ function renderPiEditor(draft){
         '<colgroup><col class="pi-party"><col class="pi-lab"><col class="pi-val"></colgroup>'+
         '<tr><td class="pi-bar" colspan="3">DELIVER TO:</td></tr>'+
         '<tr>'+
-          '<td class="pi-party" rowspan="4"><div class="pi-static">The Same as INVOICE TO</div></td>'+
+          '<td class="pi-party pi-deliver-cell" rowspan="4"><div class="pi-deliver-left"><div class="pi-static pi-deliver-same">The Same as INVOICE TO</div><div class="pi-deliver-edit">'+piAreaField('pi-deliver-note', data.deliver_note||'', 4)+'</div></div></td>'+
           '<td class="pi-lab">Delivery Time:</td><td class="pi-val">'+piAreaField('pi-delivery-time', data.delivery_time, 1)+'</td>'+
         '</tr>'+
         piMetaRow('Ship Via:', piAreaField('pi-ship-via', data.ship_via, 1))+
@@ -2240,6 +2245,7 @@ function renderPiEditor(draft){
 }
 function fitPiBox(el){
   if(!el)return;
+  if(el.id==='pi-deliver-note'){fitPiDeliverNote(el);return}
   var base=Number(window.__piFontSize||12)||12;
   var size=base;
   el.style.fontSize=size+'px';
@@ -2249,6 +2255,30 @@ function fitPiBox(el){
     el.style.fontSize=size+'px';
   }
   el.style.height=Math.max(el.scrollHeight, 22)+'px';
+}
+function fitPiDeliverNote(el){
+  if(!el)return;
+  var wrap=el.parentElement;
+  var base=Number(window.__piFontSize||12)||12;
+  var size=base;
+  el.style.fontSize=size+'px';
+  el.style.paddingTop='0px';
+  el.style.paddingBottom='0px';
+  el.style.minHeight='0px';
+  el.style.alignSelf='flex-start';
+  var avail=wrap?Math.max(22, wrap.clientHeight):88;
+  el.style.height='auto';
+  var contentH=Math.max(el.scrollHeight, 22);
+  while(size>9 && contentH>avail+1){
+    size-=1;
+    el.style.fontSize=size+'px';
+    el.style.height='auto';
+    contentH=Math.max(el.scrollHeight, 22);
+  }
+  el.style.alignSelf='stretch';
+  el.style.height=avail+'px';
+  var extra=Math.max(0, avail-contentH);
+  el.style.paddingTop=Math.floor(extra/2)+'px';
 }
 function fitPiSheet(){
   var sheet=document.getElementById('pi-sheet');
@@ -2271,6 +2301,7 @@ function piFillSnapshot(data){
     shipping_term:String(src.shipping_term||''),
     payment_terms:String(src.payment_terms||''),
     deliver_to:String(src.deliver_to||''),
+    deliver_note:String(src.deliver_note||''),
     delivery_time:String(src.delivery_time||''),
     ship_via:String(src.ship_via||''),
     departure_port:String(src.departure_port||''),
@@ -2415,6 +2446,7 @@ function readPiEditor(){
     shipping_term:(document.getElementById('pi-shipping')||{}).value||'',
     payment_terms:(document.getElementById('pi-payment')||{}).value||'',
     deliver_to:'The Same as INVOICE TO',
+    deliver_note:(document.getElementById('pi-deliver-note')||{}).value||'',
     delivery_time:(document.getElementById('pi-delivery-time')||{}).value||'',
     ship_via:(document.getElementById('pi-ship-via')||{}).value||'',
     departure_port:(document.getElementById('pi-departure')||{}).value||'',

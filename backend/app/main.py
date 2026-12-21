@@ -3179,6 +3179,7 @@ class PiFileRequest(BaseModel):
     shipping_term: str = ""
     payment_terms: str = ""
     deliver_to: str = ""
+    deliver_note: str = ""
     delivery_time: str = ""
     ship_via: str = ""
     departure_port: str = ""

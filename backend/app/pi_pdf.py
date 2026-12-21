@@ -315,7 +315,30 @@ def _paste(page: Image.Image, image: Image.Image | None, box: tuple[int, int, in
     page.paste(fitted, (x0, y0))
 
 
-def _draw_party_table(pager: _Pager, title: str, left_text: str, fields: tuple[tuple[str, str], ...], font_size: int) -> None:
+def _draw_deliver_left(draw: ImageDraw.ImageDraw, box: tuple[int, int, int, int], fixed: str, note: str, font_size: int) -> None:
+    x0, y0, x1, y1 = box
+    pad = 6
+    font = _load_font(font_size)
+    text = str(fixed or "")
+    _tw, th = _text_size(font, text or " ")
+    y = y0 + max(pad, (y1 - y0 - th) // 2)
+    draw.text((x0 + pad, y), text, fill=BLACK, font=font)
+    note_text = str(note or "").strip()
+    if not note_text:
+        return
+    gap = 12
+    note_x0 = x0 + pad + _text_size(font, text or " ")[0] + gap
+    _draw_fitted(draw, (note_x0, y0, x1, y1), note_text, font_size, align="left")
+
+
+def _draw_party_table(
+    pager: _Pager,
+    title: str,
+    left_text: str,
+    fields: tuple[tuple[str, str], ...],
+    font_size: int,
+    left_note: str = "",
+) -> None:
     left_w = 736
     lab_w = 128
     val_w = CONTENT_W - left_w - lab_w
@@ -329,7 +352,18 @@ def _draw_party_table(pager: _Pager, title: str, left_text: str, fields: tuple[t
             _needed_height(str(value), val_w, row_h, font_size),
         )
         row_heights.append(row_h)
-    left_need = max(sum(row_heights), _needed_height(left_text, left_w, sum(row_heights), font_size))
+    note = str(left_note or "").strip()
+    if note:
+        font = _load_font(font_size)
+        fixed_w = _text_size(font, str(left_text or "") or " ")[0]
+        note_w = max(40, left_w - 24 - fixed_w - 12)
+        left_need = max(
+            sum(row_heights),
+            _needed_height(left_text, left_w, sum(row_heights), font_size),
+            _needed_height(note, note_w, sum(row_heights), font_size),
+        )
+    else:
+        left_need = max(sum(row_heights), _needed_height(left_text, left_w, sum(row_heights), font_size))
     if left_need > sum(row_heights):
         row_heights[-1] += left_need - sum(row_heights)
     block_h = sum(row_heights)
@@ -337,7 +371,10 @@ def _draw_party_table(pager: _Pager, title: str, left_text: str, fields: tuple[t
     top = pager.y
     left_box = (MARGIN, top, MARGIN + left_w, top + block_h)
     _draw_box(pager.draw, left_box)
-    _draw_fitted(pager.draw, left_box, left_text, font_size)
+    if note:
+        _draw_deliver_left(pager.draw, left_box, left_text, note, font_size)
+    else:
+        _draw_fitted(pager.draw, left_box, left_text, font_size)
     y = top
     for (label, value), row_h in zip(fields, row_heights):
         lab = (MARGIN + left_w, y, MARGIN + left_w + lab_w, y + row_h)
@@ -410,6 +447,7 @@ def render_pi_template_pdf(confirmed: dict) -> bytes:
             ("Destination Port:", data.get("destination_port") or ""),
         ),
         font_size,
+        left_note=str(data.get("deliver_note") or ""),
     )
     pager.y += 12
 
