@@ -190,25 +190,33 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 .pi-sheet-head{display:grid;grid-template-columns:minmax(180px,240px) 1fr;gap:16px;align-items:start;margin-bottom:10px}
 .pi-sheet-logo{width:210px;max-width:100%;height:auto;display:block}
 .pi-sheet-company{font-size:12px;line-height:1.45;white-space:pre-wrap;text-align:right}
+.pi-sheet-company-name{font-size:13px;font-weight:700}
 .pi-sheet-title{text-align:center;font-size:26px;font-weight:800;margin:8px 0 14px;letter-spacing:.4px;text-decoration:underline}
 .pi-table,.pi-items,.pi-pay{width:100%;border-collapse:collapse;table-layout:fixed}
-.pi-table td,.pi-items th,.pi-items td,.pi-pay td{border:1px solid #222;padding:4px 6px;vertical-align:top;overflow:hidden;box-sizing:border-box}
+.pi-table td,.pi-items th,.pi-items td,.pi-pay td{border:1px solid #222;padding:4px 6px;vertical-align:middle;overflow:hidden;box-sizing:border-box}
 .pi-bar{background:#d9d9d9;font-weight:700;text-align:left}
-.pi-lab{background:#d9d9d9;font-weight:700;white-space:nowrap;width:168px}
-.pi-val{background:#fff}
-.pi-party{width:52%;background:#fff;vertical-align:top}
-.pi-party-line{display:grid;grid-template-columns:118px 1fr;gap:4px;align-items:start;margin:0 0 4px}
+.pi-lab{background:#d9d9d9;font-weight:700;white-space:nowrap;width:124px;text-align:left;vertical-align:middle}
+.pi-val{background:#fff;width:168px;vertical-align:middle}
+.pi-party{width:auto;background:#fff;vertical-align:middle}
+.pi-table col.pi-lab{width:124px}
+.pi-table col.pi-val{width:168px}
+.pi-party-line{display:grid;grid-template-columns:118px 1fr;gap:4px;align-items:center;margin:0 0 4px}
 .pi-party-line:last-child{margin-bottom:0}
 .pi-party-lab{font-weight:700;white-space:nowrap}
 .pi-fit{display:block;width:100%;max-width:100%;border:none;outline:none;resize:none;background:transparent;font:inherit;line-height:1.35;overflow:hidden;white-space:pre-wrap;word-break:break-word;box-sizing:border-box}
 .pi-static{white-space:pre-wrap;word-break:break-word;line-height:1.35;overflow:hidden}
 .pi-items{margin-top:0}
 .pi-items th{font-weight:700;text-align:center;background:#d9d9d9;vertical-align:middle}
-.pi-items .pi-col-no{width:46px;text-align:center}
-.pi-items .pi-col-qty{width:110px}
-.pi-items .pi-col-unit{width:168px}
-.pi-items .pi-col-amt{width:140px}
+.pi-items th.pi-bar{text-align:left}
+.pi-items .pi-col-no,.pi-items col.pi-col-no{width:24px;text-align:center;padding:1px}
+.pi-items .pi-col-qty,.pi-items col.pi-col-qty{width:55px}
+.pi-items .pi-col-unit,.pi-items col.pi-col-unit{width:108px}
+.pi-items .pi-col-amt,.pi-items col.pi-col-amt{width:70px}
 .pi-items td.pi-col-qty,.pi-items td.pi-col-unit,.pi-items td.pi-col-amt,.pi-items td.pi-col-no{text-align:center}
+.pi-row-index{display:flex;align-items:center;justify-content:center;width:100%;min-height:24px;border:none;background:transparent;cursor:pointer;font:inherit;color:inherit;padding:0}
+.pi-row-minus{display:none;font-weight:700}
+.pi-col-no:hover .pi-row-num,.pi-row-index:hover .pi-row-num{display:none}
+.pi-col-no:hover .pi-row-minus,.pi-row-index:hover .pi-row-minus{display:inline}
 .pi-amount{min-height:24px}
 .pi-total-blank{background:#fff}
 .pi-total-lab{background:#d9d9d9;font-weight:700;white-space:nowrap;text-align:left}
@@ -218,8 +226,8 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 .pi-close .pi-bar{border:none;border-bottom:1px solid #222;padding:4px 6px}
 .pi-pay td:first-child{width:280px;font-weight:700;background:#d9d9d9}
 .pi-pay td:last-child{background:#fff}
-.pi-sign{display:flex;justify-content:flex-end;align-items:flex-end;gap:18px;padding:16px 14px 12px}
-.pi-sign-text{min-width:140px;padding-bottom:28px}
+.pi-sign{display:flex;justify-content:flex-end;align-items:flex-end;gap:6px;padding:16px 14px 12px}
+.pi-sign-text{min-width:0;padding-bottom:28px;text-align:right}
 .pi-sign img{display:block;width:280px;max-width:46%;height:auto}
 .pi-line-actions{display:flex;gap:8px;margin:10px 0 0;flex-wrap:wrap}
 .pi-actions{display:flex;gap:10px;margin-top:16px;justify-content:flex-end;flex-wrap:wrap}
@@ -1985,7 +1993,9 @@ function piDefaults(){
 }
 function padPiLines(lines){
   var rows=(lines||[]).slice();
-  while(rows.length<3)rows.push(emptyPiLine());
+  if(!rows.length){
+    while(rows.length<3)rows.push(emptyPiLine());
+  }
   return rows;
 }
 function piMoneyText(value, zeroWhenEmpty){
@@ -2125,15 +2135,12 @@ function renderPiEditor(draft){
   var lines=padPiLines(data.lines||[]);
   var rows=lines.map(function(line,i){
     return '<tr>'+
-      '<td class="pi-col-no">'+(i+1)+'</td>'+
+      '<td class="pi-col-no"><button type="button" class="pi-row-index" onclick="removePiLine('+i+')" title="删除这一行"><span class="pi-row-num">'+(i+1)+'</span><span class="pi-row-minus">-</span></button></td>'+
       '<td>'+piAreaField('pi-line-model-'+i, line.description||line.model||'', 2)+'</td>'+
       '<td class="pi-col-qty">'+piAreaField('pi-line-qty-'+i, line.qty||'', 1)+'</td>'+
       '<td class="pi-col-unit">'+piAreaField('pi-line-unit-'+i, line.unit_price||'', 1)+'</td>'+
       '<td class="pi-col-amt"><div class="pi-amount pi-static" id="pi-line-amount-'+i+'">'+esc(line.amount||'')+'</div></td>'+
     '</tr>';
-  }).join('');
-  var lineButtons=lines.map(function(_line,i){
-    return '<button type="button" class="btn btn-outline btn-sm" onclick="removePiLine('+i+')">删除第 '+(i+1)+' 行</button>';
   }).join('');
   area.innerHTML=
     '<div class="pi-toolbar">'+
@@ -2142,10 +2149,11 @@ function renderPiEditor(draft){
     '<div class="pi-sheet-wrap"><div class="pi-sheet" id="pi-sheet" style="font-size:'+fontSize+'px">'+
       '<div class="pi-sheet-head">'+
         '<img class="pi-sheet-logo" src="assets/pi-logo.jpeg" alt="RHC">'+
-        '<div class="pi-sheet-company">Beijing Real Healthcare Medical Equipment Co.,Ltd.\nRoom 401, 4th Floor, Building 2, No. 3 Yard, Hongda South Road,\nBeijing Economic-Technological Development Area, Beijing, China\nTel: +86 178 4368 3760\nEmail: Juriane@rhcmed.com</div>'+
+        '<div class="pi-sheet-company"><div class="pi-sheet-company-name">Beijing Real Healthcare Medical Equipment Co.,Ltd.</div>Room 401, 4th Floor, Building 2, No. 3 Yard, Hongda South Road,\nBeijing Economic-Technological Development Area, Beijing, China\nTel: +86 178 4368 3760\nEmail: Juriane@rhcmed.com</div>'+
       '</div>'+
       '<div class="pi-sheet-title">Proforma Invoice</div>'+
       '<table class="pi-table">'+
+        '<colgroup><col class="pi-party"><col class="pi-lab"><col class="pi-val"></colgroup>'+
         '<tr><td class="pi-bar" colspan="3">INVOICE TO:</td></tr>'+
         '<tr>'+
           '<td class="pi-party" rowspan="5">'+
@@ -2163,6 +2171,7 @@ function renderPiEditor(draft){
         piMetaRow('Payment Terms:', piAreaField('pi-payment', data.payment_terms, 2))+
       '</table>'+
       '<table class="pi-table">'+
+        '<colgroup><col class="pi-party"><col class="pi-lab"><col class="pi-val"></colgroup>'+
         '<tr><td class="pi-bar" colspan="3">DELIVER TO:</td></tr>'+
         '<tr>'+
           '<td class="pi-party" rowspan="4">'+piAreaField('pi-deliver', data.deliver_to, 4)+'</td>'+
@@ -2173,6 +2182,7 @@ function renderPiEditor(draft){
         piMetaRow('Destination Port:', piAreaField('pi-destination', data.destination_port, 1))+
       '</table>'+
       '<table class="pi-items">'+
+        '<colgroup><col class="pi-col-no"><col><col class="pi-col-qty"><col class="pi-col-unit"><col class="pi-col-amt"></colgroup>'+
         '<thead>'+
           '<tr><th class="pi-bar" colspan="5">ITEMS:</th></tr>'+
           '<tr>'+
@@ -2203,7 +2213,7 @@ function renderPiEditor(draft){
         '<div class="pi-sign"><div class="pi-sign-text"><div>Authorized by:</div><div>Signature:</div></div><img src="assets/pi-signature.png" alt="Authorized Signature"></div>'+
       '</div>'+
     '</div></div>'+
-    '<div class="pi-line-actions"><button type="button" class="btn btn-outline btn-sm" onclick="addPiLine()">添加产品行</button>'+lineButtons+'</div>'+
+    '<div class="pi-line-actions"><button type="button" class="btn btn-outline btn-sm" onclick="addPiLine()">添加产品行</button></div>'+
     '<div class="pi-actions">'+
       '<button class="btn btn-primary btn-sm" type="button" onclick="confirmPiDraft()">确认 PI</button>'+
       '<button class="btn btn-outline btn-sm" type="button" id="pi-download-btn" onclick="downloadConfirmedPi()" disabled>下载</button>'+
@@ -2351,7 +2361,6 @@ function addPiLine(){
 function removePiLine(index){
   var draft=readPiEditor();
   if((draft.lines||[]).length<=1){showToast('至少保留一行产品','error');return}
-  draft.lines=padPiLines(draft.lines);
   var wasConfirmed=!!window.__confirmedPi||!!window.__piNeedsReconfirm;
   draft.lines.splice(index,1);
   renderPiEditor(draft);

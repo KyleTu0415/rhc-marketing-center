@@ -69,8 +69,22 @@ def _font_path() -> str:
     raise FileNotFoundError("找不到可显示中文的字体，无法生成 PI PDF")
 
 
-def _load_font(size: int) -> ImageFont.FreeTypeFont:
-    path = _font_path()
+def _bold_font_path() -> str:
+    candidates = [
+        Path("/System/Library/Fonts/Supplemental/Arial Bold.ttf"),
+        Path("/Library/Fonts/Arial Bold.ttf"),
+        Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+        Path("/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"),
+        Path("/usr/share/fonts/truetype/noto/NotoSansCJK-Bold.ttc"),
+    ]
+    for path in candidates:
+        if path.is_file():
+            return str(path)
+    return _font_path()
+
+
+def _load_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
+    path = _bold_font_path() if bold else _font_path()
     try:
         return ImageFont.truetype(path, size=size)
     except OSError:
@@ -139,7 +153,8 @@ def _draw_fitted(
     pad = 6
     font, lines, line_h = _fit_text(text, x1 - x0 - pad * 2, y1 - y0 - pad * 2, base_size + (1 if bold else 0))
     needed = pad * 2 + line_h * max(1, len(lines))
-    y = y0 + pad
+    text_h = line_h * max(1, len(lines))
+    y = y0 + max(pad, (y1 - y0 - text_h) // 2)
     max_y = y1 - pad
     for line in lines:
         if y + line_h > max_y + 1:
@@ -173,7 +188,7 @@ def _pad_lines(lines) -> list[dict]:
 
 
 def _item_cols() -> tuple[int, int, int, int, int]:
-    no_w, qty_w, unit_w, amt_w = 56, 130, 196, 150
+    no_w, qty_w, unit_w, amt_w = 28, 65, 114, 75
     return (no_w, CONTENT_W - no_w - qty_w - unit_w - amt_w, qty_w, unit_w, amt_w)
 
 
@@ -280,8 +295,8 @@ def _paste(page: Image.Image, image: Image.Image | None, box: tuple[int, int, in
 
 
 def _draw_party_table(pager: _Pager, title: str, left_text: str, fields: tuple[tuple[str, str], ...], font_size: int) -> None:
-    left_w = 560
-    lab_w = 188
+    left_w = 736
+    lab_w = 128
     val_w = CONTENT_W - left_w - lab_w
     pager.draw_bar(title)
     row_heights = []
@@ -325,11 +340,13 @@ def render_pi_template_pdf(confirmed: dict) -> bytes:
     pager.ensure(header_h)
     _paste(pager.image, logo, (MARGIN, pager.y, MARGIN + 280, pager.y + 90))
     info_font = _load_font(max(11, font_size))
+    name_font = _load_font(max(12, font_size) + 1, bold=True)
     info_y = pager.y
-    for line in COMPANY_LINES:
-        tw, _th = _text_size(info_font, line)
-        pager.draw.text((PAGE_W - MARGIN - tw, info_y), line, fill=BLACK, font=info_font)
-        info_y += font_size + 8
+    for index, line in enumerate(COMPANY_LINES):
+        font = name_font if index == 0 else info_font
+        tw, _th = _text_size(font, line)
+        pager.draw.text((PAGE_W - MARGIN - tw, info_y), line, fill=BLACK, font=font)
+        info_y += (font_size + 9) if index == 0 else (font_size + 8)
     pager.y += header_h
 
     title_font = _load_font(max(22, font_size + 10))
@@ -458,11 +475,12 @@ def render_pi_template_pdf(confirmed: dict) -> bytes:
     stamp_box = (MARGIN + CONTENT_W - 340, sign_top + 16, MARGIN + CONTENT_W - 16, sign_top + 150)
     _paste(pager.image, signature, stamp_box)
     label_font = _load_font(font_size)
-    text_x = stamp_box[0] - 180
     stamp_h = stamp_box[3] - stamp_box[1]
     dash_y = stamp_box[1] + int(stamp_h * 0.75)
-    pager.draw.text((text_x, sign_top + 36), "Authorized by:", fill=BLACK, font=label_font)
-    pager.draw.text((text_x, dash_y - font_size + 2), "Signature:", fill=BLACK, font=label_font)
+    auth_w, _auth_h = _text_size(label_font, "Authorized by:")
+    sign_w, _sign_h = _text_size(label_font, "Signature:")
+    pager.draw.text((stamp_box[0] - 10 - auth_w, sign_top + 36), "Authorized by:", fill=BLACK, font=label_font)
+    pager.draw.text((stamp_box[0] - 10 - sign_w, dash_y - font_size + 2), "Signature:", fill=BLACK, font=label_font)
 
     pdf = io.BytesIO()
     pages = pager.pages
