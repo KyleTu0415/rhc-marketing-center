@@ -1370,18 +1370,18 @@ document.addEventListener('DOMContentLoaded', function() {
   // 动态加载用户信息
   try {
     var info = JSON.parse(localStorage.getItem('rhc_user_info') || '{}');
-    if (info.role==='sales') {
+    if (info.role && info.role!=='sysadmin') {
       var closed = document.querySelectorAll('[data-sales-closed]');
       for (var c = 0; c < closed.length; c++) {
         var card = closed[c];
         card.classList.add('portal-closed');
         var badge = document.createElement('span');
         badge.className = 'portal-soon';
-        badge.textContent = '暂未开放';
+        badge.textContent = '功能建设中';
         card.appendChild(badge);
-        card.onclick = function(ev){ ev.preventDefault(); showToast('该板块暂未开放','error'); };
+        card.onclick = function(ev){ ev.preventDefault(); showToast('该板块功能建设中','error'); };
         card.onkeydown = function(ev){
-          if(ev.key==='Enter'){ ev.preventDefault(); showToast('该板块暂未开放','error'); }
+          if(ev.key==='Enter'){ ev.preventDefault(); showToast('该板块功能建设中','error'); }
         };
       }
     }
