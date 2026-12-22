@@ -6422,6 +6422,38 @@ function removeImportRow(index){
   importPreviewRows.splice(index,1);
   renderImportPreview();
 }
+var judgePollTimer=null;
+function stopJudgePoll(){
+  if(judgePollTimer){clearInterval(judgePollTimer);judgePollTimer=null;}
+}
+function startJudgePoll(){
+  stopJudgePoll();
+  setSearchProgressLine('正在判型：排队中…');
+  var waited=0, interval=2500, maxWait=1800000;
+  judgePollTimer=setInterval(function(){
+    waited+=interval;
+    fetch('/api/leads/judge/status',{headers:authHeaders(),cache:'no-store'})
+    .then(function(r){return r.json();})
+    .then(function(d){
+      if(!d||!d.ok) return;
+      if(d.status==='queued'){
+        setSearchProgressLine('正在判型：排队中…');
+      }else if(d.status==='running'){
+        setSearchProgressLine('正在判型：已完成 '+(d.done||0)+'/'+(d.total||0)+' 条 · 判完自动出现在信号库');
+      }else if(d.status==='done'){
+        stopJudgePoll();
+        setSearchProgressLine('判型完成：'+(d.total||0)+' 条已可筛选','done');
+        loadPublicPool(true,0);
+        if(document.getElementById('all-leads-card')) loadAllLeads();
+      }else if(d.status==='idle'){
+        stopJudgePoll();
+        setSearchProgressLine('');
+      }
+    })
+    .catch(function(){ /* 单次轮询失败不打断 */ });
+    if(waited>=maxWait){ stopJudgePoll(); setSearchProgressLine('判型仍在后台进行，可稍后手动刷新查看结果','done'); }
+  }, interval);
+}
 function confirmImportRows(){
   if(!importPreviewRows.length){ showToast('没有可确认的行','error'); return; }
   var btn=document.getElementById('import-confirm-btn');
@@ -6441,6 +6473,7 @@ function confirmImportRows(){
       closeImportModal();
       loadPublicPool(true,0);
       if(document.getElementById('all-leads-card')) loadAllLeads();
+      if(res.data.written>0) startJudgePoll();
     })
     .catch(function(){
       if(btn){ btn.disabled=false; btn.textContent='确认导入'; }

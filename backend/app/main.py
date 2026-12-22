@@ -8675,6 +8675,55 @@ def _mark_duplicate_lead(rec: dict):
     _apply_judge_role_exclusion(record_id, website, "重复记录")
 
 
+_judge_progress_lock = threading.Lock()
+_judge_progress = {"status": "idle", "done": 0, "total": 0,
+                   "run_id": 0, "started": 0.0}
+_JUDGE_PROGRESS_STALE = 1800
+
+
+def _judge_progress_view():
+    with _judge_progress_lock:
+        view = dict(_judge_progress)
+    if view.get("status") == "running" \
+            and time.time() - view.get("started", 0) > _JUDGE_PROGRESS_STALE:
+        view = {"status": "idle", "done": 0, "total": 0, "run_id": 0, "started": 0.0}
+    return view
+
+
+def _judge_progress_begin(total):
+    with _judge_progress_lock:
+        run = _judge_progress["run_id"] = _judge_progress["run_id"] + 1
+        _judge_progress.update({"status": "queued", "done": 0, "total": int(total),
+                                "run_id": run, "started": time.time()})
+    return run
+
+
+def _judge_progress_step(run):
+    with _judge_progress_lock:
+        if _judge_progress.get("run_id") == run:
+            _judge_progress["done"] += 1
+
+
+def _judge_progress_end(run, total=None):
+    with _judge_progress_lock:
+        if _judge_progress.get("run_id") == run:
+            if total is not None:
+                _judge_progress["total"] = int(total)
+            _judge_progress["status"] = "done"
+
+
+@app.get("/api/leads/judge/status")
+async def api_leads_judge_status(request: Request):
+    """前端轮询：批量导入后后台判型的实时进度。"""
+    token = _get_token_from_request(request)
+    user_info = _verify_token(token) if token else None
+    if not user_info:
+        return JSONResponse({"ok": False, "message": "未登录或登录已过期"}, status_code=401)
+    view = _judge_progress_view()
+    view["ok"] = True
+    return view
+
+
 def judge_new_leads(lead_records, market_code=None):
     """并发判型一批新线索。同注册域名只判第一条，其余直接标重复记录。同时最多 5 条。"""
     from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -8699,8 +8748,13 @@ def judge_new_leads(lead_records, market_code=None):
         to_judge.append(rec)
     if not to_judge:
         _invalidate_leads_cache()
+        run = _judge_progress_begin(0)
+        _judge_progress_end(run)
         return
     judge = _judge_engine(market_code)
+    run = _judge_progress_begin(len(to_judge))
+    with _judge_progress_lock:
+        _judge_progress.update({"status": "running"})
     with ThreadPoolExecutor(max_workers=5) as pool:
         futures = [pool.submit(_judge_one_lead, rec, judge) for rec in to_judge]
         for future in as_completed(futures):
@@ -8708,7 +8762,9 @@ def judge_new_leads(lead_records, market_code=None):
                 future.result()
             except Exception as e:
                 print(f"[judge] 判型线程异常: {e}")
+            _judge_progress_step(run)
     _invalidate_leads_cache()
+    _judge_progress_end(run)
 
 
 def _start_judge_background(lead_records, market_code=None):
