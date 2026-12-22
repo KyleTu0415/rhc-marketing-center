@@ -8020,7 +8020,9 @@ def _write_judge_fields(record_id: str, verdict: str, role: str, evidence: str,
         "判型证据": (evidence or "")[:2000],
     }
     site = (site or "").strip()
-    if site and not _tv(current_site).strip():
+    stored_site = _tv(current_site).strip()
+    if site and (not stored_site or len(_lead_site_urls({"官网": stored_site})) > 1):
+        # 官网一格塞了多个网址（分号/换行）的老记录：判型已验证哪个站能打开，写回干净的那个
         fields["官网"] = site
     company = (company or "").strip()
     loaded_now = _load_lead_fields(record_id)
@@ -8753,7 +8755,8 @@ async def api_leads_judge_rejudge(request: Request):
         return JSONResponse({"ok": False, "message": f"读取线索库失败：{exc}"}, status_code=502)
     pending = [
         rec for rec in leads
-        if not str(rec.get("判型结果") or "").strip()
+        if (not str(rec.get("判型结果") or "").strip()
+            or len(_lead_site_urls(rec)) > 1)
         and str(rec.get("record_id") or rec.get("_record_id") or "").strip()
     ]
     if not pending:
