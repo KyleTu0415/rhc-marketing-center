@@ -167,6 +167,38 @@ def _open_unclaimed_lead(lead):
     return _lead_value(lead, "判型结果") in SIGNAL_VERDICTS
 
 
+def is_file_import_lead(lead):
+    return _lead_value(lead, "来源") == "文件导入"
+
+
+def _open_imported_unclaimed(lead):
+    """文件导入未认领记录：判型完成前也可以留在信号库。"""
+    if _lead_value(lead, "系统排除"):
+        return False
+    if _lead_value(lead, "认领状态") != "未认领":
+        return False
+    if _lead_value(lead, "认领人"):
+        return False
+    verdict = _lead_value(lead, "判型结果")
+    return (not verdict) or verdict in SIGNAL_VERDICTS
+
+
+def import_hold_kind(lead):
+    """文件导入的留置方式。sales 留给导入销售，admin 等管理员分配。"""
+    if not is_file_import_lead(lead):
+        return ""
+    hold = _lead_value(lead, "导入归属")
+    if hold and hold != "admin":
+        return "sales"
+    return "admin"
+
+
+def import_hold_username(lead):
+    if import_hold_kind(lead) != "sales":
+        return ""
+    return _lead_value(lead, "导入归属") or _lead_value(lead, "导入人")
+
+
 def _enabled_market_holders(accounts, code):
     holders = []
     for item in accounts or []:
@@ -181,6 +213,8 @@ def _enabled_market_holders(accounts, code):
 
 def signal_library_owner(lead, accounts):
     """能进信号库时，返回那一个启用中负责人的用户名。否则返回空。"""
+    if is_file_import_lead(lead):
+        return import_hold_username(lead)
     if not _open_unclaimed_lead(lead):
         return ""
     if _lead_value(lead, "地区置信") not in SIGNAL_CONFIDENCE:
@@ -196,6 +230,13 @@ def signal_library_owner(lead, accounts):
 
 def lead_in_signal_library(lead, accounts, username, role=""):
     """能认领或反馈时为真。管理员可操作全部已分配市场，其他人须是该市场唯一启用负责人。"""
+    if is_file_import_lead(lead):
+        if not _open_imported_unclaimed(lead):
+            return False
+        kind = import_hold_kind(lead)
+        if kind == "sales":
+            return import_hold_username(lead) == str(username or "").strip()
+        return _lead_value(lead, "导入人") == str(username or "").strip()
     owner = signal_library_owner(lead, accounts)
     if not owner:
         return False
@@ -213,6 +254,16 @@ def public_lead_view(lead, accounts, username, role=""):
 
 def lead_visible_in_signal_library(lead, accounts, username, role=""):
     """信号库能看见的范围。系统管理员和管理员看全部已分配市场，其他人只看自己负责的市场。"""
+    if is_file_import_lead(lead):
+        if not _open_imported_unclaimed(lead):
+            return False
+        kind = import_hold_kind(lead)
+        role_key = _role_key(role)
+        if kind == "admin":
+            return role_key in ("sysadmin", "admin")
+        if role_key in ("sysadmin", "admin"):
+            return True
+        return import_hold_username(lead) == str(username or "").strip()
     owner = signal_library_owner(lead, accounts)
     if not owner:
         return False
@@ -226,6 +277,8 @@ def lead_in_region_queue(lead, accounts):
 
     人工确认过的具体国家，如果没有唯一启用中负责人，离开队列，不进信号库。
     """
+    if is_file_import_lead(lead):
+        return False
     if not _open_unclaimed_lead(lead):
         return False
     if signal_library_owner(lead, accounts):

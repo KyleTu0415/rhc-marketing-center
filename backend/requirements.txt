@@ -8,3 +8,4 @@ numpy==1.26.3
 rembg==2.0.56
 onnxruntime==1.18.1
 APScheduler==3.10.4
+pypdf==5.1.0

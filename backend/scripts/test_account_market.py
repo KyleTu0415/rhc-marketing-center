@@ -519,6 +519,34 @@ def test_signal_library_follows_enabled_market_owner():
     assert feedback_src.index("_signal_library_denial") < feedback_src.index("_update_leads_record")
 
 
+def test_file_import_visibility():
+    accounts = [
+        _row("Sales_002", "甲", "sales", "TR"),
+        _row("Sales_003", "乙", "sales", "MX"),
+        _row("keeper", "管理员", "admin", ""),
+    ]
+    sales_import = _lead("直接相关", "Spain", "高")
+    sales_import["来源"] = "文件导入"
+    sales_import["导入人"] = "Sales_002"
+    sales_import["导入归属"] = "Sales_002"
+    assert lead_visible_in_signal_library(sales_import, accounts, "Sales_002", "sales")
+    assert lead_in_signal_library(sales_import, accounts, "Sales_002", "sales")
+    assert not lead_visible_in_signal_library(sales_import, accounts, "Sales_003", "sales")
+    assert not lead_in_signal_library(sales_import, accounts, "Sales_003", "sales")
+    assert lead_visible_in_signal_library(sales_import, accounts, "keeper", "admin")
+    admin_import = _lead("待确认", "Turkey", "高")
+    admin_import["来源"] = "文件导入"
+    admin_import["导入人"] = "keeper"
+    admin_import["导入归属"] = "admin"
+    assert lead_visible_in_signal_library(admin_import, accounts, "keeper", "admin")
+    assert not lead_visible_in_signal_library(admin_import, accounts, "Sales_002", "sales")
+    searched = _lead("直接相关", "Turkey", "高")
+    searched["来源"] = "DuckDuckGo搜索"
+    assert lead_visible_in_signal_library(searched, accounts, "Sales_002", "sales")
+    assert not lead_visible_in_signal_library(searched, accounts, "Sales_003", "sales")
+    assert not lead_in_region_queue(sales_import, accounts)
+
+
 def test_sysadmin_sees_assigned_markets_but_cannot_claim():
     accounts = [
         _row("Sales_002", "甲", "sales", "TR"),
@@ -655,4 +683,5 @@ if __name__ == "__main__":
     test_sysadmin_operable_only_on_owned_market()
     test_admin_sees_and_operates_assigned_markets()
     test_role_change_keeps_market()
+    test_file_import_visibility()
     print("ok")

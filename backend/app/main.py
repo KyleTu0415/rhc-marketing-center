@@ -7,7 +7,7 @@ import hashlib
 import base64
 import re
 import time
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import JSONResponse
@@ -178,6 +178,18 @@ def _require_login(request: Request):
 # 其余认不出的角色值按 sales。
 MANAGER_ROLES = ("sysadmin", "admin")
 ACCOUNT_ROLES = ("sysadmin", "admin", "sales")
+
+def _raw_role(user_info) -> str:
+    return str((user_info or {}).get("role") or "").strip().lower()
+
+
+def _can_batch_import(user_info) -> bool:
+    return _raw_role(user_info) in ("sysadmin", "admin", "sales")
+
+
+def _can_assign_claimer(user_info) -> bool:
+    return _raw_role(user_info) in ("sysadmin", "admin")
+
 
 def canonical_role(raw) -> str:
     role = str(raw or "").strip().lower()
@@ -1007,6 +1019,8 @@ LEADS_FIELD_MAP = {
     "地区置信": "地区置信",
     "人工确认时间": "人工确认时间",
     "确认人": "确认人",
+    "导入人": "导入人",
+    "导入归属": "导入归属",
 }
 LEAD_ACTIVE_STATUS = ("跟进中", "已转客户")
 LEAD_STATUS_OPTIONS = ("跟进中", "已转客户", "已释放")
@@ -1108,6 +1122,8 @@ def _ensure_leads_table():
         {"field_name": "地区对照", "type": 1},
         {"field_name": "人工确认时间", "type": 1},
         {"field_name": "确认人", "type": 1},
+        {"field_name": "导入人", "type": 1},
+        {"field_name": "导入归属", "type": 1},
     ]
     resp = _feishu_api("POST", f"/bitable/v1/apps/{FEISHU_ATK}/tables",
                        {"table": {"name": LEADS_TABLE_NAME,
@@ -1184,6 +1200,8 @@ LEADS_FIELDS_SCHEMA = [
     {"field_name": "地区对照", "type": 1},   # 文本：审核所选国家 vs 系统原判地区
     {"field_name": "人工确认时间", "type": 1},  # 文本：补判地区确认时间
     {"field_name": "确认人", "type": 1},     # 文本：补判地区确认人
+    {"field_name": "导入人", "type": 1},
+    {"field_name": "导入归属", "type": 1},
 ]
 
 
@@ -7996,7 +8014,9 @@ def _write_judge_fields(record_id: str, verdict: str, role: str, evidence: str,
     if site and not _tv(current_site).strip():
         fields["官网"] = site
     company = (company or "").strip()
-    if company:
+    loaded_now = _load_lead_fields(record_id)
+    imported = loaded_now is not None and _tv(loaded_now.get("来源")).strip() == "文件导入"
+    if company and not (imported and _tv(loaded_now.get("公司/机构")).strip()):
         fields["公司/机构"] = company
     # 只有这次判型真的拆过页面指纹时才写地区置信。抓取失败、竞品、非目标不传 region_hits。
     if region_hits is not None:
@@ -8008,13 +8028,16 @@ def _write_judge_fields(record_id: str, verdict: str, role: str, evidence: str,
                 domain=_first_domain_country(_lead_country_urls(loaded, site, current_site)),
                 tr_mark=_country_from_tr_evidence(evidence or ""),
             )
-            fields.update(region_fields_if_allowed(
+            region_update = region_fields_if_allowed(
                 _tv(loaded.get("地区置信")).strip(),
                 _region_needs_country(_tv(loaded.get("地区")).strip()),
                 _format_lead_region(assessed["chosen"]),
                 assessed["confidence"],
                 True,
-            ))
+            )
+            if imported and _tv(loaded.get("地区")).strip() and not _region_needs_country(_tv(loaded.get("地区")).strip()):
+                region_update.pop("地区", None)
+            fields.update(region_update)
     else:
         loaded = _load_lead_fields(record_id)
         manual = loaded is not None and str(_tv(loaded.get("地区置信")) or "").strip() == "人工确认"
@@ -8022,8 +8045,9 @@ def _write_judge_fields(record_id: str, verdict: str, role: str, evidence: str,
             fingerprinted = False
             region = _format_lead_region(fingerprint_country)
             if region and loaded is not None and _region_needs_country(_tv(loaded.get("地区")).strip()):
-                fields["地区"] = region
-                fingerprinted = True
+                if not (imported and _tv(loaded.get("地区")).strip()):
+                    fields["地区"] = region
+                    fingerprinted = True
             if not fingerprinted:
                 _fill_unknown_region(record_id, fields, site, current_site, evidence)
     _update_leads_record(record_id, fields)
@@ -8580,8 +8604,9 @@ def _judge_one_lead(rec: dict, judge):
         home_page = html_to_judge_page(html, home)
         home_page["level"] = "home"
         pages = [home_page]
-        company_fix = _company_fix_for_site_name(
-            _stored_company_name(rec), home_page.get("site_name") or "")
+        if str(rec.get("来源") or "").strip() != "文件导入":
+            company_fix = _company_fix_for_site_name(
+                _stored_company_name(rec), home_page.get("site_name") or "")
         for link in find_product_links(html, home, limit=4):
             try:
                 sub, sub_cert = _judge_http_get(link)
@@ -10094,7 +10119,8 @@ def _filter_public_leads(all_leads, verdict_filter: str = "all", accounts=None, 
         if mode == "qualified" and verdict != "直接相关":
             continue
         if mode == "pending" and verdict != "待确认":
-            continue
+            if not (not verdict and str(ld.get("来源") or "").strip() == "文件导入"):
+                continue
         if mode == "excluded" and verdict != "不相关":
             continue
         if not lead_visible_in_signal_library(ld, accounts, username, role):
@@ -10111,6 +10137,355 @@ def _filter_public_leads(all_leads, verdict_filter: str = "all", accounts=None, 
 
     leads.sort(key=_sort_key)
     return leads
+
+
+def _import_llm_text(prompt: str) -> str:
+    api_key = os.getenv("OPENAI_API_KEY", "").strip()
+    base_url = os.getenv("OPENAI_BASE_URL", "").strip().rstrip("/")
+    model = os.getenv("TEXT_MODEL", "").strip()
+    if not api_key or not base_url or not model:
+        return ""
+    try:
+        return _openai_chat_complete(api_key, base_url, model, prompt)
+    except Exception as exc:
+        print(f"[import] 模型抽取失败: {exc}")
+        return ""
+
+
+def _existing_lead_by_domain(leads):
+    found = {}
+    for lead in leads or []:
+        for domain in _lead_registrable_domains(lead):
+            found.setdefault(domain, lead)
+    return found
+
+
+def _import_host_blocked(url: str) -> bool:
+    host = ""
+    try:
+        from urllib.parse import urlparse
+        raw = url if "://" in (url or "") else "https://" + (url or "")
+        host = (urlparse(raw).netloc or "").lower()
+    except Exception:
+        host = ""
+    if not host:
+        return True
+    return any(mark in host for mark in _EMAIL_SKIP_HOST_KEYWORDS)
+
+
+def _fetch_import_html(url: str) -> str:
+    try:
+        html, _cert = _judge_http_get(url)
+        return html or ""
+    except Exception:
+        try:
+            import urllib.request as _ur
+            req = _ur.Request(url, headers={"User-Agent": _FIND_UA})
+            with _ur.urlopen(req, timeout=8) as resp:
+                return resp.read(400_000).decode("utf-8", "ignore")
+        except Exception:
+            return ""
+
+
+def _page_title(html: str) -> str:
+    match = re.search(r"<title[^>]*>(.*?)</title>", html or "", re.I | re.S)
+    if not match:
+        return ""
+    return re.sub(r"\s+", " ", match.group(1)).strip()[:120]
+
+
+def _infer_import_website(company: str, region: str):
+    """没有官网时按公司名和地区查找，打开候选页核对。返回 (url, inferred)。"""
+    from app.lead_import import page_matches_company, pick_site_prompt, normalize_website
+    company = (company or "").strip()
+    if not company:
+        return "", False
+    query = company + ((" " + region.strip()) if (region or "").strip() else "")
+    urls = []
+    try:
+        urls.extend(_search_ddg(query) or [])
+    except Exception as exc:
+        print(f"[import] 查找官网失败 {company}: {exc}")
+    slug = re.sub(r"[^a-z0-9]+", "", company.casefold())
+    if slug:
+        urls.append("https://www.%s.com" % slug)
+    candidates = []
+    seen = set()
+    for raw in urls:
+        home = _home_url(normalize_website(raw) or raw)
+        domain = _registrable_domain(home)
+        if not home or not domain or domain in seen or _import_host_blocked(home):
+            continue
+        if not _real_website(home):
+            continue
+        seen.add(domain)
+        html = _fetch_import_html(home)
+        if not html:
+            continue
+        if page_matches_company(company, html, home):
+            candidates.append({"url": home, "title": _page_title(html)})
+        if len(candidates) >= 5:
+            break
+    if not candidates:
+        return "", False
+    chosen = candidates[0]["url"]
+    if len(candidates) > 1:
+        reply = _import_llm_text(pick_site_prompt(company, region, candidates))
+        digits = re.search(r"\d+", reply or "")
+        if digits:
+            index = int(digits.group(0))
+            if index == 0:
+                return "", False
+            if 1 <= index <= len(candidates):
+                chosen = candidates[index - 1]["url"]
+    return chosen, True
+
+
+def _preview_import_row(row, existing_by_domain):
+    from app.lead_import import normalize_row, normalize_website
+    item = normalize_row(row)
+    inferred = False
+    website = normalize_website(item.get("website"))
+    if website and (not _real_website(website) or _import_host_blocked(website)):
+        website = ""
+    if not website:
+        website, inferred = _infer_import_website(item.get("company"), item.get("region"))
+    item["website"] = website
+    item["inferred"] = bool(inferred and website)
+    item["need_website"] = not bool(website)
+    domain = _registrable_domain(website)
+    existing = existing_by_domain.get(domain) if domain else None
+    item["duplicate"] = bool(existing)
+    item["claimer"] = str((existing or {}).get("认领人") or "").strip()
+    if item["duplicate"]:
+        item["status"] = "重复"
+    elif item["need_website"]:
+        item["status"] = "待补官网"
+    elif item["inferred"]:
+        item["status"] = "待确认官网"
+    else:
+        item["status"] = "可导入"
+    return item
+
+
+def _import_hold_for(user_info) -> str:
+    if _raw_role(user_info) == "sales":
+        return str(user_info.get("username") or "").strip()
+    return "admin"
+
+
+def _judge_market_for_region(region: str):
+    text = str(region or "")
+    if "Mexico" in text or "墨西哥" in text:
+        return "MX"
+    if "Turkey" in text or "土耳其" in text:
+        return "TR"
+    return None
+
+
+class ImportConfirmRequest(BaseModel):
+    rows: List[Dict[str, Any]] = []
+
+
+class AssignClaimerRequest(BaseModel):
+    username: str = ""
+
+
+@app.post("/api/leads/import/preview")
+async def api_leads_import_preview(request: Request, file: UploadFile = File(...)):
+    """上传文件后识别客户行，只返回预览，不写线索库。"""
+    from app.lead_import import extract_file_text, extract_prompt, parse_import_file, rows_from_llm_json
+    token = _get_token_from_request(request)
+    user_info = _verify_token(token) if token else None
+    if not user_info:
+        return JSONResponse({"ok": False, "message": "未登录或登录已过期"}, status_code=401)
+    if not _can_batch_import(user_info):
+        return JSONResponse({"ok": False, "message": "观察者不能导入"}, status_code=403)
+    filename = file.filename or ""
+    data = await file.read()
+    try:
+        rows = parse_import_file(filename, data)
+        lower = filename.lower()
+        if lower.endswith((".docx", ".pdf")):
+            text = extract_file_text(filename, data)
+            llm_rows = rows_from_llm_json(_import_llm_text(extract_prompt(text))) if text else []
+            if llm_rows:
+                rows = llm_rows
+    except ValueError as exc:
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=400)
+    except Exception as exc:
+        print(f"[import] 识别失败: {exc}")
+        return JSONResponse({"ok": False, "message": f"识别失败：{exc}"}, status_code=400)
+    if not rows:
+        return JSONResponse({"ok": False, "message": "没有识别到客户信息"}, status_code=400)
+    try:
+        existing = _existing_lead_by_domain(_fetch_leads(force_refresh=True))
+    except Exception as exc:
+        return JSONResponse({"ok": False, "message": f"读取线索库失败：{exc}"}, status_code=502)
+    preview = [_preview_import_row(row, existing) for row in rows]
+    return {"ok": True, "items": preview, "filename": filename}
+
+
+@app.post("/api/leads/import/confirm")
+async def api_leads_import_confirm(req: ImportConfirmRequest, request: Request):
+    """确认后才写入。待补官网和重复官网跳过。写入后按现有流程判型。"""
+    from app.lead_import import IMPORT_SOURCE, normalize_row, normalize_website
+    token = _get_token_from_request(request)
+    user_info = _verify_token(token) if token else None
+    if not user_info:
+        return JSONResponse({"ok": False, "message": "未登录或登录已过期"}, status_code=401)
+    if not _can_batch_import(user_info):
+        return JSONResponse({"ok": False, "message": "观察者不能导入"}, status_code=403)
+    username = str(user_info.get("username") or "").strip()
+    hold = _import_hold_for(user_info)
+    if _raw_role(user_info) == "sales" and not hold:
+        return JSONResponse({"ok": False, "message": "缺少导入人信息"}, status_code=400)
+    try:
+        existing_leads = _fetch_leads(force_refresh=True)
+    except Exception as exc:
+        return JSONResponse({"ok": False, "message": f"读取线索库失败：{exc}"}, status_code=502)
+    existing = _existing_lead_by_domain(existing_leads)
+    tid = _ensure_leads_table()
+    now_iso = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S")
+    written = []
+    skipped = []
+    seen_domains = set()
+    for raw in req.rows or []:
+        row = normalize_row(raw)
+        website = normalize_website(row.get("website"))
+        if not website or not _real_website(website) or _import_host_blocked(website):
+            skipped.append({"company": row.get("company"), "reason": "待补官网"})
+            continue
+        domain = _registrable_domain(website)
+        if domain and (domain in existing or domain in seen_domains):
+            current = existing.get(domain) or {}
+            skipped.append({
+                "company": row.get("company"),
+                "reason": "重复",
+                "claimer": str(current.get("认领人") or "").strip(),
+            })
+            continue
+        if domain:
+            seen_domains.add(domain)
+        fields = {
+            "线索标题": "%s（%s）" % (row.get("company") or website, row.get("region") or ""),
+            "商机类型": "渠道动态",
+            "公司/机构": row.get("company") or "",
+            "摘要": "",
+            "来源": IMPORT_SOURCE,
+            "搜索来源": website,
+            "地区": row.get("region") or "未知",
+            "发布日期": now_iso[:10],
+            "认领状态": "未认领",
+            "认领人": "",
+            "认领时间": "",
+            "状态": "跟进中",
+            "联系邮箱": row.get("email") or "",
+            "跟进备注": "",
+            "邮箱来源": "文件导入" if row.get("email") else "",
+            "补搜状态": "未补搜",
+            "官网": website,
+            "行业": "",
+            "邮箱格式": "",
+            "决策人": row.get("decision_maker") or "",
+            "LinkedIn": row.get("linkedin") or "",
+            "进口记录": "",
+            "入池时间": now_iso,
+            "电话": row.get("phone") or "",
+            "导入人": username,
+            "导入归属": hold,
+        }
+        try:
+            resp = _feishu_api(
+                "POST",
+                f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records",
+                {"fields": fields})
+            record_id = resp.get("data", {}).get("record", {}).get("record_id", "")
+        except Exception as exc:
+            print(f"[import] 写入失败: {exc}")
+            skipped.append({"company": row.get("company"), "reason": "写入失败"})
+            continue
+        if not record_id:
+            skipped.append({"company": row.get("company"), "reason": "写入失败"})
+            continue
+        written.append({
+            "record_id": record_id,
+            "官网": website,
+            "搜索来源": website,
+            "联系邮箱": row.get("email") or "",
+            "公司/机构": row.get("company") or "",
+            "来源": IMPORT_SOURCE,
+            "地区": row.get("region") or "",
+        })
+        if domain:
+            existing[domain] = {"认领人": "", "官网": website}
+    _invalidate_leads_cache()
+    by_market = {}
+    for item in written:
+        by_market.setdefault(_judge_market_for_region(item.get("地区")), []).append(item)
+    for market_code, records in by_market.items():
+        _start_judge_background(records, market_code=market_code)
+    return {
+        "ok": True,
+        "written": len(written),
+        "skipped": skipped,
+        "message": "已写入 %s 条，开始判型" % len(written),
+    }
+
+
+@app.get("/api/leads/assign-sales")
+async def api_leads_assign_sales(request: Request):
+    token = _get_token_from_request(request)
+    user_info = _verify_token(token) if token else None
+    if not user_info:
+        return JSONResponse({"ok": False, "message": "未登录或登录已过期"}, status_code=401)
+    if not _can_assign_claimer(user_info):
+        return JSONResponse({"ok": False, "message": "仅管理员可分配认领人"}, status_code=403)
+    items = []
+    for row in _account_rows(_get_users()):
+        if str(row.get("role") or "").strip().lower() != "sales":
+            continue
+        if row.get("enabled", True) is False:
+            continue
+        items.append({
+            "username": row.get("username") or "",
+            "name": row.get("name") or row.get("username") or "",
+        })
+    return {"ok": True, "items": items}
+
+
+@app.post("/api/leads/{record_id}/assign")
+async def api_leads_assign_claimer(record_id: str, req: AssignClaimerRequest, request: Request):
+    """管理员把未认领或已认领客户分给一位启用中的销售。跟进备注、联系方式和发信记录保留。"""
+    token = _get_token_from_request(request)
+    user_info = _verify_token(token) if token else None
+    if not user_info:
+        return JSONResponse({"ok": False, "message": "未登录或登录已过期"}, status_code=401)
+    if not _can_assign_claimer(user_info):
+        return JSONResponse({"ok": False, "message": "仅管理员可分配认领人"}, status_code=403)
+    target = str(req.username or "").strip()
+    sales = None
+    for row in _account_rows(_get_users()):
+        if str(row.get("username") or "") == target:
+            sales = row
+            break
+    if not sales or str(sales.get("role") or "").strip().lower() != "sales" or sales.get("enabled", True) is False:
+        return JSONResponse({"ok": False, "message": "只能分配给启用中的销售"}, status_code=400)
+    claimer = str(sales.get("name") or "").strip() or target
+    fields = _load_lead_fields(record_id)
+    if fields is None:
+        return JSONResponse({"ok": False, "message": "线索不存在"}, status_code=404)
+    now_iso = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S")
+    ok = _update_leads_record(record_id, {
+        "认领状态": "已认领",
+        "认领人": claimer,
+        "认领时间": now_iso,
+    })
+    if not ok:
+        return JSONResponse({"ok": False, "message": "分配失败"}, status_code=502)
+    _record_operation(user_info, "分配认领人", record_id, claimer)
+    _start_claim_enrich(record_id)
+    return {"ok": True, "claimer": claimer, "claim_time": now_iso}
 
 
 @app.get("/api/leads/public")
@@ -10132,7 +10507,11 @@ async def api_leads_public(request: Request, verdict_filter: str = "all"):
             "ok": True,
             "items": [public_lead_view(ld, accounts, username, role) for ld in leads],
             "stats": {"total": len(leads)},
-            "has_market": role in ("sysadmin", "admin") or bool(codes_in_stored(mine.get("market"))),
+            "has_market": (
+                role in ("sysadmin", "admin")
+                or bool(codes_in_stored(mine.get("market")))
+                or any(str(ld.get("来源") or "").strip() == "文件导入" for ld in leads)
+            ),
         }
     except Exception as e:
         print(f"[leads] 公海池读取失败: {e}")
@@ -11653,7 +12032,8 @@ _claim_locks = {}
 
 
 def _lead_market_view(fields):
-    keys = ("系统排除", "认领状态", "认领人", "判型结果", "地区", "地区置信")
+    keys = ("系统排除", "认领状态", "认领人", "判型结果", "地区", "地区置信",
+            "来源", "导入人", "导入归属")
     return {key: _tv((fields or {}).get(key)).strip() for key in keys}
 
 

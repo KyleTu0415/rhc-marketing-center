@@ -76,6 +76,19 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 .pool-market-panel label:hover{background:var(--color-primary-xlight)}
 .pool-search-actions:empty{display:none}
 .pool-search-actions .btn{white-space:nowrap}
+.import-overlay{display:none;position:fixed;inset:0;background:rgba(17,24,39,.5);z-index:10020;align-items:center;justify-content:center;padding:20px}
+.import-overlay.show{display:flex}
+.import-box{background:#fff;border-radius:12px;width:min(1080px,100%);max-height:90vh;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.25)}
+.import-drop{border:1.5px dashed #d1d5db;border-radius:10px;padding:28px 16px;text-align:center;background:#fafafa;cursor:pointer}
+.import-drop.is-over{border-color:var(--color-primary);background:var(--color-primary-xlight)}
+.import-table-wrap{overflow:auto;max-height:52vh;border:1px solid var(--color-border);border-radius:8px}
+.import-table{width:100%;border-collapse:collapse;font-size:12px}
+.import-table th,.import-table td{border-bottom:1px solid var(--color-border-light);padding:6px;vertical-align:top}
+.import-table input{width:100%;min-width:88px;height:28px;padding:4px 6px;font-size:12px}
+.import-status{white-space:nowrap;font-size:12px}
+.import-status.is-wait{color:#b45309}
+.import-status.is-dup{color:#b91c1c}
+.import-status.is-ok{color:#047857}
 .search-progress-line{padding:10px 0 0;font-size:12px;line-height:1.5;color:var(--color-text-secondary)}
 .search-progress-line:empty{display:none}
 .search-progress-line.is-error{color:var(--color-danger)}
@@ -560,6 +573,7 @@ function showAntibotGuide(opts){
 #all-leads-list col.all-leads-claimer{width:120px}
 #all-leads-list col.all-leads-claimed{width:116px}
 #all-leads-list col.all-leads-pool{width:116px}
+#all-leads-list col.all-leads-assign{width:168px}
 #all-leads-list td.all-leads-verdict,
 #all-leads-list td.all-leads-role,
 #all-leads-list td.all-leads-region,
@@ -2891,6 +2905,7 @@ function loadCurrentUser(){
         paintSignalsSubtitle();
       }
       if(currentUser&&(currentUser.role==='sysadmin'||currentUser.role==='admin')){ mountAdminSearchCard(); mountAdminAllLeadsCard(); }
+      mountImportButton();
       return currentUser
     })
     .catch(function(){return null});
@@ -4842,8 +4857,8 @@ function renderLeadCard(ld,scope){
   return h;
 }
 
-/* 信号库筛选：进页拉全量，判型与入池时间都在前端筛 */
-var poolFilter={time:'all',verdict:'qualified'};
+/* 信号库筛选：进页拉全量，判型和信号来源都在前端筛 */
+var poolFilter={source:'all',verdict:'qualified'};
 function publicPoolUrl(){
   return '/api/leads/public?verdict_filter=all';
 }
@@ -4852,16 +4867,6 @@ function _poolDate(s){
   var m=String(s).trim().match(/(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[ T](\d{1,2}):(\d{1,2}))?/);
   if(!m)return null;
   return new Date(+m[1],+m[2]-1,+m[3],+(m[4]||0),+(m[5]||0));
-}
-function _withinPoolTime(poolTime,mode){
-  if(mode==='all')return true;
-  var d=_poolDate(poolTime);
-  if(!d)return false; // 无入池时间的不进入"今日/近7天"
-  var now=new Date();
-  var startToday=new Date(now.getFullYear(),now.getMonth(),now.getDate());
-  if(mode==='today')return d>=startToday;
-  if(mode==='week'){var start7=new Date(startToday);start7.setDate(start7.getDate()-6);return d>=start7;}
-  return true;
 }
 function renderPoolFilters(){
   var box=document.getElementById('public-pool-filter-segs');
@@ -4877,7 +4882,7 @@ function renderPoolFilters(){
     return h;
   }
   box.innerHTML=
-    seg('入池时间','time',[{v:'all',t:'全部'},{v:'today',t:'今日新入池'},{v:'week',t:'近7天'}])+
+    seg('信号来源','source',[{v:'all',t:'全部'},{v:'search',t:'全网搜索'},{v:'import',t:'文件导入'}])+
     '<span style="width:1px;height:16px;background:#eee"></span>'+
     seg('显示范围','verdict',[{v:'all',t:'全部'},{v:'qualified',t:'直接相关'},{v:'pending',t:'待确认'},{v:'excluded',t:'不相关'}]);
   box.querySelectorAll('button[data-pf]').forEach(function(b){
@@ -4896,8 +4901,12 @@ function applyPoolFilters(leads){
   return leads.filter(function(ld){
     var n=normalizeLead(ld);
     var verdictWant={qualified:'直接相关',pending:'待确认',excluded:'不相关'}[poolFilter.verdict];
-    if(verdictWant&&n.verdict!==verdictWant)return false;
-    if(!_withinPoolTime(n.poolTime,poolFilter.time))return false;
+    var source=String(leadPick(ld,['来源','source'])||'').trim();
+    if(poolFilter.verdict==='pending'&&!n.verdict&&source==='文件导入'){
+      /* 刚导入、尚未判型的记录算待确认 */
+    }else if(verdictWant&&n.verdict!==verdictWant)return false;
+    if(poolFilter.source==='import'&&source!=='文件导入')return false;
+    if(poolFilter.source==='search'&&source==='文件导入')return false;
     if(q&&String(n.company||'').toLowerCase().indexOf(q)<0)return false;
     return true;
   });
@@ -4967,7 +4976,7 @@ function renderPublicPool(opt){
     listEmpty=true;
   }else if(!filtered.length){
     var q=((document.getElementById('public-pool-q')||{}).value||'').trim();
-    var hint=q?'试试清空公司名，或把入池时间改回「全部」。':'试试把入池时间改回「全部」。';
+    var hint=q?'试试清空公司名，或把信号来源和显示范围改回「全部」。':'试试把信号来源和显示范围改回「全部」。';
     el.innerHTML='<div class="empty-state" style="padding:32px 20px"><div class="es-icon">🔎</div><div class="es-title">当前筛选下没有线索</div><div class="es-desc">'+hint+'</div></div>';
     listEmpty=true;
   }
@@ -6031,6 +6040,53 @@ function allLeadsClaimerHtml(n){
   var name=String(n.claimer||'').trim();
   return name?esc(name):'-';
 }
+var assignSalesOptions=[];
+function allLeadsAssignHtml(ld){
+  var id=String((ld&&ld.record_id)||'');
+  if(!id) return '-';
+  var opts='<option value="">选择销售</option>'+assignSalesOptions.map(function(s){
+    return '<option value="'+esc(s.username)+'">'+esc(s.name||s.username)+'</option>';
+  }).join('');
+  return '<select data-assign-id="'+esc(id)+'" style="max-width:110px;height:28px">'+opts+'</select> '+
+    '<button type="button" class="btn btn-outline btn-sm" onclick="assignLeadClaimer(\''+esc(id)+'\',this)">分配认领人</button>';
+}
+function loadAssignSales(){
+  if(!(currentUser&&(currentUser.role==='sysadmin'||currentUser.role==='admin'))) return;
+  fetch('/api/leads/assign-sales',{headers:authHeaders(),cache:'no-store'})
+    .then(function(r){return r.json().then(function(d){return {status:r.status,data:d||{}};});})
+    .then(function(res){
+      if(res.status===200&&res.data&&res.data.ok){
+        assignSalesOptions=Array.isArray(res.data.items)?res.data.items:[];
+        if(document.getElementById('all-leads-list')) renderAllLeads();
+      }
+    })
+    .catch(function(){});
+}
+function assignLeadClaimer(recordId, btn){
+  var box=btn&&btn.parentNode?btn.parentNode.querySelector('select[data-assign-id]'):null;
+  var username=box?String(box.value||''):'';
+  if(!username){ showToast('请选择销售','error'); return; }
+  var current='';
+  (allLeadsRows||[]).forEach(function(ld){
+    if(String(ld.record_id||'')===String(recordId)) current=String(normalizeLead(ld).claimer||'').trim();
+  });
+  if(current && !confirm('这条客户目前由「'+current+'」认领，确认改分给所选销售？跟进备注、联系方式和发信记录会留在这条客户资料上。')) return;
+  fetch('/api/leads/'+encodeURIComponent(recordId)+'/assign',{
+    method:'POST',
+    headers:Object.assign({'Content-Type':'application/json'}, authHeaders()),
+    body:JSON.stringify({username:username})
+  }).then(function(r){return r.json().then(function(d){return {status:r.status,data:d||{}};});})
+    .then(function(res){
+      if(res.status!==200||!(res.data&&res.data.ok)){
+        showToast((res.data&&res.data.message)||'分配失败','error');
+        return;
+      }
+      showToast('已分配给 '+(res.data.claimer||''),'success');
+      loadAllLeads();
+      loadPublicPool(true,0);
+    })
+    .catch(function(){ showToast('网络错误，请稍后重试','error'); });
+}
 function renderAllLeads(){
   var list=document.getElementById('all-leads-list');
   var sub=document.getElementById('all-leads-sub');
@@ -6057,6 +6113,7 @@ function renderAllLeads(){
       '<td class="all-leads-claimer">'+allLeadsClaimerHtml(n)+'</td>'+
       '<td class="all-leads-claimed">'+mcDateOnly(n.claimedAt)+'</td>'+
       '<td class="all-leads-pool">'+mcDateOnly(n.poolTime)+'</td>'+
+      '<td class="all-leads-assign">'+allLeadsAssignHtml(ld)+'</td>'+
     '</tr>';
   }
   function cardHtml(ld){
@@ -6068,13 +6125,14 @@ function renderAllLeads(){
         ' · '+(region?esc(region):'-')+' · '+allLeadsSiteHtml(ld)+'</div>'+
       '<div style="margin-top:6px;font-size:12px;color:var(--color-text-secondary)">认领人 '+allLeadsClaimerHtml(n)+
         ' · 认领 '+mcDateOnly(n.claimedAt)+' · 入池 '+mcDateOnly(n.poolTime)+'</div>'+
+      '<div style="margin-top:8px">'+allLeadsAssignHtml(ld)+'</div>'+
     '</div>';
   }
   list.innerHTML='<div class="mc-table-scroll"><table class="mc-table"><colgroup>'+
     '<col class="all-leads-company"><col class="all-leads-verdict"><col class="all-leads-role"><col class="all-leads-region">'+
-    '<col class="all-leads-site"><col class="all-leads-claimer"><col class="all-leads-claimed"><col class="all-leads-pool">'+
+    '<col class="all-leads-site"><col class="all-leads-claimer"><col class="all-leads-claimed"><col class="all-leads-pool"><col class="all-leads-assign">'+
     '</colgroup><thead><tr>'+
-    '<th>公司/机构</th><th>判型结果</th><th>判型角色</th><th>地区</th><th>官网链接</th><th>认领人</th><th>认领时间</th><th>入池时间</th>'+
+    '<th>公司/机构</th><th>判型结果</th><th>判型角色</th><th>地区</th><th>官网链接</th><th>认领人</th><th>认领时间</th><th>入池时间</th><th>分配认领人</th>'+
     '</tr></thead><tbody>'+rows.map(rowHtml).join('')+'</tbody></table></div>'+
     '<div class="mc-cards">'+rows.map(cardHtml).join('')+'</div>';
 }
@@ -6109,7 +6167,160 @@ function mountAdminAllLeadsCard(){
       '<div class="all-leads-count" id="all-leads-count">共 0 条 · 当前显示 0 条</div>'+
       '<div id="all-leads-list"><div class="loading-state"><div class="spin"></div><div>正在加载信号总表…</div></div></div>'+
     '</div></div>';
+  loadAssignSales();
   loadAllLeads();
+}
+function canBatchImport(){
+  var role=currentUser&&currentUser.role;
+  return role==='sysadmin'||role==='admin'||role==='sales';
+}
+function mountImportButton(){
+  if(!canBatchImport()) return;
+  if(document.getElementById('import-leads-btn')) return;
+  var slot=document.getElementById('pool-search-actions');
+  if(!slot) return;
+  var btn=document.createElement('button');
+  btn.className='btn btn-outline btn-sm';
+  btn.id='import-leads-btn';
+  btn.type='button';
+  btn.textContent='批量导入';
+  btn.onclick=openImportModal;
+  slot.appendChild(btn);
+}
+var importPreviewRows=[];
+function openImportModal(){
+  if(!canBatchImport()){ showToast('观察者不能导入','error'); return; }
+  var overlay=document.getElementById('import-overlay');
+  if(!overlay) return;
+  importPreviewRows=[];
+  overlay.classList.add('show');
+  bindImportDrop();
+  renderImportPreview();
+  var drop=document.getElementById('import-drop');
+  var input=document.getElementById('import-file');
+  if(drop) drop.textContent='点击选择 Excel、Word 或 PDF，或把文件拖到这里';
+  if(input) input.value='';
+}
+function closeImportModal(){
+  var overlay=document.getElementById('import-overlay');
+  if(overlay) overlay.classList.remove('show');
+}
+function bindImportDrop(){
+  var drop=document.getElementById('import-drop');
+  var input=document.getElementById('import-file');
+  if(!drop||drop.getAttribute('data-bound')==='1') return;
+  drop.setAttribute('data-bound','1');
+  drop.onclick=function(){ if(input) input.click(); };
+  drop.ondragover=function(ev){ ev.preventDefault(); drop.classList.add('is-over'); };
+  drop.ondragleave=function(){ drop.classList.remove('is-over'); };
+  drop.ondrop=function(ev){
+    ev.preventDefault();
+    drop.classList.remove('is-over');
+    var file=ev.dataTransfer&&ev.dataTransfer.files&&ev.dataTransfer.files[0];
+    if(file) uploadImportFile(file);
+  };
+  if(input) input.onchange=function(){ if(input.files&&input.files[0]) uploadImportFile(input.files[0]); };
+}
+function uploadImportFile(file){
+  var drop=document.getElementById('import-drop');
+  if(drop) drop.textContent='正在识别 '+file.name+' …';
+  var body=new FormData();
+  body.append('file', file);
+  fetch('/api/leads/import/preview',{method:'POST',headers:authHeaders(),body:body})
+    .then(function(r){return r.json().then(function(d){return {status:r.status,data:d||{}};});})
+    .then(function(res){
+      if(res.status!==200||!(res.data&&res.data.ok)){
+        if(drop) drop.textContent='点击选择 Excel、Word 或 PDF，或把文件拖到这里';
+        showToast((res.data&&res.data.message)||'识别失败','error');
+        return;
+      }
+      importPreviewRows=Array.isArray(res.data.items)?res.data.items:[];
+      if(drop) drop.textContent='已识别 '+file.name+'，可改内容或去掉不要的行';
+      renderImportPreview();
+    })
+    .catch(function(){
+      if(drop) drop.textContent='点击选择 Excel、Word 或 PDF，或把文件拖到这里';
+      showToast('网络错误，请稍后重试','error');
+    });
+}
+function importRowStatus(row){
+  var website=String((row&&row.website)||'').trim();
+  if(row&&row.duplicate) return '重复';
+  if(!website) return '待补官网';
+  if(row&&row.inferred) return '待确认官网';
+  return '可导入';
+}
+function renderImportPreview(){
+  var box=document.getElementById('import-preview');
+  var confirmBtn=document.getElementById('import-confirm-btn');
+  if(!box) return;
+  if(!importPreviewRows.length){
+    box.innerHTML='<div class="empty-state" style="padding:18px"><div class="es-title">上传后会先出预览，确认前不会写入信号库</div></div>';
+    if(confirmBtn) confirmBtn.disabled=true;
+    return;
+  }
+  if(confirmBtn) confirmBtn.disabled=false;
+  var fields=['company','website','region','email','phone','linkedin','decision_maker'];
+  var labels=['公司名','官网','地区','邮箱','电话','LinkedIn','决策人'];
+  var html='<div class="import-table-wrap"><table class="import-table"><thead><tr>';
+  labels.forEach(function(label){ html+='<th>'+label+'</th>'; });
+  html+='<th>状态</th><th></th></tr></thead><tbody>';
+  importPreviewRows.forEach(function(row, index){
+    var status=importRowStatus(row);
+    var cls=status==='重复'?'is-dup':(status==='待补官网'||status==='待确认官网'?'is-wait':'is-ok');
+    html+='<tr>';
+    fields.forEach(function(key){
+      html+='<td><input data-import-i="'+index+'" data-import-k="'+key+'" value="'+esc(row[key]||'')+'"></td>';
+    });
+    html+='<td class="import-status '+cls+'">'+esc(status)+(row.duplicate&&row.claimer?(' · 认领人 '+esc(row.claimer)):(row.duplicate?' · 当前无人认领':''))+'</td>';
+    html+='<td><button type="button" class="btn btn-outline btn-sm" onclick="removeImportRow('+index+')">去掉</button></td>';
+    html+='</tr>';
+  });
+  html+='</tbody></table></div>';
+  box.innerHTML=html;
+  box.querySelectorAll('input[data-import-i]').forEach(function(input){
+    input.onchange=function(){
+      var i=+input.getAttribute('data-import-i');
+      var key=input.getAttribute('data-import-k');
+      if(!importPreviewRows[i]) return;
+      importPreviewRows[i][key]=input.value;
+      if(key==='website'){
+        importPreviewRows[i].inferred=false;
+        importPreviewRows[i].duplicate=false;
+        importPreviewRows[i].need_website=!String(input.value||'').trim();
+      }
+      renderImportPreview();
+    };
+  });
+}
+function removeImportRow(index){
+  importPreviewRows.splice(index,1);
+  renderImportPreview();
+}
+function confirmImportRows(){
+  if(!importPreviewRows.length){ showToast('没有可确认的行','error'); return; }
+  var btn=document.getElementById('import-confirm-btn');
+  if(btn){ btn.disabled=true; btn.textContent='正在写入…'; }
+  fetch('/api/leads/import/confirm',{
+    method:'POST',
+    headers:Object.assign({'Content-Type':'application/json'}, authHeaders()),
+    body:JSON.stringify({rows:importPreviewRows})
+  }).then(function(r){return r.json().then(function(d){return {status:r.status,data:d||{}};});})
+    .then(function(res){
+      if(btn){ btn.disabled=false; btn.textContent='确认导入'; }
+      if(res.status!==200||!(res.data&&res.data.ok)){
+        showToast((res.data&&res.data.message)||'导入失败','error');
+        return;
+      }
+      showToast(res.data.message||('已写入 '+res.data.written+' 条'),'success');
+      closeImportModal();
+      loadPublicPool(true,0);
+      if(document.getElementById('all-leads-card')) loadAllLeads();
+    })
+    .catch(function(){
+      if(btn){ btn.disabled=false; btn.textContent='确认导入'; }
+      showToast('网络错误，请稍后重试','error');
+    });
 }
 function mountAdminSearchCard(){
   if(document.getElementById('search-new-btn')) return;
@@ -6120,9 +6331,11 @@ function mountAdminSearchCard(){
     +'<div class="pool-market-panel" id="search-market-picks"></div>'
     +'</div>'
     +'<button class="btn btn-primary btn-sm" id="search-new-btn" onclick="searchNewLeads()">全网搜索</button>'
+    +'<button class="btn btn-outline btn-sm" id="import-leads-btn" onclick="openImportModal()">批量导入</button>'
     +'<button class="btn btn-outline btn-sm" id="reset-search-btn" onclick="resetSearchState()">重置</button>';
   bindSearchMarketOutside();
   loadSearchMarkets();
+  mountImportButton();
 }
 function bindSearchMarketOutside(){
   if(window._searchMarketOutsideBound) return;
@@ -6548,6 +6761,20 @@ function sendCustomerEmail(){
 }
 
 </script>
+<div id="import-overlay" class="import-overlay" onclick="if(event.target===this)closeImportModal()">
+  <div class="import-box" role="dialog" aria-modal="true" aria-label="批量导入">
+    <div class="cd-modal-header"><div class="cd-modal-title">批量导入</div><button type="button" class="cd-modal-close" onclick="closeImportModal()">×</button></div>
+    <div class="cd-modal-body">
+      <div id="import-drop" class="import-drop">点击选择 Excel、Word 或 PDF，或把文件拖到这里</div>
+      <input id="import-file" type="file" accept=".xlsx,.docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.wordprocessingml.document" style="display:none">
+      <div id="import-preview" style="margin-top:14px"></div>
+    </div>
+    <div class="cd-modal-footer">
+      <button type="button" class="btn btn-outline btn-sm" onclick="closeImportModal()">取消</button>
+      <button type="button" class="btn btn-primary btn-sm" id="import-confirm-btn" onclick="confirmImportRows()" disabled>确认导入</button>
+    </div>
+  </div>
+</div>
 <div id="mc-drawer-mask" class="mc-drawer-mask" onclick="closeMcDrawer()"></div>
 <aside id="mc-drawer" class="mc-drawer" aria-label="客户详情">
   <div class="mc-drawer-hd"><div class="mc-drawer-name"><h3 id="mc-drawer-title">客户</h3></div><button type="button" class="btn btn-outline btn-sm" onclick="closeMcDrawer()">关闭</button></div>
