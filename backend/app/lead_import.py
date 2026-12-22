@@ -118,9 +118,57 @@ def rows_from_table(table):
     mapped = sum(1 for key in keys if key)
     rows = []
     if mapped >= 2 or (mapped == 1 and "company" in keys):
+        # 同一字段被多列命中时的择列规则：
+        # 精确匹配的列 > 包含匹配的列 > 更靠左的列。
+        # 例：「客户来源」「公司名称」「代理商公司地址」都命中 company 时，
+        # 取精确命中的「公司名称」列，避免「客户来源」的值（linkedin/展会）被当公司名。
+        exact_keys = []
+        for cell in grid[0]:
+            text = normalize_header(cell)
+            exact = ""
+            if text:
+                for key, aliases in _HEADER_ALIASES.items():
+                    for alias in aliases:
+                        if text == alias.casefold():
+                            exact = key
+                            break
+                    if exact:
+                        break
+            exact_keys.append(exact)
+
+        def pick_column(key, idx):
+            # 该字段已被前面的列占用时，判断当前列是否更该拥有这个字段
+            if key not in assigned:
+                return True
+            # 已有精确列，当前是包含列 → 不覆盖
+            if assigned[key][1] == "exact" and exact_keys[idx] != key:
+                return False
+            # 已有包含列，当前是精确列 → 覆盖
+            if assigned[key][1] == "contains" and exact_keys[idx] == key:
+                return True
+            return False
+
+        assigned = {}   # key -> (col_index, match_type)
+        deduped_keys = [""] * len(keys)
+        for index, key in enumerate(keys):
+            if not key:
+                continue
+            mtype = "exact" if exact_keys[index] == key else "contains"
+            if key not in assigned:
+                assigned[key] = (index, mtype)
+                deduped_keys[index] = key
+            else:
+                # 出现更强的匹配（精确）时替换已分配的包含匹配列
+                if mtype == "exact" and assigned[key][1] == "contains":
+                    old_idx = assigned[key][0]
+                    deduped_keys[old_idx] = ""
+                    assigned[key] = (index, mtype)
+                    deduped_keys[index] = key
+                # 同强度不覆盖（保留更靠左的列）
+
         for line in grid[1:]:
             item = empty_row()
-            for index, key in enumerate(keys):
+            for index, key in enumerate(deduped_keys):
                 if not key or index >= len(line):
                     continue
                 item[key] = line[index]
