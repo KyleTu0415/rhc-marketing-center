@@ -8737,6 +8737,30 @@ def _judge_progress_end(run, total=None):
             _judge_progress["status"] = "done"
 
 
+@app.post("/api/leads/judge/rejudge")
+async def api_leads_judge_rejudge(request: Request):
+    """刷新时补判：把判型结果为空的线索交给后台重新判型。管理员以上角色。"""
+    import threading as _th
+    token = _get_token_from_request(request)
+    user_info = _verify_token(token) if token else None
+    if not user_info:
+        return JSONResponse({"ok": False, "message": "未登录或登录已过期"}, status_code=401)
+    if canonical_role(user_info.get("role")) not in ("sysadmin", "admin"):
+        return JSONResponse({"ok": False, "message": "需要管理员权限"}, status_code=403)
+    try:
+        leads = _fetch_leads()
+    except Exception as exc:
+        return JSONResponse({"ok": False, "message": f"读取线索库失败：{exc}"}, status_code=502)
+    pending = [
+        rec for rec in leads
+        if not str(rec.get("判型结果") or "").strip()
+        and str(rec.get("record_id") or rec.get("_record_id") or "").strip()
+    ]
+    if not pending:
+        return {"ok": True, "rejudged": 0, "message": "没有待补判的信号"}
+    _start_judge_background(pending)
+    return {"ok": True, "rejudged": len(pending), "message": f"开始补判 {len(pending)} 条"}
+
 @app.get("/api/leads/judge/status")
 async def api_leads_judge_status(request: Request):
     """前端轮询：批量导入后后台判型的实时进度。"""

@@ -6464,9 +6464,22 @@ function refreshSignalLibrary(){
   poolEpoch++;
   loadPublicPool(true,0,{keepVisible:true});
   if(typeof loadAllLeads==='function'&&document.getElementById('all-leads-card')) loadAllLeads();
+  autoRejudgePending();
   setTimeout(function(){
     if(btn){btn.disabled=false;btn.textContent='刷新';}
   },1500);
+}
+function autoRejudgePending(){
+  if(!(currentUser&&(currentUser.role==='sysadmin'||currentUser.role==='admin'))) return;
+  fetch('/api/leads/judge/rejudge',{method:'POST',headers:authHeaders()})
+  .then(function(r){return r.json().then(function(d){return {status:r.status,data:d||{}};});})
+  .then(function(res){
+    var d=res.data||{};
+    if(res.status===200&&d.ok&&d.rejudged>0){
+      startJudgePoll();
+    }
+  })
+  .catch(function(){ /* 静默：补判失败不影响刷新 */ });
 }
 function confirmImportRows(){
   if(!importPreviewRows.length){ showToast('没有可确认的行','error'); return; }
