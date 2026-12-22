@@ -7958,12 +7958,20 @@ def _judge_engine(market_code=None):
     return worker
 
 
-def _lead_site_url(rec: dict) -> str:
+def _lead_site_urls(rec: dict) -> list:
+    """官网字段可能一格多个网址（分号/换行分隔），全部拆出。"""
     for key in ("官网", "website", "搜索来源", "url"):
         value = str(rec.get(key) or "").strip()
-        if value:
-            return value
-    return ""
+        if not value:
+            continue
+        urls = [u.strip() for u in re.split(r"[;\n]+", value) if u.strip()]
+        return urls
+    return []
+
+
+def _lead_site_url(rec: dict) -> str:
+    urls = _lead_site_urls(rec)
+    return urls[0] if urls else ""
 
 
 def _home_url(url: str) -> str:
@@ -8576,9 +8584,28 @@ def _judge_one_lead(rec: dict, judge):
     current_site = _record_stored_site(rec)
     company_fix = ""
     try:
-        home = _home_url(_lead_site_url(rec))
+        site_urls = _lead_site_urls(rec)
+        home = ""
+        html = ""
+        cert_bypassed = False
+        fetch_error = ""
+        for site in site_urls:
+            candidate = _home_url(site)
+            if not candidate:
+                continue
+            try:
+                page_html, page_cert = _judge_http_get(candidate)
+                if (page_html or "").strip():
+                    home = candidate
+                    html = page_html
+                    cert_bypassed = page_cert
+                    break
+            except Exception as site_exc:
+                fetch_error = str(site_exc)
+                continue
+            fetch_error = "页面为空"
         if not home:
-            raise RuntimeError("没有官网地址")
+            raise RuntimeError("官网抓取失败：没有可访问的官网地址" + (("：" + fetch_error) if fetch_error else ""))
         domain = _judge_domain(home)
         from app.judge.judge_v30 import is_china_manufacturer_host
         if domain and is_china_manufacturer_host(domain):
@@ -8594,9 +8621,7 @@ def _judge_one_lead(rec: dict, judge):
             _write_judge_fields(record_id, "不相关", "非目标站点", "命中非目标名单", home, current_site, company_fix)
             _apply_judge_role_exclusion(record_id, home, "非目标站点")
             return
-        html, cert_bypassed = _judge_http_get(home)
-        if not (html or "").strip():
-            raise RuntimeError("页面为空")
+
         email_state = "unknown"
         try:
             email_state = _save_judge_side_email(record_id, rec, html)
@@ -10538,7 +10563,13 @@ async def api_leads_import_confirm(req: ImportConfirmRequest, request: Request):
     seen_domains = set()
     for raw in req.rows or []:
         row = normalize_row(raw)
-        website = normalize_website(row.get("website"))
+        raw_website = str(row.get("website") or "").strip()
+        # 一格多个官网（分号/换行分隔）：拆开取第一个入库，其余存跟进备注不丢数据
+        site_list = [u.strip() for u in re.split(r"[;\n]+", raw_website) if u.strip()]
+        extra_sites = site_list[1:] if len(site_list) > 1 else []
+        website = normalize_website(site_list[0] if site_list else "")
+        if extra_sites:
+            row["website"] = website
         if not website or not _real_website(website) or _import_host_blocked(website):
             skipped.append({"company": row.get("company"), "reason": "待补官网"})
             continue
@@ -10553,6 +10584,9 @@ async def api_leads_import_confirm(req: ImportConfirmRequest, request: Request):
             continue
         if domain:
             seen_domains.add(domain)
+        remark_extra = ""
+        if extra_sites:
+            remark_extra = "其他官网：" + "；".join(normalize_website(s) for s in extra_sites)
         fields = {
             "线索标题": "%s（%s）" % (row.get("company") or website, row.get("region") or ""),
             "商机类型": "渠道动态",
@@ -10567,7 +10601,7 @@ async def api_leads_import_confirm(req: ImportConfirmRequest, request: Request):
             "认领时间": "",
             "状态": "跟进中",
             "联系邮箱": row.get("email") or "",
-            "跟进备注": "",
+            "跟进备注": remark_extra,
             "邮箱来源": "文件导入" if row.get("email") else "",
             "补搜状态": "未补搜",
             "官网": website,
