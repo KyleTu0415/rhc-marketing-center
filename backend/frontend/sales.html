@@ -81,6 +81,8 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 .import-box{background:#fff;border-radius:12px;width:min(1080px,100%);max-height:90vh;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.25)}
 .import-drop{border:1.5px dashed #d1d5db;border-radius:10px;padding:28px 16px;text-align:center;background:#fafafa;cursor:pointer}
 .import-drop.is-over{border-color:var(--color-primary);background:var(--color-primary-xlight)}
+@keyframes importSpin{to{transform:rotate(360deg)}}
+@keyframes importSlide{to{left:100%}}
 .import-table-wrap{overflow:auto;max-height:52vh;border:1px solid var(--color-border);border-radius:8px}
 .import-table{width:100%;border-collapse:collapse;font-size:12px}
 .import-table th,.import-table td{border-bottom:1px solid var(--color-border-light);padding:6px;vertical-align:top}
@@ -6246,6 +6248,7 @@ function openImportModal(){
   if(input) input.value='';
 }
 function closeImportModal(){
+  stopImportTimers();
   var overlay=document.getElementById('import-overlay');
   if(overlay) overlay.classList.remove('show');
 }
@@ -6265,25 +6268,101 @@ function bindImportDrop(){
   };
   if(input) input.onchange=function(){ if(input.files&&input.files[0]) uploadImportFile(input.files[0]); };
 }
-function uploadImportFile(file){
+var importPollTimer=null;
+var importElapsedTimer=null;
+var importElapsedSecs=0;
+var importDropDefault='点击选择 Excel、Word 或 PDF，或把文件拖到这里';
+
+function stopImportTimers(){
+  if(importPollTimer){clearInterval(importPollTimer);importPollTimer=null;}
+  if(importElapsedTimer){clearInterval(importElapsedTimer);importElapsedTimer=null;}
+}
+
+function resetImportDrop(){
+  stopImportTimers();
   var drop=document.getElementById('import-drop');
-  if(drop) drop.textContent='正在识别 '+file.name+' …';
+  if(drop) drop.textContent=importDropDefault;
+}
+
+function importElapsedText(){
+  return '已等待 '+importElapsedSecs+' 秒 · 表格越大、缺官网行越多耗时越长，请勿关闭页面';
+}
+
+function importSpinnerHtml(){
+  return '<span style="display:inline-block;width:14px;height:14px;border:2px solid #e5e7eb;border-top-color:var(--color-primary);border-radius:50%;vertical-align:-2px;margin-right:8px;animation:importSpin 1s infinite linear"></span>';
+}
+
+function renderImportProgress(fileName,data){
+  var drop=document.getElementById('import-drop');
+  if(!drop) return;
+  var detail=(data&&data.detail)||'正在排队';
+  var infer=(data&&data.phase==='infer'&&data.total>0);
+  var pct=infer?Math.min(100,Math.round((data.done||0)*100/data.total)):0;
+  var bar;
+  if(infer){
+    bar='<div style="margin:12px auto 0;width:72%;max-width:340px;height:8px;border-radius:4px;background:#e5e7eb;overflow:hidden"><div style="height:100%;width:'+pct+'%;background:var(--color-primary);transition:width .5s"></div></div>'
+      +'<div style="font-size:11px;color:#9ca3af;margin-top:4px">'+pct+'% · '+esc(String((data.done||0)))+'/'+esc(String(data.total))+' 行</div>';
+  }else{
+    bar='<div style="margin:12px auto 0;width:72%;max-width:340px;height:8px;border-radius:4px;background:#e5e7eb;overflow:hidden;position:relative"><div style="position:absolute;top:0;left:-30%;height:100%;width:30%;background:var(--color-primary);animation:importSlide 1.2s infinite linear"></div></div>';
+  }
+  drop.innerHTML=
+    '<div style="font-size:13px;color:#374151">'+importSpinnerHtml()+'<b style="word-break:break-all">'+esc(fileName)+'</b></div>'
+    +'<div style="font-size:12px;color:#6b7280;margin-top:6px">'+esc(detail)+'</div>'
+    +bar
+    +'<div id="import-elapsed" style="font-size:11px;color:#9ca3af;margin-top:8px">'+importElapsedText()+'</div>';
+}
+
+function refreshImportElapsedLabel(){
+  var el=document.getElementById('import-elapsed');
+  if(el) el.textContent=importElapsedText();
+}
+
+function pollImportTask(taskId,fileName){
+  fetch('/api/leads/import/preview/status?task_id='+encodeURIComponent(taskId),{headers:authHeaders()})
+    .then(function(r){return r.json().then(function(d){return {status:r.status,data:d||{}};});})
+    .then(function(res){
+      var data=res.data||{};
+      if(res.status===404){
+        resetImportDrop();
+        showToast(data.message||'识别任务已过期，请重新上传','error');
+        return;
+      }
+      if(data.status==='running'){renderImportProgress(fileName,data);return;}
+      stopImportTimers();
+      if(data.status==='error'){
+        resetImportDrop();
+        showToast(data.message||'识别失败','error');
+        return;
+      }
+      importPreviewRows=Array.isArray(data.items)?data.items:[];
+      var drop=document.getElementById('import-drop');
+      if(drop) drop.textContent='已识别 '+fileName+'，可改内容或去掉不要的行';
+      renderImportPreview();
+    })
+    .catch(function(){/* 单次轮询失败不打断，下一次继续 */});
+}
+
+function uploadImportFile(file){
+  stopImportTimers();
+  importElapsedSecs=0;
+  renderImportProgress(file.name,{phase:'upload',detail:'正在上传并创建识别任务'});
   var body=new FormData();
   body.append('file', file);
-  fetch('/api/leads/import/preview',{method:'POST',headers:authHeaders(),body:body})
+  fetch('/api/leads/import/preview/start',{method:'POST',headers:authHeaders(),body:body})
     .then(function(r){return r.json().then(function(d){return {status:r.status,data:d||{}};});})
     .then(function(res){
       if(res.status!==200||!(res.data&&res.data.ok)){
-        if(drop) drop.textContent='点击选择 Excel、Word 或 PDF，或把文件拖到这里';
+        resetImportDrop();
         showToast((res.data&&res.data.message)||'识别失败','error');
         return;
       }
-      importPreviewRows=Array.isArray(res.data.items)?res.data.items:[];
-      if(drop) drop.textContent='已识别 '+file.name+'，可改内容或去掉不要的行';
-      renderImportPreview();
+      var taskId=res.data.task_id;
+      renderImportProgress(file.name,{phase:'queued',detail:'正在排队'});
+      importElapsedTimer=setInterval(function(){importElapsedSecs+=1;refreshImportElapsedLabel();},1000);
+      importPollTimer=setInterval(function(){pollImportTask(taskId,file.name);},2000);
     })
     .catch(function(){
-      if(drop) drop.textContent='点击选择 Excel、Word 或 PDF，或把文件拖到这里';
+      resetImportDrop();
       showToast('网络错误，请稍后重试','error');
     });
 }

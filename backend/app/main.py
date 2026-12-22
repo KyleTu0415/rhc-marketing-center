@@ -2,6 +2,7 @@
 RHC Marketing Assistant - Main Application
 """
 import json
+import uuid
 import hmac
 import hashlib
 import base64
@@ -10289,6 +10290,135 @@ class ImportConfirmRequest(BaseModel):
 
 class AssignClaimerRequest(BaseModel):
     username: str = ""
+
+
+_import_tasks = {}
+_import_tasks_lock = threading.Lock()
+_IMPORT_TASK_TTL = 1800
+_IMPORT_TASK_MAX_RUNNING = 4
+
+
+def _prune_import_tasks_locked():
+    now = time.time()
+    for tid in list(_import_tasks.keys()):
+        if _import_tasks[tid]["ts"] and now - _import_tasks[tid]["ts"] > _IMPORT_TASK_TTL:
+            _import_tasks.pop(tid, None)
+
+
+def _import_task_public(state):
+    """任务状态的对外视图：running 只给进度，done 给结果，error 给原因。"""
+    view = {
+        "ok": True,
+        "status": state["status"],
+        "phase": state["phase"],
+        "detail": state["detail"],
+        "done": state["done"],
+        "total": state["total"],
+        "found": state["found"],
+        "filename": state["filename"],
+    }
+    if state["status"] == "done":
+        view["items"] = state["items"]
+    elif state["status"] == "error":
+        view["message"] = state["error"]
+    return view
+
+
+def _run_import_preview_task(task_id, filename, data):
+    """后台执行预览识别，把进度实时写进任务状态，供轮询接口读取。"""
+    from app.lead_import import extract_file_text, extract_prompt, parse_import_file, rows_from_llm_json
+    state = _import_tasks.get(task_id)
+    if state is None:
+        return
+    try:
+        state["phase"] = "parse"
+        state["detail"] = "正在解析表格内容"
+        rows = parse_import_file(filename, data)
+        lower = (filename or "").lower()
+        if lower.endswith((".docx", ".pdf")):
+            state["detail"] = "正在识别文档内容"
+            text = extract_file_text(filename, data)
+            llm_rows = rows_from_llm_json(_import_llm_text(extract_prompt(text))) if text else []
+            if llm_rows:
+                rows = llm_rows
+        if not rows:
+            raise ValueError("没有识别到客户信息")
+        state["total"] = len(rows)
+        state["phase"] = "library"
+        # 查重走 30 秒缓存，不再每次全库强刷；确认导入时仍会强制核对
+        leads = _fetch_leads()
+        state["detail"] = "正在比对线索库（%d 家客户）" % len(leads)
+        existing = _existing_lead_by_domain(leads)
+        state["phase"] = "infer"
+        preview = []
+        for index, row in enumerate(rows):
+            state["done"] = index
+            website = str((row or {}).get("website") or "").strip()
+            if website:
+                state["detail"] = "正在核对客户 %d/%d" % (index + 1, len(rows))
+            else:
+                state["detail"] = "正在为缺官网客户搜索官网 %d/%d · 已找到 %d 家" % (
+                    index + 1, len(rows), state["found"])
+            item = _preview_import_row(row, existing)
+            if item.get("inferred"):
+                state["found"] += 1
+            preview.append(item)
+        state["done"] = len(rows)
+        state["items"] = preview
+        state["phase"] = "done"
+        state["detail"] = "识别完成"
+        state["status"] = "done"
+    except Exception as exc:
+        print(f"[import] 后台识别失败 {task_id}: {exc}")
+        state["phase"] = "error"
+        state["error"] = str(exc) or "识别失败"
+        state["status"] = "error"
+
+
+@app.post("/api/leads/import/preview/start")
+async def api_import_preview_start(request: Request, file: UploadFile = File(...)):
+    """创建后台识别任务并立即返回任务号；进度走 status 轮询。"""
+    token = _get_token_from_request(request)
+    user_info = _verify_token(token) if token else None
+    if not user_info:
+        return JSONResponse({"ok": False, "message": "未登录或登录已过期"}, status_code=401)
+    if not _can_batch_import(user_info):
+        return JSONResponse({"ok": False, "message": "观察者不能导入"}, status_code=403)
+    username = str(user_info.get("username") or "").strip()
+    filename = file.filename or ""
+    data = await file.read()
+    with _import_tasks_lock:
+        _prune_import_tasks_locked()
+        running = [t for t in _import_tasks.values() if t["status"] == "running"]
+        for t in running:
+            if t["user"] == username:
+                return JSONResponse({"ok": False, "message": "上一份文件还在识别中，请等它完成后再上传"}, status_code=400)
+        if len(running) >= _IMPORT_TASK_MAX_RUNNING:
+            return JSONResponse({"ok": False, "message": "系统正在处理其他识别任务，请稍后再试"}, status_code=429)
+        task_id = uuid.uuid4().hex
+        _import_tasks[task_id] = {
+            "task_id": task_id, "user": username, "filename": filename,
+            "status": "running", "phase": "queued", "detail": "正在排队",
+            "done": 0, "total": 0, "found": 0, "items": None, "error": "",
+            "ts": time.time(),
+        }
+    threading.Thread(target=_run_import_preview_task, args=(task_id, filename, data), daemon=True).start()
+    return {"ok": True, "task_id": task_id, "filename": filename}
+
+
+@app.get("/api/leads/import/preview/status")
+async def api_import_preview_status(request: Request, task_id: str = ""):
+    """轮询识别任务进度。只允许任务创建者查询。"""
+    token = _get_token_from_request(request)
+    user_info = _verify_token(token) if token else None
+    if not user_info:
+        return JSONResponse({"ok": False, "message": "未登录或登录已过期"}, status_code=401)
+    username = str(user_info.get("username") or "").strip()
+    task_id = (task_id or "").strip()
+    state = _import_tasks.get(task_id)
+    if not state or state["user"] != username:
+        return JSONResponse({"ok": False, "message": "任务不存在或已过期"}, status_code=404)
+    return _import_task_public(state)
 
 
 @app.post("/api/leads/import/preview")
