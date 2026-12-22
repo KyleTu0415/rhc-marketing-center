@@ -15,7 +15,7 @@ MAX_IMPORT_ROWS = 200
 MAX_IMPORT_BYTES = 8 * 1024 * 1024
 
 _HEADER_ALIASES = {
-    "company": ("公司名", "公司", "公司/机构", "机构", "客户", "客户名称", "企业", "企业名称",
+    "company": ("公司名", "公司名称", "公司", "公司/机构", "机构", "客户", "客户名称", "企业", "企业名称",
                 "company", "company name", "organization", "organisation", "name"),
     "website": ("官网", "网站", "网址", "公司官网", "website", "web", "url", "site", "homepage"),
     "region": ("地区", "国家", "市场", "区域", "region", "country", "market", "location"),
@@ -53,11 +53,22 @@ def header_key(value):
     text = normalize_header(value)
     if not text:
         return ""
+    # 1) 精确匹配白名单表头
     for key, aliases in _HEADER_ALIASES.items():
         for alias in aliases:
             if text == alias.casefold():
                 return key
-    return ""
+    # 2) 包含匹配：表头里含关键词就算该字段（吃下「代理商公司名称」「客户官网」「联系邮箱」等写法）。
+    #    冲突时取最长命中（「客户官网链接」官网 2 字 vs 客户 2 字时，选命中更具体的字段），
+    #    同长时按字段优先级：网站/邮箱/电话/领英/地区优先于公司，避免「客户」这类短词抢走长表头。
+    _FIELD_PRIORITY = ["website", "email", "phone", "linkedin", "region", "decision_maker", "company"]
+    best = ("", 0)  # (key, hit_len)
+    for key in _FIELD_PRIORITY:
+        for alias in _HEADER_ALIASES[key]:
+            a = alias.casefold()
+            if a in text and len(a) > best[1]:
+                best = (key, len(a))
+    return best[0]
 
 
 def clean_cell(value):
