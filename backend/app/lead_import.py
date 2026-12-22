@@ -148,6 +148,16 @@ def rows_from_table(table):
                 return True
             return False
 
+        def alias_rank(key, idx):
+            """该列命中 key 时所用别名在白名单中的序位，越小越标准。"""
+            text = normalize_header(grid[0][idx]) if idx < len(grid[0]) else ""
+            aliases = _HEADER_ALIASES.get(key, ())
+            if text:
+                for rank, alias in enumerate(aliases):
+                    if text == alias.casefold():
+                        return rank
+            return len(aliases)
+
         assigned = {}   # key -> (col_index, match_type)
         deduped_keys = [""] * len(keys)
         for index, key in enumerate(keys):
@@ -158,13 +168,20 @@ def rows_from_table(table):
                 assigned[key] = (index, mtype)
                 deduped_keys[index] = key
             else:
-                # 出现更强的匹配（精确）时替换已分配的包含匹配列
-                if mtype == "exact" and assigned[key][1] == "contains":
-                    old_idx = assigned[key][0]
+                old_idx, old_type = assigned[key]
+                # 精确列替换包含列
+                if mtype == "exact" and old_type == "contains":
                     deduped_keys[old_idx] = ""
                     assigned[key] = (index, mtype)
                     deduped_keys[index] = key
-                # 同强度不覆盖（保留更靠左的列）
+                # 同为精确时按别名序位裁决：更标准的词优先。
+                # 例：「区域」和「国家」都精确命中 region 时，取「国家」列
+                elif mtype == "exact" and old_type == "exact" \
+                        and alias_rank(key, index) < alias_rank(key, old_idx):
+                    deduped_keys[old_idx] = ""
+                    assigned[key] = (index, mtype)
+                    deduped_keys[index] = key
+                # 其余情况不覆盖
 
         for line in grid[1:]:
             item = empty_row()
