@@ -96,7 +96,8 @@ def main():
     check("source-filter", "信号来源" in sales and "文件导入" in sales and "全网搜索" in sales)
     check("pool-time-filter-removed", "今日新入池" not in sales and "seg('入池时间'" not in sales)
     check("week-history-kept", "本周新增" in sales and "历史信号" in sales)
-    check("assign-button", "分配认领人" in sales)
+    check("signal-assign-header", "信号分配" in sales)
+    check("assign-button-removed", "分配认领人" not in sales)
     print("ALL PASS")
 
 

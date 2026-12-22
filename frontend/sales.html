@@ -566,24 +566,34 @@ function showAntibotGuide(opts){
 .all-leads-count{font-size:12px;color:var(--color-text-secondary);padding:0 0 10px}
 #all-leads-list .mc-table{table-layout:fixed}
 #all-leads-list .mc-table th{text-align:center}
-#all-leads-list col.all-leads-company{width:200px}
-#all-leads-list col.all-leads-verdict{width:112px}
+#all-leads-list col.all-leads-company{width:168px}
+#all-leads-list col.all-leads-verdict{width:96px}
+#all-leads-list col.all-leads-role{width:148px}
 #all-leads-list col.all-leads-region{width:120px}
-#all-leads-list col.all-leads-site{width:200px}
+#all-leads-list col.all-leads-site{width:168px}
 #all-leads-list col.all-leads-claimer{width:120px}
 #all-leads-list col.all-leads-claimed{width:116px}
 #all-leads-list col.all-leads-pool{width:116px}
-#all-leads-list col.all-leads-assign{width:168px}
+#all-leads-list col.all-leads-assign{width:128px}
+#all-leads-list .mc-table th{white-space:nowrap}
 #all-leads-list td.all-leads-verdict,
 #all-leads-list td.all-leads-role,
 #all-leads-list td.all-leads-region,
 #all-leads-list td.all-leads-claimer,
 #all-leads-list td.all-leads-claimed,
 #all-leads-list td.all-leads-pool{text-align:center}
-#all-leads-list td.all-leads-verdict{white-space:nowrap}
+#all-leads-list td.all-leads-company,
+#all-leads-list td.all-leads-verdict,
+#all-leads-list td.all-leads-role,
+#all-leads-list td.all-leads-site,
+#all-leads-list td.all-leads-region,
+#all-leads-list td.all-leads-claimer,
+#all-leads-list td.all-leads-claimed,
+#all-leads-list td.all-leads-pool{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #all-leads-list td.all-leads-company,
 #all-leads-list td.all-leads-site{text-align:left}
-#all-leads-list td.all-leads-site{overflow:hidden}
+#all-leads-list td.all-leads-company .mc-ellipsis{max-width:100%}
+#all-leads-list .mc-role-tag{white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 #all-leads-list .mc-table a.all-leads-host{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #all-leads-list .mc-table tbody tr{cursor:default}
 .mc-table-scroll{max-height:calc(100vh - 240px);overflow:auto}
@@ -6047,8 +6057,45 @@ function allLeadsAssignHtml(ld){
   var opts='<option value="">选择销售</option>'+assignSalesOptions.map(function(s){
     return '<option value="'+esc(s.username)+'">'+esc(s.name||s.username)+'</option>';
   }).join('');
-  return '<select data-assign-id="'+esc(id)+'" style="max-width:110px;height:28px">'+opts+'</select> '+
-    '<button type="button" class="btn btn-outline btn-sm" onclick="assignLeadClaimer(\''+esc(id)+'\',this)">分配认领人</button>';
+  return '<select data-assign-id="'+esc(id)+'" onchange="onAllLeadsAssignChange(this)" style="max-width:120px;height:28px">'+opts+'</select>';
+}
+function allLeadsCurrentClaimer(recordId){
+  var current='';
+  (allLeadsRows||[]).forEach(function(ld){
+    if(String(ld.record_id||'')===String(recordId)) current=String(normalizeLead(ld).claimer||'').trim();
+  });
+  return current;
+}
+function allLeadsSalesLabel(username){
+  var label=String(username||'');
+  (assignSalesOptions||[]).forEach(function(s){
+    if(String(s.username||'')===String(username||'')) label=String(s.name||s.username||username);
+  });
+  return label;
+}
+function allLeadsSameClaimer(current, username){
+  var cur=String(current||'').trim();
+  if(!cur) return false;
+  var name=allLeadsSalesLabel(username);
+  return cur===name || cur===String(username||'').trim();
+}
+function onAllLeadsAssignChange(sel){
+  var recordId=sel?String(sel.getAttribute('data-assign-id')||''):'';
+  var username=sel?String(sel.value||''):'';
+  if(!recordId||!username){ if(sel) sel.value=''; return; }
+  var current=allLeadsCurrentClaimer(recordId);
+  if(allLeadsSameClaimer(current, username)){
+    sel.value='';
+    return;
+  }
+  if(current){
+    var ok=confirm('这条客户目前由「'+current+'」认领，确认改分给「'+allLeadsSalesLabel(username)+'」？跟进备注、联系方式和发信记录会留在这条客户资料上。');
+    if(!ok){
+      sel.value='';
+      return;
+    }
+  }
+  assignLeadClaimer(recordId, username, sel);
 }
 function loadAssignSales(){
   if(!(currentUser&&(currentUser.role==='sysadmin'||currentUser.role==='admin'))) return;
@@ -6062,15 +6109,8 @@ function loadAssignSales(){
     })
     .catch(function(){});
 }
-function assignLeadClaimer(recordId, btn){
-  var box=btn&&btn.parentNode?btn.parentNode.querySelector('select[data-assign-id]'):null;
-  var username=box?String(box.value||''):'';
-  if(!username){ showToast('请选择销售','error'); return; }
-  var current='';
-  (allLeadsRows||[]).forEach(function(ld){
-    if(String(ld.record_id||'')===String(recordId)) current=String(normalizeLead(ld).claimer||'').trim();
-  });
-  if(current && !confirm('这条客户目前由「'+current+'」认领，确认改分给所选销售？跟进备注、联系方式和发信记录会留在这条客户资料上。')) return;
+function assignLeadClaimer(recordId, username, sel){
+  if(!username){ if(sel) sel.value=''; return; }
   fetch('/api/leads/'+encodeURIComponent(recordId)+'/assign',{
     method:'POST',
     headers:Object.assign({'Content-Type':'application/json'}, authHeaders()),
@@ -6078,6 +6118,7 @@ function assignLeadClaimer(recordId, btn){
   }).then(function(r){return r.json().then(function(d){return {status:r.status,data:d||{}};});})
     .then(function(res){
       if(res.status!==200||!(res.data&&res.data.ok)){
+        if(sel) sel.value='';
         showToast((res.data&&res.data.message)||'分配失败','error');
         return;
       }
@@ -6085,7 +6126,10 @@ function assignLeadClaimer(recordId, btn){
       loadAllLeads();
       loadPublicPool(true,0);
     })
-    .catch(function(){ showToast('网络错误，请稍后重试','error'); });
+    .catch(function(){
+      if(sel) sel.value='';
+      showToast('网络错误，请稍后重试','error');
+    });
 }
 function renderAllLeads(){
   var list=document.getElementById('all-leads-list');
@@ -6132,7 +6176,7 @@ function renderAllLeads(){
     '<col class="all-leads-company"><col class="all-leads-verdict"><col class="all-leads-role"><col class="all-leads-region">'+
     '<col class="all-leads-site"><col class="all-leads-claimer"><col class="all-leads-claimed"><col class="all-leads-pool"><col class="all-leads-assign">'+
     '</colgroup><thead><tr>'+
-    '<th>公司/机构</th><th>判型结果</th><th>判型角色</th><th>地区</th><th>官网链接</th><th>认领人</th><th>认领时间</th><th>入池时间</th><th>分配认领人</th>'+
+    '<th>公司/机构</th><th>判型结果</th><th>判型角色</th><th>地区</th><th>官网链接</th><th>认领人</th><th>认领时间</th><th>入池时间</th><th>信号分配</th>'+
     '</tr></thead><tbody>'+rows.map(rowHtml).join('')+'</tbody></table></div>'+
     '<div class="mc-cards">'+rows.map(cardHtml).join('')+'</div>';
 }
