@@ -85,6 +85,8 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 @keyframes importSlide{to{left:100%}}
 .import-table-wrap{overflow:auto;max-height:52vh;border:1px solid var(--color-border);border-radius:8px}
 .import-table{width:100%;border-collapse:collapse;font-size:12px}
+.import-remove-btn{width:26px;height:26px;border:1px solid #f3c2bd;border-radius:6px;background:#fef2f2;color:#dc2626;font-size:16px;line-height:1;cursor:pointer;font-family:inherit;padding:0;vertical-align:middle}
+.import-remove-btn:hover{background:#fee2e2;border-color:#fca5a5}
 .import-table th,.import-table td{border-bottom:1px solid var(--color-border-light);padding:6px;vertical-align:top}
 .import-table input{width:100%;min-width:88px;height:28px;padding:4px 6px;font-size:12px}
 .import-status{white-space:nowrap;font-size:12px}
@@ -6396,7 +6398,7 @@ function renderImportPreview(){
       html+='<td><input data-import-i="'+index+'" data-import-k="'+key+'" value="'+esc(row[key]||'')+'"></td>';
     });
     html+='<td class="import-status '+cls+'">'+esc(status)+(row.duplicate&&row.claimer?(' · 认领人 '+esc(row.claimer)):(row.duplicate?' · 当前无人认领':''))+'</td>';
-    html+='<td><button type="button" class="btn btn-outline btn-sm" onclick="removeImportRow('+index+')">去掉</button></td>';
+    html+='<td style="text-align:center"><button type="button" class="import-remove-btn" title="去掉此行" onclick="removeImportRow('+index+')">\u00d7</button></td>';
     html+='</tr>';
   });
   html+='</tbody></table></div>';
