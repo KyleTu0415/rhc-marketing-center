@@ -6443,7 +6443,9 @@ function startJudgePoll(){
       }else if(d.status==='done'){
         stopJudgePoll();
         setSearchProgressLine('判型完成：'+(d.total||0)+' 条已可筛选','done');
-        loadPublicPool(true,0);
+        publicPoolCache=null;
+        try{ localStorage.removeItem(POOL_LOCAL_KEY); }catch(e){}
+        loadPublicPool(true,0,{keepVisible:true});
         if(document.getElementById('all-leads-card')) loadAllLeads();
       }else if(d.status==='idle'){
         stopJudgePoll();
@@ -6453,6 +6455,18 @@ function startJudgePoll(){
     .catch(function(){ /* 单次轮询失败不打断 */ });
     if(waited>=maxWait){ stopJudgePoll(); setSearchProgressLine('判型仍在后台进行，可稍后手动刷新查看结果','done'); }
   }, interval);
+}
+function refreshSignalLibrary(){
+  var btn=document.getElementById('refresh-pool-btn');
+  if(btn){btn.disabled=true;btn.textContent='刷新中…';}
+  publicPoolCache=null;
+  try{ localStorage.removeItem(POOL_LOCAL_KEY); }catch(e){}
+  poolEpoch++;
+  loadPublicPool(true,0,{keepVisible:true});
+  if(typeof loadAllLeads==='function'&&document.getElementById('all-leads-card')) loadAllLeads();
+  setTimeout(function(){
+    if(btn){btn.disabled=false;btn.textContent='刷新';}
+  },1500);
 }
 function confirmImportRows(){
   if(!importPreviewRows.length){ showToast('没有可确认的行','error'); return; }
@@ -6490,7 +6504,7 @@ function mountAdminSearchCard(){
     +'</div>'
     +'<button class="btn btn-primary btn-sm" id="search-new-btn" onclick="searchNewLeads()">全网搜索</button>'
     +'<button class="btn btn-outline btn-sm" id="import-leads-btn" onclick="openImportModal()">批量导入</button>'
-    +'<button class="btn btn-outline btn-sm" id="reset-search-btn" onclick="resetSearchState()">重置</button>';
+    +'<button class="btn btn-outline btn-sm" id="refresh-pool-btn" onclick="refreshSignalLibrary()" title="刷新信号库">刷新</button>';
   bindSearchMarketOutside();
   loadSearchMarkets();
   mountImportButton();
