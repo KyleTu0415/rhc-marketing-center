@@ -8648,6 +8648,30 @@ def _judge_one_lead(rec: dict, judge):
         if str(rec.get("来源") or "").strip() != "文件导入":
             company_fix = _company_fix_for_site_name(
                 _stored_company_name(rec), home_page.get("site_name") or "")
+        # 搜索来源页是「这条线索为什么被捞回来」的证据页（往往是产品页/分类页），
+        # 比首页更有证据力。首页正文常是导航壳，设备词全在来源页里。
+        # 判型管线此前只抓首页+首页发现的产品链接，来源页本身被跳过，
+        # 造成西语/SPA 站首页稀薄时整条误判。这里补抓来源页（首页时自然跳过）。
+        for source_url in _lead_site_urls(rec):
+            if not source_url:
+                continue
+            from urllib.parse import urlparse as _urlparse
+            _pu = _urlparse(source_url)
+            if not (_pu.path or "").strip("/"):
+                # 来源本身就是首页（只有域名没有路径），首页已抓过
+                continue
+            try:
+                src_html, src_cert = _judge_http_get(source_url)
+                cert_bypassed = cert_bypassed or src_cert
+            except Exception as src_err:
+                print(f"[judge] 搜索来源页跳过 {source_url}: {type(src_err).__name__}")
+                continue
+            if not (src_html or "").strip():
+                continue
+            src_page = html_to_judge_page(src_html, source_url)
+            src_page["level"] = "product"
+            pages.append(src_page)
+            break
         for link in find_product_links(html, home, limit=4):
             try:
                 sub, sub_cert = _judge_http_get(link)
