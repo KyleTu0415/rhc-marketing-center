@@ -196,6 +196,11 @@ def prepare_product_edit(user_info, payload, filename="", size=0):
             "screen": "屏幕",
             "driving_mechanism": "驱动方式",
             "certifications": "认证",
+            "ventilation_modes": "通气模式",
+            "monitoring_params": "监测参数",
+            "species": "适用动物",
+            "application_scenarios": "应用场景",
+            "tech_specs": "电气参数",
         }[key])
     if not fields["product_name_cn"]:
         raise KnowledgeError("请填写产品名称", 400)
@@ -224,6 +229,11 @@ def prepare_product_create(user_info, payload, filename="", size=0, existing_mod
             "screen": "屏幕",
             "driving_mechanism": "驱动方式",
             "certifications": "认证",
+            "ventilation_modes": "通气模式",
+            "monitoring_params": "监测参数",
+            "species": "适用动物",
+            "application_scenarios": "应用场景",
+            "tech_specs": "电气参数",
         }[key])
     if not fields["product_name_cn"]:
         raise KnowledgeError("请填写产品名称", 400)

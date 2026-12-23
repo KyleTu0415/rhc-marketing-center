@@ -2951,6 +2951,11 @@ async def api_products_list():
                 "tidal_volume":_tv(fl.get("tidal_volume","")),
                 "certifications":_tv(fl.get("certifications","")),
                 "driving_mechanism":_tv(fl.get("driving_mechanism","")),
+                "ventilation_modes":_tv(fl.get("ventilation_modes","")),
+                "monitoring_params":_tv(fl.get("monitoring_params","")),
+                "species":_tv(fl.get("species","")),
+                "application_scenarios":_tv(fl.get("application_scenarios","")),
+                "tech_specs":_tv(fl.get("tech_specs","")),
             })
         payload = {"items":ps,"total":len(ps)}
         _products_cache["data"] = payload
@@ -11534,11 +11539,24 @@ def _update_knowledge_product(record_id: str, fields: dict):
         "screen",
         "driving_mechanism",
         "certifications",
+        "ventilation_modes",
+        "monitoring_params",
+        "species",
+        "application_scenarios",
+        "tech_specs",
         "product_image_url",
     }
     payload = {key: fields[key] for key in allowed if key in fields}
     if "product_model" in payload or "price_tier" in payload:
         raise RuntimeError("不能改型号或价格档")
+    for key in _PRODUCT_MULTISELECT_KEYS:
+        if key not in payload:
+            continue
+        options = _multiselect_options(payload[key])
+        if options is not None:
+            payload[key] = options
+        else:
+            payload.pop(key, None)
     resp = _feishu_api(
         "PUT",
         f"/bitable/v1/apps/{FEISHU_ATK}/tables/{FEISHU_TID}/records/{record_id}",
@@ -11571,6 +11589,68 @@ def _knowledge_product_models():
     return models
 
 
+# 产品表这4列是多选字段(type=4)：写入必须给选项数组，读回也是数组
+_PRODUCT_MULTISELECT_KEYS = ("screen", "ventilation_modes", "driving_mechanism", "certifications")
+
+def _multiselect_options(value):
+    """多选列写库前把逗号分隔文本转成选项数组（空串返回 None 表示不写）。"""
+    text = _tv(value).strip()
+    if not text:
+        return None
+    options = [p.strip() for p in re.split(r"[,\uFF0C\u3001;\uFF1B]+", text) if p.strip()]
+    return options or None
+
+
+_PRODUCT_EXTRA_COLUMNS = (
+    "ventilation_modes",
+    "monitoring_params",
+    "species",
+    "application_scenarios",
+    "tech_specs",
+)
+
+
+def _ensure_product_extra_columns():
+    """产品表缺新规格列时自动补建（幂等）。建过就跳过，列全在时 1 次轻请求。"""
+    try:
+        names = _product_table_field_names()
+    except Exception as exc:
+        print(f"[knowledge] 产品列读取失败（跳过补建）: {exc}")
+        return
+    for name in _PRODUCT_EXTRA_COLUMNS:
+        if name in names:
+            continue
+        try:
+            resp = _feishu_api(
+                "POST",
+                f"/bitable/v1/apps/{FEISHU_ATK}/tables/{FEISHU_TID}/fields",
+                {"field_name": name, "type": 1})
+            if resp.get("code") not in (0, None):
+                print(f"[knowledge] 产品列 {name} 建列失败: {resp.get('msg')}")
+        except Exception as exc:
+            print(f"[knowledge] 产品列 {name} 建列异常: {exc}")
+
+
+def _product_table_field_names() -> set:
+    """产品表当前列名集合。"""
+    names = set()
+    page_token = None
+    while True:
+        path = f"/bitable/v1/apps/{FEISHU_ATK}/tables/{FEISHU_TID}/fields?page_size=100"
+        if page_token:
+            path += f"&page_token={page_token}"
+        resp = _feishu_api("GET", path, timeout=20)
+        data = resp.get("data") or {}
+        for item in data.get("items") or []:
+            names.add(str(item.get("field_name") or ""))
+        if not data.get("has_more"):
+            break
+        page_token = data.get("page_token")
+        if not page_token:
+            break
+    return names
+
+
 def _create_knowledge_product(fields: dict):
     """知识中心新增产品。只写允许字段，不写价格档。"""
     allowed = {
@@ -11583,12 +11663,25 @@ def _create_knowledge_product(fields: dict):
         "screen",
         "driving_mechanism",
         "certifications",
+        "ventilation_modes",
+        "monitoring_params",
+        "species",
+        "application_scenarios",
+        "tech_specs",
         "product_image_url",
         "status",
     }
     payload = {key: fields[key] for key in allowed if key in fields}
     if "price_tier" in payload:
         raise RuntimeError("不能改型号或价格档")
+    for key in _PRODUCT_MULTISELECT_KEYS:
+        if key not in payload:
+            continue
+        options = _multiselect_options(payload[key])
+        if options is not None:
+            payload[key] = options
+        else:
+            payload.pop(key, None)
     resp = _feishu_api(
         "POST",
         f"/bitable/v1/apps/{FEISHU_ATK}/tables/{FEISHU_TID}/records",
@@ -11623,7 +11716,9 @@ async def api_knowledge_product_edit(record_id: str, request: Request):
     payload = {key: form.get(key) or "" for key in (
         "product_name", "category", "main_selling_point", "animal_weight_range",
         "tidal_volume", "screen", "driving_mechanism", "certifications",
+        "ventilation_modes", "monitoring_params", "species", "application_scenarios", "tech_specs",
         "产品名称", "分类", "核心卖点", "适用体重", "潮气量", "屏幕", "驱动方式", "认证",
+        "通气模式", "监测参数", "适用动物", "应用场景", "电气参数",
     )}
     filename, content = await _knowledge_form_file(form)
     try:
@@ -11638,6 +11733,7 @@ async def api_knowledge_product_edit(record_id: str, request: Request):
             print(f"[knowledge] 产品图片上传失败: {exc}")
             return JSONResponse({"ok": False, "message": "附件上传失败"}, status_code=502)
         fields["product_image_url"] = "/api/knowledge/media/" + file_token
+    _ensure_product_extra_columns()
     try:
         _update_knowledge_product(record_id, fields)
     except Exception as exc:
@@ -11657,7 +11753,9 @@ async def api_knowledge_product_create(request: Request):
     payload = {key: form.get(key) or "" for key in (
         "product_model", "product_name", "category", "main_selling_point", "animal_weight_range",
         "tidal_volume", "screen", "driving_mechanism", "certifications",
+        "ventilation_modes", "monitoring_params", "species", "application_scenarios", "tech_specs",
         "型号", "产品名称", "分类", "核心卖点", "适用体重", "潮气量", "屏幕", "驱动方式", "认证",
+        "通气模式", "监测参数", "适用动物", "应用场景", "电气参数",
     )}
     filename, content = await _knowledge_form_file(form)
     try:
@@ -11670,6 +11768,7 @@ async def api_knowledge_product_create(request: Request):
             user_info, payload, filename=filename, size=len(content), existing_models=models)
     except KnowledgeError as exc:
         return _knowledge_error(exc)
+    _ensure_product_extra_columns()
     fields = dict(prepared["fields"])
     fields["status"] = "active"
     if prepared["needs_upload"]:
