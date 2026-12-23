@@ -94,6 +94,10 @@ input:disabled{background:var(--color-bg);color:var(--color-text-secondary)}
 .toolbar input,.toolbar select,.toolbar .btn{height:38px}
 .toolbar .btn{padding:0 16px;font-size:13px}
 .product-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:14px}
+.product-group{margin-bottom:22px}
+.product-group-head{display:flex;align-items:center;gap:8px;margin-bottom:10px;padding-bottom:6px;border-bottom:1px solid var(--color-border-light)}
+.product-group-title{font-size:13px;font-weight:700;color:var(--color-text)}
+.product-group-count{font-size:11px;color:var(--color-text-tertiary)}
 .detail-grid{display:grid;grid-template-columns:180px 1fr;gap:14px}
 .detail-grid img{width:180px;height:180px;object-fit:contain;background:var(--color-bg);border-radius:var(--radius-sm)}
 .detail-line{margin:0 0 8px;font-size:13px}
@@ -167,7 +171,7 @@ input:disabled{background:var(--color-bg);color:var(--color-text-secondary)}
   <div class="sidebar-nav">
     <div class="nav-section">知识中心</div>
     <div class="nav-item active" data-page="overview" onclick="switchPage('overview',this)" role="button" tabindex="0"><span>知识概览</span></div>
-    <div class="nav-item" data-page="products" onclick="switchPage('products',this)" role="button" tabindex="0"><span>产品档案</span></div>
+    <div class="nav-item" data-page="products" onclick="switchPage('products',this)" role="button" tabindex="0"><span>产品配置档案</span></div>
     <div class="nav-item" data-page="brand" onclick="switchPage('brand',this)" role="button" tabindex="0"><span>品牌资产</span></div>
     <div class="nav-item nav-item-back-home" onclick="window.location.href='panel.html'" role="button" tabindex="0"><span>返回门户</span></div>
   </div>
@@ -196,13 +200,13 @@ input:disabled{background:var(--color-bg);color:var(--color-text-secondary)}
 
   <section class="page" id="page-products">
     <div class="page-header">
-      <div><h2>产品档案</h2></div>
+      <div><h2>产品配置档案</h2></div>
     </div>
     <div class="toolbar">
       <input id="product-q" type="search" placeholder="搜索型号、名称、分类" oninput="renderProducts()">
       <select id="product-cat" aria-label="分类" onchange="renderProducts()"><option value="">全部分类</option></select>
       <span class="product-count" id="product-count"></span>
-      <button class="btn btn-primary btn-sm toolbar-add" id="add-product" type="button" onclick="openCreateProduct()" style="display:none">新增产品档案</button>
+      <button class="btn btn-primary btn-sm toolbar-add" id="add-product" type="button" onclick="openCreateProduct()" style="display:none">新增产品配置档案</button>
     </div>
     <div class="product-grid" id="product-grid"></div>
   </section>
@@ -516,33 +520,84 @@ function renderProducts(){
   var q=filled(document.getElementById('product-q').value).toLowerCase();
   var cat=document.getElementById('product-cat').value;
   var rows=products.filter(function(row){
-    if(cat&&String(row.category||'')!==cat)return false;
+    if(cat){
+      var g=productGroupOf(row);
+      if(!g||g.key!==cat)return false;
+    }
     if(!q)return true;
-    var blob=[row.product_model,row.product_name,row.category].join(' ').toLowerCase();
+    var blob=[row.product_model,row.product_name,row.product_name_cn,row.product_name_en,row.category].join(' ').toLowerCase();
     return blob.indexOf(q)!==-1;
   });
+  /* 按固定分组顺序排列 */
+  var ordered=[];
+  PRODUCT_GROUPS.forEach(function(g){
+    rows.forEach(function(row){
+      if(productGroupOf(row)===g)ordered.push(row);
+    });
+  });
+  rows.forEach(function(row){if(!productGroupOf(row))ordered.push(row);});
+  rows=ordered;
   if(count)count.textContent=rows.length+' 个产品';
   if(!rows.length){grid.innerHTML='<p class="muted">没有匹配的产品</p>';grid._rows=[];return;}
-  grid.innerHTML=rows.map(function(row,index){
-    var model=filled(row.product_model)||'—';
-    var img=filled(row.product_image_url)||placeholderSvg(model);
-    return '<button class="media-item" type="button" onclick="openProduct('+index+')"><img class="media-thumb" src="'+esc(img)+'" alt="'+esc(model)+'" onerror="this.onerror=null;this.src=placeholderSvg(this.alt)"><div class="media-meta"><div class="media-name">'+esc(model)+'</div><div class="media-tag">'+esc(row.product_name||'—')+'</div></div></button>';
-  }).join('');
-  grid._rows=rows;
+  /* 分组区块渲染：每个分类一个 section，隔开罗列 */
+  var html='';
+  var flat=[];
+  PRODUCT_GROUPS.forEach(function(g){
+    var gRows=rows.filter(function(row){return productGroupOf(row)===g;});
+    if(!gRows.length)return;
+    html+='<div class="product-group">';
+    html+='<div class="product-group-head"><span class="product-group-title">'+esc(g.label)+'</span><span class="product-group-count">'+gRows.length+' 款</span></div>';
+    html+='<div class="product-grid">';
+    gRows.forEach(function(row){
+      var idx=flat.length;
+      flat.push(row);
+      var model=filled(row.product_model)||'—';
+      var img=filled(row.product_image_url)||placeholderSvg(model);
+      html+='<button class="media-item" type="button" onclick="openProduct('+idx+')"><img class="media-thumb" src="'+esc(img)+'" alt="'+esc(model)+'" onerror="this.onerror=null;this.src=placeholderSvg(this.alt)"><div class="media-meta"><div class="media-name">'+esc(model)+'</div><div class="media-tag">'+esc(row.product_name_cn||row.product_name||'—')+'</div></div></button>';
+    });
+    html+='</div></div>';
+  });
+  var leftovers=rows.filter(function(row){return !productGroupOf(row);});
+  if(leftovers.length){
+    html+='<div class="product-group">';
+    html+='<div class="product-group-head"><span class="product-group-title">其他</span><span class="product-group-count">'+leftovers.length+' 款</span></div>';
+    html+='<div class="product-grid">';
+    leftovers.forEach(function(row){
+      var idx=flat.length;
+      flat.push(row);
+      var model=filled(row.product_model)||'—';
+      var img=filled(row.product_image_url)||placeholderSvg(model);
+      html+='<button class="media-item" type="button" onclick="openProduct('+idx+')"><img class="media-thumb" src="'+esc(img)+'" alt="'+esc(model)+'" onerror="this.onerror=null;this.src=placeholderSvg(this.alt)"><div class="media-meta"><div class="media-name">'+esc(model)+'</div><div class="media-tag">'+esc(row.product_name_cn||row.product_name||'—')+'</div></div></button>';
+    });
+    html+='</div></div>';
+  }
+  grid.innerHTML=html;
+  grid._rows=flat;
+}
+var PRODUCT_GROUPS=[
+  {key:'solu', label:'动物麻醉解决方案', match:['X55VET','M800']},
+  {key:'anes_machine', label:'麻醉机', match:['V5 Plus','V5','X35VET','V3','CV50','CV50pro','V3 MRI','L800','Q800']},
+  {key:'anes_vent', label:'麻醉呼吸机', match:['X8']},
+  {key:'resp', label:'呼吸治疗设备', match:['QV10']},
+  {key:'acc', label:'配套设备', match:['DC50','DB15S','SA Series','SP Series']}
+];
+function productGroupOf(row){
+  var m=filled(row&&row.product_model);
+  for(var i=0;i<PRODUCT_GROUPS.length;i++){
+    if(PRODUCT_GROUPS[i].match.indexOf(m)!==-1)return PRODUCT_GROUPS[i];
+  }
+  return null;
 }
 function fillCategories(){
   var sel=document.getElementById('product-cat');
   var prev=sel.value;
-  var seen={};
   var html='<option value="">全部分类</option>';
-  (products||[]).forEach(function(row){
-    var cat=String(row.category||'');
-    if(!cat||seen[cat])return;
-    seen[cat]=1;
-    html+='<option value="'+esc(cat)+'">'+esc(cat)+'</option>';
+  PRODUCT_GROUPS.forEach(function(g){
+    html+='<option value="'+g.key+'">'+esc(g.label)+'</option>';
   });
   sel.innerHTML=html;
-  if(seen[prev])sel.value=prev;
+  if(prev)sel.value=prev;
+  renderProducts();
 }
 function openProductByModel(model){
   var rows=document.getElementById('product-grid')._rows||[];
@@ -789,7 +844,7 @@ function openCreateProduct(){
   if(!isSysadmin())return;
   creatingProduct=true;
   document.getElementById('ed-delete').style.display='none';
-  document.getElementById('edit-title').textContent='新增产品档案';
+  document.getElementById('edit-title').textContent='新增产品配置档案';
   document.getElementById('ed-model').disabled=false;
   document.getElementById('ed-model').value='';
   document.getElementById('ed-name').value='';
