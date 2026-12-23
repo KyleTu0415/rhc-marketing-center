@@ -11802,8 +11802,13 @@ async def api_knowledge_product_delete(record_id: str, request: Request):
         require_sysadmin_edit(user_info)
     except KnowledgeError as exc:
         return _knowledge_error(exc)
+    import urllib.request as _ur
     try:
-        _delete_knowledge_record(record_id)
+        rq = _ur.Request(
+            f"https://open.feishu.cn/open-apis/bitable/v1/apps/{FEISHU_ATK}/tables/{FEISHU_TID}/records/{record_id}",
+            headers=_feishu_headers(), method="DELETE")
+        with _ur.urlopen(rq, timeout=15) as r:
+            json.loads(r.read())
     except Exception as exc:
         print(f"[knowledge] 产品删除失败: {exc}")
         return JSONResponse({"ok": False, "message": f"删除失败：{exc}"}, status_code=502)
