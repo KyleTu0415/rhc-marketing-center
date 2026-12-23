@@ -91,6 +91,7 @@ input:disabled{background:var(--color-bg);color:var(--color-text-secondary)}
 .toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;align-items:center}
 .toolbar .toolbar-add{margin-left:auto}
 .toolbar input,.toolbar select{min-width:160px}
+.toolbar input#product-q{min-width:260px}
 .toolbar input,.toolbar select,.toolbar .btn{height:38px}
 .toolbar .btn{padding:0 16px;font-size:13px}
 .product-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:14px}
@@ -439,6 +440,15 @@ function switchBrandTab(tab,el){
   var pane=document.getElementById('brand-'+tab);
   if(pane)pane.classList.add('active');
 }
+function proxyImg(url){
+  if(!url)return '';
+  var s=String(url);
+  if(s.indexOf('/api/proxy-image')===0)return s;
+  if(/^https?:\/\//i.test(s)&&/iili\.io|freeimage\.host|feishu\.cn/i.test(s)){
+    return '/api/proxy-image?url='+encodeURIComponent(s);
+  }
+  return s;
+}
 function placeholderSvg(name){
   return 'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect fill="#FDE8EA" width="200" height="200"/><text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle" fill="#C8102E" font-size="14" font-family="sans-serif">'+name+'</text></svg>');
 }
@@ -552,7 +562,7 @@ function renderProducts(){
     flat.push(row);
     var model=filled(row.product_model)||'—';
     var img=filled(row.product_image_url)||placeholderSvg(model);
-    return '<button class="media-item" type="button" onclick="openProduct('+idx+')"><img class="media-thumb" src="'+esc(img)+'" alt="'+esc(model)+'" onerror="this.onerror=null;this.src=placeholderSvg(this.alt)"><div class="media-meta"><div class="media-name">'+esc(model)+'</div><div class="media-tag">'+esc(row.product_name_cn||row.product_name||'—')+'</div></div></button>';
+    return '<button class="media-item" type="button" onclick="openProduct('+idx+')"><img class="media-thumb" loading="lazy" src="'+esc(proxyImg(img))+'" alt="'+esc(model)+'" onerror="this.onerror=null;this.src=placeholderSvg(this.alt)"><div class="media-meta"><div class="media-name">'+esc(model)+'</div><div class="media-tag">'+esc(row.product_name_cn||row.product_name||'—')+'</div></div></button>';
   }
   PRODUCT_GROUPS.forEach(function(g){
     var gRows=rows.filter(function(row){return productGroupOf(row)===g;});
@@ -636,7 +646,7 @@ function openProduct(index){
   /* 主视觉行：左图约1/3宽等比缩放，右侧产品型号+产品类型 */
   html+='<div class="pd-hero">'
     +'<div class="pd-img">'
-    +(image?'<img src="'+esc(image)+'" alt="'+esc(model)+'" onerror="this.onerror=null;this.src=placeholderSvg(this.alt)">'
+    +(image?'<img src="'+esc(proxyImg(image))+'" alt="'+esc(model)+'" onerror="this.onerror=null;this.src=placeholderSvg(this.alt)">'
       :'<div class="pd-hero-ph">'+esc(model)+'</div>')
     +'</div>'
     +'<div class="pd-head"><div class="pd-model">'+esc(model)+'</div>'
