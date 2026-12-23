@@ -1,7 +1,7 @@
 # 墨西哥市场配置
 # 品类：兽用麻醉机（RHC 主力产品）
 # 2026-12-16 用 google.com.mx 测过 24 条。英文「Mexico + 产品」和大多数型号词没有墨西哥渠道。
-# 本轮只留测出渠道的 5 条西语词，不再用未测组合凑满 25 条。
+# 2026-12-24 round2 再测 26 条（泛品类/品类扩围/城市词/词形变体），词表扩到 17 条实测有效词。
 
 market: MX
 name: 墨西哥
@@ -14,7 +14,7 @@ search:
   google_domain: google.com.mx
 
 # ============ 词表 ============
-# 搜索先收 english、competitor_model、animal。本轮必用的 5 条只放在 animal。
+# 搜索先收 english、competitor_model、animal。两轮实测有效词共 17 条全放在 animal。
 # role_combo 留空。搜索计划不读它。
 terms:
   role_combo: []
@@ -24,11 +24,31 @@ terms:
   competitor_model: []
 
   animal:
+    # ===== round1（2026-12-16）测出渠道的 5 条 =====
     - veterinario máquina de anestesia distribuidor
     - veterinario máquina de anestesia importador
     - veterinario equipo de anestesia distribuidor
     - veterinario sistema de anestesia distribuidor
     - veterinario monitor distribuidor
+    # ===== round2（2026-12-24）实测新增 12 条 =====
+    # 泛品类渠道：捞综合型卖家（Difarvet/Invett/Vetta 等新渠道都是这类词捞出）
+    - equipos médicos veterinarios distribuidor
+    - equipamiento veterinario distribuidor
+    - suministros veterinarios distribuidor
+    - material veterinario distribuidor
+    - instrumental veterinario distribuidor
+    # 麻醉词形变体：venta 词序带回购买意图结果（Padisa 新渠道）
+    - venta de máquinas de anestesia veterinaria
+    # 监护词变体：Eypro 新渠道
+    - monitor de signos vitales veterinario distribuidor
+    # 品类扩围：RHC SE200 手术设备相关品类（Blesmed/Hermed 新渠道）
+    - mesa quirúrgica veterinaria distribuidor
+    - lámpara quirúrgica veterinaria distribuidor
+    # 城市词：Guadalajara 单词捞出 6 家新渠道（Navetsa/Dinavet/Urvet/Kabla/Dechra/Vetta）
+    - distribuidor de equipo veterinario Monterrey
+    - distribuidor de equipo veterinario Guadalajara
+    # 大动物细分：El Crisol 新渠道
+    - equipo de anestesia para ganado distribuidor
 
 # 2026-12-16 测过且不再使用。不是土耳其停用词。
 deprecated_terms:
@@ -84,6 +104,21 @@ deprecated_terms:
   - médico veterinario monitor proveedor
   - médico veterinario sistema de anestesia mayorista
   - médico veterinario sistema de anestesia proveedor
+  # ===== round2（2026-12-24）测过不用：无新渠道或品类不符 =====
+  - máquina de anestesia veterinaria venta
+  - distribución de equipos de anestesia veterinaria
+  - máquina de anestesia veterinaria precio
+  - monitor multiparamétrico veterinario distribuidor
+  - monitor veterinario venta
+  - equipo de radiografía veterinaria distribuidor
+  - ultrasonido veterinario distribuidor
+  - autoclave veterinario distribuidor
+  - concentrador de oxígeno veterinario distribuidor
+  - bomba de infusión veterinaria distribuidor
+  - máquina de anestesia veterinaria CDMX
+  - equipo de anestesia para perros y gatos distribuidor
+  - anestesia equina distribuidor
+  - importación de equipos veterinarios México
 
 # 2026-12-16 这一轮出现的墨西哥渠道。
 local_domains:
@@ -94,6 +129,34 @@ local_domains:
   - laciudadmedica.com
   - proansa.com.mx
   - equipamientohospitalario.com.mx
+  # ===== round2（2026-12-24）实测新发现的墨西哥渠道 =====
+  # round1 结果里出现但当时漏收的
+  - desego.com
+  - distritovet.com
+  # 泛品类渠道词捞出
+  - vetta.com.mx
+  - e-vet.com.mx
+  - invett.com
+  - agrovetmarket.com.mx
+  - petmarkt.com.mx
+  - veterinariamed.com.mx
+  - navetsa.mx
+  - redimedicmexico.com
+  # venta 词序与监护变体词捞出
+  - padisa.mx
+  - eypro.com.mx
+  # 手术设备品类词捞出
+  - blesmed.com.mx
+  - hermed.com.mx
+  # 城市词捞出
+  - dechra.mx
+  - dinavet.mx
+  - urvet.mx
+  - veterinaria.kabla.mx
+  # 大动物细分词捞出
+  - elcrisol.com.mx
+  # 进口服务公司（进口报关方向的词带出，墨西哥主体）
+  - gestionveterinaria.mx
 
 # 已知设备制造商官网，同类是竞对，非同类可能是 OEM 或渠道
 brand_domains:
@@ -212,6 +275,18 @@ content_blacklist:
   - agrovetmarket.com
   - oxichile.cl
   - zootecniasl.com
+  # 2026-12-24 round2 出现的非墨西哥西语站（哥伦比亚/厄瓜多尔/智利/阿根廷/波兰）
+  - difarvet.com
+  - disprovef.com
+  - equipamed.net
+  - datavetchile.cl
+  - topmedic.cl
+  - wirevet.cl
+  - laleo.com
+  - allevet.pl
+  # 海外内容站/社交
+  - vetgirlontherun.com
+  - tiktok
 
 # 目录站
 directories:
@@ -236,13 +311,16 @@ directories:
   - emis.com
   - expomedistanbul
   - sanayiplatformu
+  # 2026-12-24 round2 出现的墨西哥目录站
+  - quiminet
+  - proveedores.com
 
 # 本轮只用 animal 里测过的 5 条。前缀、产品、角色留空，不用未测组合凑满 25 条。
 term_structure:
   prefix: []
   product: []
   role: []
-  note: 2026-12-16 测过的槽位已收进 animal 或 deprecated_terms
+  note: 2026-12-16 与 2026-12-24 两轮测过的槽位已收进 animal 或 deprecated_terms
 
 # 不放进 judge_keywords。列表为空就表示没有这项证据，不退回土耳其常量。
 local_company:

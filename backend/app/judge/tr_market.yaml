@@ -257,6 +257,9 @@ directories:
   - emis.com
   - expomedistanbul
   - sanayiplatformu
+  # 2026-12-24 墨西哥 round2 出现的目录站（两国共用清单保持一致）
+  - quiminet
+  - proveedores.com
 
 # ============ 造词结构（换市场时照这个造，不要照抄词）============
 # [前缀] + 产品词 + 角色词

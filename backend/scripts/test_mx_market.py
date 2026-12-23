@@ -57,6 +57,19 @@ KEPT_MX_TERMS = (
     "veterinario equipo de anestesia distribuidor",
     "veterinario sistema de anestesia distribuidor",
     "veterinario monitor distribuidor",
+    # round2（2026-12-24）实测新增
+    "equipos médicos veterinarios distribuidor",
+    "equipamiento veterinario distribuidor",
+    "suministros veterinarios distribuidor",
+    "material veterinario distribuidor",
+    "instrumental veterinario distribuidor",
+    "venta de máquinas de anestesia veterinaria",
+    "monitor de signos vitales veterinario distribuidor",
+    "mesa quirúrgica veterinaria distribuidor",
+    "lámpara quirúrgica veterinaria distribuidor",
+    "distribuidor de equipo veterinario Monterrey",
+    "distribuidor de equipo veterinario Guadalajara",
+    "equipo de anestesia para ganado distribuidor",
 )
 DROPPED_ENGLISH = (
     "Mexico veterinary anesthesia equipment distributor",
@@ -77,6 +90,17 @@ MX_ONLY_BLACKLIST = (
     "agrovetmarket.com",
     "oxichile.cl",
     "zootecniasl.com",
+    # round2（2026-12-24）非墨西哥西语站与海外内容站
+    "difarvet.com",
+    "disprovef.com",
+    "equipamed.net",
+    "datavetchile.cl",
+    "topmedic.cl",
+    "wirevet.cl",
+    "laleo.com",
+    "allevet.pl",
+    "vetgirlontherun.com",
+    "tiktok",
 )
 JUDGE_KEYS = (
     "vet_marker", "device", "accessory", "consumable", "pharma",
@@ -143,6 +167,27 @@ def test_mexico_search_plan():
         "laciudadmedica.com",
         "proansa.com.mx",
         "equipamientohospitalario.com.mx",
+        # round2（2026-12-24）实测新渠道
+        "desego.com",
+        "distritovet.com",
+        "vetta.com.mx",
+        "e-vet.com.mx",
+        "invett.com",
+        "agrovetmarket.com.mx",
+        "petmarkt.com.mx",
+        "veterinariamed.com.mx",
+        "navetsa.mx",
+        "redimedicmexico.com",
+        "padisa.mx",
+        "eypro.com.mx",
+        "blesmed.com.mx",
+        "hermed.com.mx",
+        "dechra.mx",
+        "dinavet.mx",
+        "urvet.mx",
+        "veterinaria.kabla.mx",
+        "elcrisol.com.mx",
+        "gestionveterinaria.mx",
     ]
     assert "medikal veteriner" not in (market.get("deprecated_terms") or [])
 
@@ -170,7 +215,7 @@ def test_mexico_search_plan():
     planned = planned_search_terms("MX")
     texts = [text.casefold() for _source, text in planned]
     assert texts
-    assert len(texts) <= 5
+    assert len(texts) == 17
     assert set(texts) == {line.casefold() for line in KEPT_MX_TERMS}
     joined = "\n".join(texts)
     for token in ("mexico", "am70", "ark7", "mayorista", "proveedor", "concesionario"):
@@ -317,7 +362,7 @@ def test_market_config_view_reads_the_selected_file():
     shown = [row["词条"] for row in mexico["search_terms"]]
     assert set(shown) == set(planned)
     assert {text.casefold() for text in shown} == {line.casefold() for line in KEPT_MX_TERMS}
-    assert len(shown) == 5
+    assert len(shown) == 17
     assert {row["词类"] for row in mexico["search_terms"]} == {"动物"}
     for row in mexico["search_terms"]:
         assert row["启用"] is True
@@ -343,7 +388,7 @@ def test_market_config_view_reads_the_selected_file():
     assert "anestezi" not in {row["词条"] for row in keyword_rows({"device": []})}
 
     domains = [row["域名"] for row in mexico["domains"]]
-    assert domains[:7] == raw["local_domains"]
+    assert domains[:len(raw["local_domains"])] == raw["local_domains"]
     assert "hergom-medical.com" in domains
     assert "medicalequipment-msl.com" not in domains
     assert domain_rows({
