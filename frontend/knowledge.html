@@ -96,8 +96,8 @@ input:disabled{background:var(--color-bg);color:var(--color-text-secondary)}
 .detail-line{margin:0 0 8px;font-size:13px}
 .detail-line b{display:inline-block;min-width:72px;color:var(--color-text-secondary);font-weight:600}
 /* 产品详情新版式 */
-.pd-hero{display:flex;gap:20px;align-items:center}
-.pd-img{width:33%;flex-shrink:0}
+.pd-hero{display:flex;gap:20px;align-items:flex-start}
+.pd-img{width:23%;flex-shrink:0}
 .pd-img img{width:100%;height:auto;object-fit:contain;background:var(--color-bg);border-radius:var(--radius-sm);display:block}
 .pd-hero-ph{width:100%;aspect-ratio:1/1;display:flex;align-items:center;justify-content:center;background:var(--color-bg);border-radius:var(--radius-sm);color:var(--color-text-secondary);font-size:22px;font-weight:700}
 .pd-head{min-width:0}
@@ -539,7 +539,7 @@ function openProduct(index){
   document.getElementById('product-drawer').classList.add('show');
   document.getElementById('product-drawer-mask').classList.add('show');
   document.getElementById('product-drawer').setAttribute('aria-hidden','false');
-  document.getElementById('detail-title').textContent=selectedModel||'产品详情';
+  document.getElementById('detail-title').textContent='产品详情';
   document.getElementById('detail-actions').innerHTML=isSysadmin()
     ?'<button class="btn btn-primary btn-sm" type="button" onclick="openEdit()">编辑</button>'
     :'<button class="btn btn-outline btn-sm" type="button" onclick="openFeedback()">反馈</button>';
