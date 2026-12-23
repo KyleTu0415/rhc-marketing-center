@@ -96,15 +96,16 @@ input:disabled{background:var(--color-bg);color:var(--color-text-secondary)}
 .detail-line{margin:0 0 8px;font-size:13px}
 .detail-line b{display:inline-block;min-width:72px;color:var(--color-text-secondary);font-weight:600}
 /* 产品详情新版式 */
-.pd-hero{display:flex;gap:16px;align-items:stretch}
+.pd-hero{display:flex;gap:20px;align-items:center}
 .pd-img{width:33%;flex-shrink:0}
 .pd-img img{width:100%;height:auto;object-fit:contain;background:var(--color-bg);border-radius:var(--radius-sm);display:block}
 .pd-hero-ph{width:100%;aspect-ratio:1/1;display:flex;align-items:center;justify-content:center;background:var(--color-bg);border-radius:var(--radius-sm);color:var(--color-text-secondary);font-size:22px;font-weight:700}
-.pd-spec-col{flex:1;display:flex;flex-direction:column;gap:8px;min-width:0}
-.pd-ident{margin-top:14px}
-.pd-model{font-size:20px;font-weight:700;line-height:1.2}
-.pd-type-cn{font-size:14px;color:var(--color-text);margin-top:5px;font-weight:600}
-.pd-type-en{font-size:13px;color:var(--color-text-secondary);margin-top:2px}
+.pd-head{min-width:0}
+.pd-model{font-size:24px;font-weight:700;line-height:1.25}
+.pd-type-cn{font-size:15px;color:var(--color-text);margin-top:8px;font-weight:600}
+.pd-type-en{font-size:13px;color:var(--color-text-secondary);margin-top:3px}
+.pd-spec-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:16px}
+.pd-spec-cell{min-height:52px;display:flex;flex-direction:column;justify-content:center;border:1px solid var(--color-border-light);border-radius:var(--radius-md);padding:8px 12px;background:var(--color-surface)}
 .pd-section{margin-top:20px}
 .pd-section h4{font-size:12px;color:var(--color-text-secondary);margin:0 0 8px;font-weight:600;letter-spacing:.04em}
 .pd-spec-cell{flex:1;min-height:52px;display:flex;flex-direction:column;justify-content:center;border:1px solid var(--color-border-light);border-radius:var(--radius-md);padding:8px 12px;background:var(--color-surface)}
@@ -547,7 +548,17 @@ function openProduct(index){
   var typeCn=filled(row.product_name_cn)||filled(row.product_name);
   var typeEn=filled(row.product_name_en);
   var html='';
-  /* 主视觉行：左图约1/3宽等比缩放；右侧6个规格框竖排，高度合计与图片齐平 */
+  /* 主视觉行：左图约1/3宽等比缩放，右侧产品型号+产品类型 */
+  html+='<div class="pd-hero">'
+    +'<div class="pd-img">'
+    +(image?'<img src="'+esc(image)+'" alt="'+esc(model)+'" onerror="this.onerror=null;this.src=placeholderSvg(this.alt)">'
+      :'<div class="pd-hero-ph">'+esc(model)+'</div>')
+    +'</div>'
+    +'<div class="pd-head"><div class="pd-model">'+esc(model)+'</div>'
+    +(typeCn?'<div class="pd-type-cn">'+esc(typeCn)+'</div>':'')
+    +(typeEn?'<div class="pd-type-en">'+esc(typeEn)+'</div>':'')
+    +'</div></div>';
+  /* 关键规格：6框两排横铺，一排3个 */
   var specs=[
     ['潮气量',row.tidal_volume],
     ['屏幕',row.screen],
@@ -559,18 +570,7 @@ function openProduct(index){
   var specCells=specs.map(function(pair){
     return '<div class="pd-spec-cell"><span>'+pair[0]+'</span><b>'+esc(filled(pair[1])||'—')+'</b></div>';
   }).join('');
-  html+='<div class="pd-hero">'
-    +'<div class="pd-img">'
-    +(image?'<img src="'+esc(image)+'" alt="'+esc(model)+'" onerror="this.onerror=null;this.src=placeholderSvg(this.alt)">'
-      :'<div class="pd-hero-ph">'+esc(model)+'</div>')
-    +'</div>'
-    +'<div class="pd-spec-col">'+specCells+'</div>'
-    +'</div>';
-  /* 图片下方：型号 → 产品类型 → 产品类型英文 */
-  html+='<div class="pd-ident"><div class="pd-model">'+esc(model)+'</div>'
-    +(typeCn?'<div class="pd-type-cn">'+esc(typeCn)+'</div>':'')
-    +(typeEn?'<div class="pd-type-en">'+esc(typeEn)+'</div>':'')
-    +'</div>';
+  html+='<div class="pd-spec-grid">'+specCells+'</div>';
   /* 通气模式 chips */
   var modes=pdChipsList(row.ventilation_modes);
   if(modes.length){
