@@ -8020,13 +8020,18 @@ def _write_judge_fields(record_id: str, verdict: str, role: str, evidence: str,
         "判型证据": (evidence or "")[:2000],
     }
     site = (site or "").strip()
-    stored_site = _tv(current_site).strip()
-    if site and (not stored_site or len(_lead_site_urls({"官网": stored_site})) > 1):
-        # 官网一格塞了多个网址（分号/换行）的老记录：判型已验证哪个站能打开，写回干净的那个
-        fields["官网"] = site
-    company = (company or "").strip()
     loaded_now = _load_lead_fields(record_id)
     imported = loaded_now is not None and _tv(loaded_now.get("来源")).strip() == "文件导入"
+    stored_site = _tv(current_site).strip()
+    stored_search = _tv(loaded_now.get("搜索来源") if loaded_now else "").strip()
+    stored_search_multi = len(_lead_site_urls({"官网": stored_search})) > 1
+    if site and (not stored_site or len(_lead_site_urls({"官网": stored_site})) > 1 or stored_search_multi):
+        # 官网/搜索来源一格塞了多个网址（分号/换行）的老记录：判型已验证哪个站能打开，写回干净的那个
+        fields["官网"] = site
+        if imported and stored_search_multi:
+            # 文件导入把 Excel 的官网串原样写进了搜索来源列，一并替换成验证过的网址
+            fields["搜索来源"] = site
+    company = (company or "").strip()
     if company and not (imported and _tv(loaded_now.get("公司/机构")).strip()):
         fields["公司/机构"] = company
     # 只有这次判型真的拆过页面指纹时才写地区置信。抓取失败、竞品、非目标不传 region_hits。
@@ -8753,10 +8758,19 @@ async def api_leads_judge_rejudge(request: Request):
         leads = _fetch_leads()
     except Exception as exc:
         return JSONResponse({"ok": False, "message": f"读取线索库失败：{exc}"}, status_code=502)
+    def _stored_site_multi(rec: dict) -> bool:
+        # 官网或搜索来源里还塞着多个网址（分号/换行）的老记录，需要重判清理
+        for key in ("官网", "搜索来源"):
+            value = str(rec.get(key) or "").strip()
+            if value and len([u for u in re.split(r"[;\n]+", value) if u.strip()]) > 1:
+                return True
+        return False
+
     pending = [
         rec for rec in leads
         if (not str(rec.get("判型结果") or "").strip()
-            or len(_lead_site_urls(rec)) > 1)
+            or len(_lead_site_urls(rec)) > 1
+            or _stored_site_multi(rec))
         and str(rec.get("record_id") or rec.get("_record_id") or "").strip()
     ]
     if not pending:
