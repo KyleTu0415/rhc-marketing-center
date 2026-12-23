@@ -2941,6 +2941,8 @@ async def api_products_list():
                 "record_id":it.get("record_id",""),
                 "product_model":_tv(fl.get("product_model","")),
                 "product_name":_tv(fl.get("product_name_cn",fl.get("product_name",""))),
+                "product_name_cn":_tv(fl.get("product_name_cn","")),
+                "product_name_en":_tv(fl.get("product_name","")),
                 "category":_tv(fl.get("category","")),
                 "main_selling_point":_tv(fl.get("main_selling_point","")),
                 "product_image_url":_tv(fl.get("product_image_url","")),
@@ -11532,6 +11534,7 @@ def _update_knowledge_product(record_id: str, fields: dict):
     """只更新知识中心允许改的产品字段。不改型号，不改价格档。"""
     allowed = {
         "product_name_cn",
+        "product_name",
         "category",
         "main_selling_point",
         "animal_weight_range",
@@ -11656,6 +11659,7 @@ def _create_knowledge_product(fields: dict):
     allowed = {
         "product_model",
         "product_name_cn",
+        "product_name",
         "category",
         "main_selling_point",
         "animal_weight_range",
@@ -11714,10 +11718,10 @@ async def api_knowledge_product_edit(record_id: str, request: Request):
     from app.knowledge_submissions import KnowledgeError, prepare_product_edit
     form = await request.form()
     payload = {key: form.get(key) or "" for key in (
-        "product_name", "category", "main_selling_point", "animal_weight_range",
+        "product_name", "product_name_en", "main_selling_point", "animal_weight_range",
         "tidal_volume", "screen", "driving_mechanism", "certifications",
         "ventilation_modes", "monitoring_params", "species", "application_scenarios", "tech_specs",
-        "产品名称", "分类", "核心卖点", "适用体重", "潮气量", "屏幕", "驱动方式", "认证",
+        "产品类型", "产品类型英文", "核心卖点", "适用体重", "潮气量", "屏幕", "驱动方式", "认证",
         "通气模式", "监测参数", "适用动物", "应用场景", "电气参数",
     )}
     filename, content = await _knowledge_form_file(form)
@@ -11751,10 +11755,10 @@ async def api_knowledge_product_create(request: Request):
     from app.knowledge_submissions import KnowledgeError, prepare_product_create
     form = await request.form()
     payload = {key: form.get(key) or "" for key in (
-        "product_model", "product_name", "category", "main_selling_point", "animal_weight_range",
+        "product_model", "product_name", "product_name_en", "main_selling_point", "animal_weight_range",
         "tidal_volume", "screen", "driving_mechanism", "certifications",
         "ventilation_modes", "monitoring_params", "species", "application_scenarios", "tech_specs",
-        "型号", "产品名称", "分类", "核心卖点", "适用体重", "潮气量", "屏幕", "驱动方式", "认证",
+        "型号", "产品类型", "产品类型英文", "核心卖点", "适用体重", "潮气量", "屏幕", "驱动方式", "认证",
         "通气模式", "监测参数", "适用动物", "应用场景", "电气参数",
     )}
     filename, content = await _knowledge_form_file(form)

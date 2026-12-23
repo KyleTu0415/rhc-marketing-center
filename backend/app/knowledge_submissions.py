@@ -44,7 +44,7 @@ PRODUCT_DETAIL_KEYS = (
 )
 PRODUCT_EDIT_KEYS = (
     "product_name",
-    "category",
+    "product_name_en",
     "main_selling_point",
     "animal_weight_range",
     "tidal_volume",
@@ -54,7 +54,7 @@ PRODUCT_EDIT_KEYS = (
 )
 PRODUCT_FIELD_MAP = {
     "product_name": "product_name_cn",
-    "category": "category",
+    "product_name_en": "product_name",
     "main_selling_point": "main_selling_point",
     "animal_weight_range": "animal_weight_range",
     "tidal_volume": "tidal_volume",
@@ -188,14 +188,14 @@ def prepare_product_edit(user_info, payload, filename="", size=0):
     fields = {}
     for key in PRODUCT_EDIT_KEYS:
         fields[PRODUCT_FIELD_MAP[key]] = _text(source, key, {
-            "product_name": "产品名称",
-            "category": "分类",
+            "product_name": "产品类型",
+            "product_name_en": "产品类型英文",
             "main_selling_point": "核心卖点",
             "animal_weight_range": "适用体重",
             "tidal_volume": "潮气量",
             "screen": "屏幕",
             "driving_mechanism": "驱动方式",
-            "certifications": "认证",
+            "certifications": "资质认证",
             "ventilation_modes": "通气模式",
             "monitoring_params": "监测参数",
             "species": "适用动物",
@@ -203,7 +203,7 @@ def prepare_product_edit(user_info, payload, filename="", size=0):
             "tech_specs": "电气参数",
         }[key])
     if not fields["product_name_cn"]:
-        raise KnowledgeError("请填写产品名称", 400)
+        raise KnowledgeError("请填写产品类型", 400)
     needs_upload = _checked_file(filename, size)
     return {"needs_upload": needs_upload, "fields": fields, "writes_product": True}
 
@@ -221,14 +221,14 @@ def prepare_product_create(user_info, payload, filename="", size=0, existing_mod
     fields = {"product_model": model}
     for key in PRODUCT_EDIT_KEYS:
         fields[PRODUCT_FIELD_MAP[key]] = _text(source, key, {
-            "product_name": "产品名称",
-            "category": "分类",
+            "product_name": "产品类型",
+            "product_name_en": "产品类型英文",
             "main_selling_point": "核心卖点",
             "animal_weight_range": "适用体重",
             "tidal_volume": "潮气量",
             "screen": "屏幕",
             "driving_mechanism": "驱动方式",
-            "certifications": "认证",
+            "certifications": "资质认证",
             "ventilation_modes": "通气模式",
             "monitoring_params": "监测参数",
             "species": "适用动物",
@@ -236,7 +236,7 @@ def prepare_product_create(user_info, payload, filename="", size=0, existing_mod
             "tech_specs": "电气参数",
         }[key])
     if not fields["product_name_cn"]:
-        raise KnowledgeError("请填写产品名称", 400)
+        raise KnowledgeError("请填写产品类型", 400)
     needs_upload = _checked_file(filename, size)
     return {"needs_upload": needs_upload, "fields": fields, "writes_price_tier": False}
 
