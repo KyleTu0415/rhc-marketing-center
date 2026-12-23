@@ -1181,10 +1181,10 @@ function switchPage(pageId,el){document.querySelectorAll('.page').forEach(functi
 document.querySelectorAll('.sidebar-nav .nav-item').forEach(function(item){item.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();item.click()}})});
 /* ===== 产品清单（内置兜底，均为 RHC 真实在售产品；接口可用时以 /api/products 返回为准） ===== */
 var PRODUCTS=[
-  {model:'V5 Plus',name:'V5 Plus 兽用麻醉工作站',desc:'旗舰工作站，12.1寸可翻转触摸屏，200g-160kg小动物，CE/ISO 13485',weight:'200g - 160kg',screen:'12.1-inch tiltable touchscreen',tidal:'2ml - 1600ml',specs:'12.1寸可翻转触摸屏；潮气量2-1600ml；适用200g-160kg小动物；CE/ISO 13485认证'},
-  {model:'X35VET',name:'X35VET 兽用麻醉机',desc:'主力机型，10.2寸屏，5-150kg，电动电控涡轮驱动无需驱动气',weight:'5kg - 150kg',screen:'10.2-inch',tidal:'10ml - 1600ml',specs:'10.2寸屏幕；潮气量10-1600ml；适用5-150kg动物；电动电控涡轮驱动，无需驱动气'},
-  {model:'M800',name:'M800 大动物麻醉工作站',desc:'大型动物专用，15.6寸屏，潮气量50ml-19L，覆盖5kg-1800kg，CE/ISO 13485',weight:'5kg - 1800kg',screen:'15.6-inch',tidal:'50ml - 19L',specs:'15.6寸屏幕；潮气量50ml-19L；覆盖5kg-1800kg大动物；CE/ISO 13485认证'},
-  {model:'SA Series',name:'SA Series 注射泵',desc:'DERS药库功能，CE认证，精准输注',specs:'DERS药库（剂量错误减量）功能；CE认证；高精度输注'}
+  {model:'V5 Plus',name:'兽用麻醉工作站',desc:'旗舰工作站，12.1寸可翻转触摸屏，200g-160kg小动物，CE/ISO 13485',weight:'200g - 160kg',screen:'12.1-inch tiltable touchscreen',tidal:'2ml - 1600ml',specs:'12.1寸可翻转触摸屏；潮气量2-1600ml；适用200g-160kg小动物；CE/ISO 13485认证'},
+  {model:'X35VET',name:'兽用麻醉机',desc:'主力机型，10.2寸屏，5-150kg，电动电控涡轮驱动无需驱动气',weight:'5kg - 150kg',screen:'10.2-inch',tidal:'10ml - 1600ml',specs:'10.2寸屏幕；潮气量10-1600ml；适用5-150kg动物；电动电控涡轮驱动，无需驱动气'},
+  {model:'M800',name:'大动物麻醉工作站',desc:'大型动物专用，15.6寸屏，潮气量50ml-19L，覆盖5kg-1800kg，CE/ISO 13485',weight:'5kg - 1800kg',screen:'15.6-inch',tidal:'50ml - 19L',specs:'15.6寸屏幕；潮气量50ml-19L；覆盖5kg-1800kg大动物；CE/ISO 13485认证'},
+  {model:'SA Series',name:'注射泵',desc:'DERS药库功能，CE认证，精准输注',specs:'DERS药库（剂量错误减量）功能；CE认证；高精度输注'}
 ];
 
 var snapshotData=null;
@@ -1678,8 +1678,8 @@ function renderMailProducts(list){
   document.getElementById('mail-product-pick').innerHTML=
     '<div class="ms"><button type="button" class="ms-trigger" onclick="toggleMs(this)"><span class="ms-label" data-ph="请选择相关产品（可多选，不选则不写入产品规格）">请选择相关产品（可多选，不选则不写入产品规格）</span><span>▾</span></button><div class="ms-menu">'+
     list.map(function(p,i){
-      var nm=p.name||p.product_name||p.model||p.product_model||'';
       var model=p.model||p.product_model||'';
+      var nm=(model||p.name||p.product_name||'').trim();
       return '<label><input type="checkbox" id="mp-'+i+'" data-model="'+esc(model)+'" data-label="'+esc(nm)+'" onchange="updateMsTrigger(this)"><span class="pp-name">'+esc(nm)+'</span></label>';
     }).join('')+'</div></div>';
 }
