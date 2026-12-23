@@ -11791,6 +11791,26 @@ async def api_knowledge_product_create(request: Request):
     _invalidate_products_cache()
     return {"ok": True, "record_id": record_id}
 
+@app.delete("/api/knowledge/products/{record_id}")
+async def api_knowledge_product_delete(record_id: str, request: Request):
+    """系统管理员删除产品档案。删除后失效产品API缓存。"""
+    user_info, err = _knowledge_actor(request)
+    if err:
+        return err
+    from app.knowledge_submissions import KnowledgeError, require_sysadmin_edit
+    try:
+        require_sysadmin_edit(user_info)
+    except KnowledgeError as exc:
+        return _knowledge_error(exc)
+    try:
+        _delete_knowledge_record(record_id)
+    except Exception as exc:
+        print(f"[knowledge] 产品删除失败: {exc}")
+        return JSONResponse({"ok": False, "message": f"删除失败：{exc}"}, status_code=502)
+    _invalidate_products_cache()
+    return {"ok": True}
+
+
 
 @app.get("/api/knowledge/media/{file_token}")
 async def api_knowledge_media(file_token: str):

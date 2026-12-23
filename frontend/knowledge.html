@@ -86,10 +86,13 @@ input:disabled{background:var(--color-bg);color:var(--color-text-secondary)}
 .btn-primary{background:var(--color-primary);color:#fff}
 .btn-primary:disabled{opacity:.55;cursor:not-allowed}
 .btn-outline{border:1px solid var(--color-border);color:var(--color-text-secondary);background:#fff}
+.btn-danger{background:#d92d20;color:#fff;border:none}
 .btn-sm{padding:5px 10px;font-size:12px}
 .toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;align-items:center}
 .toolbar .toolbar-add{margin-left:auto}
 .toolbar input,.toolbar select{min-width:160px}
+.toolbar input,.toolbar select,.toolbar .btn{height:38px}
+.toolbar .btn{padding:0 16px;font-size:13px}
 .product-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:14px}
 .detail-grid{display:grid;grid-template-columns:180px 1fr;gap:14px}
 .detail-grid img{width:180px;height:180px;object-fit:contain;background:var(--color-bg);border-radius:var(--radius-sm)}
@@ -271,7 +274,7 @@ input:disabled{background:var(--color-bg);color:var(--color-text-secondary)}
 
 <div class="modal-overlay" id="edit-modal" onclick="if(event.target===this)closeEdit()">
   <div class="modal-card">
-    <div class="modal-header"><h3 id="edit-title">编辑产品</h3><button class="btn btn-outline btn-sm" type="button" onclick="closeEdit()">关闭</button></div>
+    <div class="modal-header"><h3 id="edit-title">编辑产品</h3></div>
     <div class="modal-body">
       <div class="form-group"><label for="ed-model">型号</label><input id="ed-model" type="text" disabled></div>
       <div class="form-group"><label for="ed-name">产品类型</label><input id="ed-name" type="text"></div>
@@ -289,7 +292,22 @@ input:disabled{background:var(--color-bg);color:var(--color-text-secondary)}
       <div class="form-group"><label for="ed-specs">电气参数（每行一条，如流量 15L/min）</label><textarea id="ed-specs" rows="3"></textarea></div>
       <div class="form-group"><label for="ed-file">产品图片（本地上传）</label><input id="ed-file" type="file" accept=".png,.jpg,.jpeg,.webp,.pdf"></div>
     </div>
-    <div class="modal-footer"><button class="btn btn-primary" type="button" id="ed-save" onclick="saveEdit()">保存</button></div>
+    <div class="modal-footer">
+      <button class="btn btn-primary" type="button" id="ed-save" onclick="saveEdit()">保存</button>
+      <button class="btn btn-danger" type="button" id="ed-delete" onclick="confirmDeleteProduct()">删除</button>
+      <button class="btn btn-outline" type="button" onclick="closeEdit()">取消</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="del-modal" onclick="if(event.target===this)closeDeleteConfirm()">
+  <div class="modal-card" style="max-width:380px">
+    <div class="modal-header"><h3>删除产品</h3></div>
+    <div class="modal-body"><p style="font-size:13px;line-height:1.6">确定要删除「<b id="del-model-name"></b>」吗？删除后产品档案不可恢复。</p></div>
+    <div class="modal-footer">
+      <button class="btn btn-danger" type="button" id="del-confirm" onclick="deleteProduct()">确认删除</button>
+      <button class="btn btn-outline" type="button" onclick="closeDeleteConfirm()">取消</button>
+    </div>
   </div>
 </div>
 
@@ -746,6 +764,7 @@ function saveFeedback(){
 function openEdit(){
   if(!isSysadmin()||!selectedProduct)return;
   creatingProduct=false;
+  document.getElementById('ed-delete').style.display='';
   var row=selectedProduct;
   document.getElementById('edit-title').textContent='编辑产品';
   document.getElementById('ed-model').disabled=true;
@@ -769,6 +788,7 @@ function openEdit(){
 function openCreateProduct(){
   if(!isSysadmin())return;
   creatingProduct=true;
+  document.getElementById('ed-delete').style.display='none';
   document.getElementById('edit-title').textContent='新增产品档案';
   document.getElementById('ed-model').disabled=false;
   document.getElementById('ed-model').value='';
@@ -894,6 +914,31 @@ function saveAsset(){
       }
       showToast((res.data&&res.data.message)||'保存失败','error');
     }).catch(function(){btn.disabled=false;showToast('保存失败','error');});
+}
+function confirmDeleteProduct(){
+  if(creatingProduct||!selectedProduct||!selectedProduct.record_id)return;
+  document.getElementById('del-model-name').textContent=selectedProduct.product_model||'该产品';
+  document.getElementById('del-confirm').disabled=false;
+  document.getElementById('del-modal').classList.add('show');
+}
+function closeDeleteConfirm(){document.getElementById('del-modal').classList.remove('show');}
+function deleteProduct(){
+  if(!selectedProduct||!selectedProduct.record_id)return;
+  var btn=document.getElementById('del-confirm');
+  btn.disabled=true;
+  fetch('/api/knowledge/products/'+encodeURIComponent(selectedProduct.record_id),{method:'DELETE',headers:authHeaders()})
+    .then(function(r){return r.json().then(function(j){return {status:r.status,data:j};});})
+    .then(function(res){
+      btn.disabled=false;
+      if(res.status===200&&res.data&&res.data.ok){
+        closeDeleteConfirm();
+        closeEdit();
+        showToast('已删除','success');
+        loadProducts();
+        return;
+      }
+      showToast((res.data&&res.data.message)||'删除失败','error');
+    }).catch(function(){btn.disabled=false;showToast('删除失败','error');});
 }
 function deleteAsset(recordId){
   if(!isSysadmin()||!recordId)return;
