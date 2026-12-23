@@ -50,7 +50,11 @@ PRODUCT_EDIT_KEYS = (
     "tidal_volume",
     "screen",
     "driving_mechanism",
-    "certifications",
+    "certifications",    "ventilation_modes",
+    "monitoring_params",
+    "species",
+    "application_scenarios",
+    "tech_specs",
 )
 PRODUCT_FIELD_MAP = {
     "product_name": "product_name_cn",
@@ -61,6 +65,11 @@ PRODUCT_FIELD_MAP = {
     "screen": "screen",
     "driving_mechanism": "driving_mechanism",
     "certifications": "certifications",
+    "ventilation_modes": "ventilation_modes",
+    "monitoring_params": "monitoring_params",
+    "species": "species",
+    "application_scenarios": "application_scenarios",
+    "tech_specs": "tech_specs",
 }
 FIXED_LOGOS = (
     {"key": "fixed-0", "name": "RHC 主Logo（透明底）", "url": "assets/rhc-logo-full.png", "local": "rhc-logo-full.png"},
