@@ -94,11 +94,10 @@ input:disabled{background:var(--color-bg);color:var(--color-text-secondary)}
 .toolbar input,.toolbar select,.toolbar .btn{height:38px}
 .toolbar .btn{padding:0 16px;font-size:13px}
 .product-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:14px}
-.product-group{display:flex;align-items:flex-start;gap:18px;margin-bottom:24px}
-.product-group-head{flex-shrink:0;width:120px;padding-top:6px}
-.product-group-title{font-size:13px;font-weight:700;color:var(--color-text);line-height:1.4}
-.product-group-count{font-size:11px;color:var(--color-text-tertiary);margin-top:2px}
-.product-group-body{flex:1;min-width:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.product-group{margin-bottom:24px}
+.product-group-head{display:flex;align-items:center;gap:8px;margin-bottom:10px;padding-bottom:6px;border-bottom:1px solid var(--color-border-light)}
+.product-group-title{font-size:13px;font-weight:700;color:var(--color-text)}
+.product-group-count{font-size:11px;color:var(--color-text-tertiary)}
 .detail-grid{display:grid;grid-template-columns:180px 1fr;gap:14px}
 .detail-grid img{width:180px;height:180px;object-fit:contain;background:var(--color-bg);border-radius:var(--radius-sm)}
 .detail-line{margin:0 0 8px;font-size:13px}
@@ -547,8 +546,8 @@ function renderProducts(){
     var gRows=rows.filter(function(row){return productGroupOf(row)===g;});
     if(!gRows.length)return;
     html+='<div class="product-group">';
-    html+='<div class="product-group-head"><div class="product-group-title">'+esc(g.label)+'</div><div class="product-group-count">'+gRows.length+' 款</div></div>';
-    html+='<div class="product-group-body">';
+    html+='<div class="product-group-head"><span class="product-group-title">'+esc(g.label)+'</span><span class="product-group-count">'+gRows.length+' 款</span></div>';
+    html+='<div class="product-grid">';
     gRows.forEach(function(row){
       var idx=flat.length;
       flat.push(row);
@@ -561,8 +560,8 @@ function renderProducts(){
   var leftovers=rows.filter(function(row){return !productGroupOf(row);});
   if(leftovers.length){
     html+='<div class="product-group">';
-    html+='<div class="product-group-head"><div class="product-group-title">其他</div><div class="product-group-count">'+leftovers.length+' 款</div></div>';
-    html+='<div class="product-group-body">';
+    html+='<div class="product-group-head"><span class="product-group-title">其他</span><span class="product-group-count">'+leftovers.length+' 款</span></div>';
+    html+='<div class="product-grid">';
     leftovers.forEach(function(row){
       var idx=flat.length;
       flat.push(row);
