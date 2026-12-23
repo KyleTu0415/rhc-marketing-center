@@ -3538,10 +3538,11 @@ def _draft_outreach_rows(lead_id: str) -> list:
 
 
 def _published_knowledge_rows():
-    """回信只取已通过资料。读取失败时当作没有知识，不阻断草稿。"""
+    """回信只取已通过资料。读取失败时当作没有知识，不阻断草稿。LogoDel 是预置Logo删除标记，不进AI知识。"""
     try:
         from app.knowledge_submissions import published_submissions
-        return published_submissions(_load_knowledge_rows())
+        rows = published_submissions(_load_knowledge_rows())
+        return [r for r in rows if str(r.get("类型") or "").strip() != "LogoDel"]
     except Exception as exc:
         print(f"[mails] 已通过知识读取失败: {type(exc).__name__}")
         return []
@@ -11905,6 +11906,93 @@ async def api_knowledge_asset_create(request: Request):
 async def api_knowledge_asset_update(record_id: str, request: Request):
     """系统管理员编辑品牌资产。"""
     return await _save_knowledge_asset(request, record_id)
+
+
+@app.delete("/api/knowledge/assets/fixed-logo/{fixed_key}")
+async def api_knowledge_fixed_logo_delete(fixed_key: str, request: Request):
+    """删除预置Logo：写LogoDel标记记录，品牌资产页隐藏该卡片；站点门面文件不动。"""
+    user_info, err = _knowledge_actor(request)
+    if err:
+        return err
+    from app.knowledge_submissions import (
+        FIXED_LOGO_KEYS as _FK,
+        KnowledgeError as _KE,
+    )
+    if fixed_key not in _FK:
+        return JSONResponse({"ok": False, "message": "预置Logo不存在"}, status_code=404)
+    try:
+        from app.knowledge_submissions import require_sysadmin_edit
+        require_sysadmin_edit(user_info)
+    except _KE as exc:
+        return _knowledge_error(exc)
+    # 已有标记则幂等返回
+    existing = next(
+        (row for row in _load_knowledge_rows()
+         if str(row.get("类型") or "").strip() == "LogoDel"
+         and str(row.get("关联产品") or "").strip() == fixed_key),
+        None,
+    )
+    if existing:
+        return {"ok": True}
+    # 同时清掉该预置Logo的覆写记录（换图记录），彻底回到"已删除"态
+    for row in _load_knowledge_rows():
+        if (str(row.get("类型") or "").strip() == "Logo"
+                and str(row.get("关联产品") or "").strip() == fixed_key):
+            try:
+                _delete_knowledge_record(row.get("record_id"))
+            except Exception as exc:
+                print(f"[knowledge] 清理预置Logo覆写失败: {exc}")
+    try:
+        import datetime as _dt
+        from app.knowledge_submissions import TABLE_NAME as _TN, field_schema as _FS
+        _stamp = _dt.datetime.now().strftime("%Y-%m-%d %H:%M")
+        fields = {
+            "类型": "LogoDel",
+            "关联产品": fixed_key,
+            "标题": "预置Logo删除标记",
+            "说明": fixed_key,
+            "链接": "",
+            "提交人账号": str((user_info or {}).get("username") or ""),
+            "提交人姓名": _auth_display_name(user_info),
+            "提交时间": _stamp,
+            "状态": "已通过",
+            "审核人账号": str((user_info or {}).get("username") or ""),
+            "审核人姓名": _auth_display_name(user_info),
+            "审核时间": _stamp,
+            "退回原因": "",
+        }
+        _append_named_record(_TN, _FS(), fields)
+    except Exception as exc:
+        print(f"[knowledge] 写入删除标记失败: {exc}")
+        return JSONResponse({"ok": False, "message": f"删除失败：{exc}"}, status_code=502)
+    return {"ok": True}
+
+
+@app.post("/api/knowledge/assets/fixed-logo/{fixed_key}/restore")
+async def api_knowledge_fixed_logo_restore(fixed_key: str, request: Request):
+    """恢复已删除的预置Logo：清掉LogoDel标记，预置卡片重新显示。"""
+    user_info, err = _knowledge_actor(request)
+    if err:
+        return err
+    from app.knowledge_submissions import (
+        FIXED_LOGO_KEYS as _FK,
+        KnowledgeError as _KE,
+    )
+    if fixed_key not in _FK:
+        return JSONResponse({"ok": False, "message": "预置Logo不存在"}, status_code=404)
+    try:
+        from app.knowledge_submissions import require_sysadmin_edit
+        require_sysadmin_edit(user_info)
+    except _KE as exc:
+        return _knowledge_error(exc)
+    for row in _load_knowledge_rows():
+        if (str(row.get("类型") or "").strip() == "LogoDel"
+                and str(row.get("关联产品") or "").strip() == fixed_key):
+            try:
+                _delete_knowledge_record(row.get("record_id"))
+            except Exception as exc:
+                print(f"[knowledge] 清除删除标记失败: {exc}")
+    return {"ok": True}
 
 
 @app.delete("/api/knowledge/assets/{record_id}")

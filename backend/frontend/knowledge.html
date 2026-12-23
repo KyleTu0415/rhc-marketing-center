@@ -135,6 +135,8 @@ input:disabled{background:var(--color-bg);color:var(--color-text-secondary)}
 .logo-card{border:1px solid var(--color-border);border-radius:var(--radius-md);padding:12px;background:#fff}
 .logo-card img{width:100%;height:96px;object-fit:contain;background:var(--color-bg)}
 .logo-card p{margin:8px 0 0;font-size:12px}
+.logo-deleted{opacity:.6;border-style:dashed}
+.logo-deleted img{display:none}
 .asset-item{padding:12px 0;border-top:1px solid var(--color-border-light)}
 .asset-item:first-child{border-top:none}
 .row-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
@@ -515,9 +517,21 @@ function mediaUrl(row){
   }
   return '';
 }
+function deletedFixedKeys(){
+  var keys={};
+  published.forEach(function(row){
+    if(row['类型']==='LogoDel'){
+      var key=(row['关联产品']||'').trim();
+      if(key)keys[key]=true;
+    }
+  });
+  return keys;
+}
 function logoRows(){
   var rows=[];
+  var deletedKeys=deletedFixedKeys();
   FIXED_LOGOS.forEach(function(logo){
+    if(deletedKeys[logo.key])return;
     var replacement=published.find(function(row){return row['类型']==='Logo'&&row['关联产品']===logo.key;});
     rows.push({
       key:logo.key,
@@ -762,13 +776,22 @@ function adminAssetButtons(kind, recordId, fixedKey){
 }
 function renderBrand(){
   var logos=logoRows();
+  var deletedRows=published.filter(function(row){return row['类型']==='LogoDel';});
+  var deletedHtml=isSysadmin()?deletedRows.map(function(row){
+    var key=(row['关联产品']||'').trim();
+    var logo=FIXED_LOGOS.find(function(item){return item.key===key;});
+    var name=logo?logo.name:key;
+    return '<div class="logo-card logo-deleted"><p>'+esc(name)+'</p><p class="muted">已删除（站点门面不受影响）</p>'
+      +'<div class="row-actions"><button class="btn btn-outline btn-sm" type="button" onclick="restoreFixedLogo(\''+esc(key)+'\')">恢复</button></div>'
+      +'</div>';
+  }).join(''):'';
   document.getElementById('logo-grid').innerHTML=logos.map(function(logo){
     var img=logo.url?'<img src="'+esc(logo.url)+'" alt="'+esc(logo.name)+'">':'';
     return '<div class="logo-card">'+img+'<p>'+esc(logo.name)+'</p>'
       +'<div class="row-actions"><button class="btn btn-outline btn-sm" type="button" data-download="logo" data-id="'+esc(logo.key)+'" data-name="'+esc(logo.name)+'">下载原图</button></div>'
       +adminAssetButtons('Logo',logo.record_id,logo.fixed?logo.key:'')
       +'</div>';
-  }).join('');
+  }).join('')+deletedHtml;
   var promos=published.filter(function(row){return row['类型']==='宣传素材';});
   document.getElementById('promo-list').innerHTML=promos.length?promos.map(function(row){
     return '<div class="asset-item"><strong>'+esc(row['标题'])+'</strong><div class="muted">'+esc(row['说明'])+'</div>'
@@ -974,22 +997,26 @@ function openAsset(kind, recordId, fixedKey){
     }).join('');
     productSel.value=linkable&&row?(row['关联产品']||''):'';
   }
-  document.getElementById('as-delete').style.display=recordId?'':'none';
+  document.getElementById('as-delete').style.display=(recordId||fixedKey)?'':'none';
   document.getElementById('asset-modal').classList.add('show');
 }
 function closeAsset(){document.getElementById('asset-modal').classList.remove('show');assetDraft=null;}
 function confirmDeleteAsset(){
-  if(!assetDraft||!assetDraft.recordId)return;
+  if(!assetDraft||(!assetDraft.recordId&&!assetDraft.fixedKey))return;
   document.getElementById('asset-del-name').textContent=document.getElementById('as-title').value||'该资产';
   document.getElementById('asset-del-confirm').disabled=false;
   document.getElementById('asset-del-modal').classList.add('show');
 }
 function closeAssetDeleteConfirm(){document.getElementById('asset-del-modal').classList.remove('show');}
 function doDeleteAsset(){
-  if(!assetDraft||!assetDraft.recordId)return;
+  if(!assetDraft)return;
+  var target=assetDraft.recordId
+    ?'/api/knowledge/assets/'+encodeURIComponent(assetDraft.recordId)
+    :(assetDraft.fixedKey?'/api/knowledge/assets/fixed-logo/'+encodeURIComponent(assetDraft.fixedKey):'');
+  if(!target){closeAssetDeleteConfirm();return;}
   var btn=document.getElementById('asset-del-confirm');
   btn.disabled=true;
-  fetch('/api/knowledge/assets/'+encodeURIComponent(assetDraft.recordId),{method:'DELETE',headers:authHeaders()})
+  fetch(target,{method:'DELETE',headers:authHeaders()})
     .then(function(r){return r.json().then(function(j){return {status:r.status,data:j};});})
     .then(function(res){
       btn.disabled=false;
@@ -1002,6 +1029,19 @@ function doDeleteAsset(){
       }
       showToast((res.data&&res.data.message)||'删除失败','error');
     }).catch(function(){btn.disabled=false;showToast('删除失败','error');});
+}
+function restoreFixedLogo(key){
+  if(!isSysadmin()||!key)return;
+  fetch('/api/knowledge/assets/fixed-logo/'+encodeURIComponent(key)+'/restore',{method:'POST',headers:authHeaders()})
+    .then(function(r){return r.json().then(function(j){return {status:r.status,data:j};});})
+    .then(function(res){
+      if(res.status===200&&res.data&&res.data.ok){
+        showToast('已恢复','success');
+        loadPublished();
+        return;
+      }
+      showToast((res.data&&res.data.message)||'恢复失败','error');
+    }).catch(function(){showToast('恢复失败','error');});
 }
 function saveAsset(){
   if(!assetDraft)return;
