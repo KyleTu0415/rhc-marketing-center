@@ -440,14 +440,20 @@ function switchBrandTab(tab,el){
   var pane=document.getElementById('brand-'+tab);
   if(pane)pane.classList.add('active');
 }
+var PRODUCT_LOCAL_IMAGES={};
+(function(){
+  var map={'V5 Plus':'V5_Plus.png','V5':'V5.png','X35VET':'X35VET.png','X55VET':'X55VET.png','V3':'V3.png','X8':'X8.png','V3 MRI':'V3_MRI.png','QV10':'QV10.png','Q800':'Q800.png','M800':'M800.png','L800':'L800.png','CV50':'CV50.png','CV50pro':'CV50pro.png','DC50':'DC50.png','DB15S':'DB15S.png','SA Series':'SA_Series.png','SP Series':'SP_Series.png'};
+  for(var k in map)PRODUCT_LOCAL_IMAGES[k]='assets/products/'+map[k];
+})();
 function proxyImg(url){
   if(!url)return '';
   var s=String(url);
   if(s.indexOf('/api/proxy-image')===0)return s;
-  if(/^https?:\/\//i.test(s)&&/iili\.io|freeimage\.host|feishu\.cn/i.test(s)){
-    return '/api/proxy-image?url='+encodeURIComponent(s);
-  }
-  return s;
+  if(s.indexOf('assets/products/')===0)return s;
+  return s;  /* 本地资产走 productLocalImg()；外链维持原样，交由浏览器/CDN直连 */
+}
+function productLocalImg(model){
+  return PRODUCT_LOCAL_IMAGES[model]||'';   /* 本地静态资产，随站点部署，无图床依赖 */
 }
 function placeholderSvg(name){
   return 'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect fill="#FDE8EA" width="200" height="200"/><text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle" fill="#C8102E" font-size="14" font-family="sans-serif">'+name+'</text></svg>');
@@ -561,8 +567,8 @@ function renderProducts(){
     var idx=flat.length;
     flat.push(row);
     var model=filled(row.product_model)||'—';
-    var img=filled(row.product_image_url)||placeholderSvg(model);
-    return '<button class="media-item" type="button" onclick="openProduct('+idx+')"><img class="media-thumb" loading="lazy" src="'+esc(proxyImg(img))+'" alt="'+esc(model)+'" onerror="this.onerror=null;this.src=placeholderSvg(this.alt)"><div class="media-meta"><div class="media-name">'+esc(model)+'</div><div class="media-tag">'+esc(row.product_name_cn||row.product_name||'—')+'</div></div></button>';
+    var img=productLocalImg(model)||filled(row.product_image_url)||placeholderSvg(model);
+    return '<button class="media-item" type="button" onclick="openProduct('+idx+')"><img class="media-thumb" loading="lazy" src="'+esc(img)+'" alt="'+esc(model)+'" onerror="this.onerror=null;this.src=placeholderSvg(this.alt)"><div class="media-meta"><div class="media-name">'+esc(model)+'</div><div class="media-tag">'+esc(row.product_name_cn||row.product_name||'—')+'</div></div></button>';
   }
   PRODUCT_GROUPS.forEach(function(g){
     var gRows=rows.filter(function(row){return productGroupOf(row)===g;});
@@ -638,15 +644,15 @@ function openProduct(index){
   document.getElementById('detail-actions').innerHTML=isSysadmin()
     ?'<button class="btn btn-primary btn-sm" type="button" onclick="openEdit()">编辑</button>'
     :'<button class="btn btn-outline btn-sm" type="button" onclick="openFeedback()">反馈</button>';
-  var image=filled(row.product_image_url);
   var model=selectedModel||'—';
+  var image=productLocalImg(model)||filled(row.product_image_url);
   var typeCn=filled(row.product_name_cn)||filled(row.product_name);
   var typeEn=filled(row.product_name_en);
   var html='';
   /* 主视觉行：左图约1/3宽等比缩放，右侧产品型号+产品类型 */
   html+='<div class="pd-hero">'
     +'<div class="pd-img">'
-    +(image?'<img src="'+esc(proxyImg(image))+'" alt="'+esc(model)+'" onerror="this.onerror=null;this.src=placeholderSvg(this.alt)">'
+    +(image?'<img src="'+esc(image)+'" alt="'+esc(model)+'" onerror="this.onerror=null;this.src=placeholderSvg(this.alt)">'
       :'<div class="pd-hero-ph">'+esc(model)+'</div>')
     +'</div>'
     +'<div class="pd-head"><div class="pd-model">'+esc(model)+'</div>'
