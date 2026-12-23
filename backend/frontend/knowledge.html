@@ -323,7 +323,7 @@ input:disabled{background:var(--color-bg);color:var(--color-text-secondary)}
 
 <div class="modal-overlay" id="asset-modal" onclick="if(event.target===this)closeAsset()">
   <div class="modal-card">
-    <div class="modal-header"><h3 id="asset-title">品牌资产</h3><button class="btn btn-outline btn-sm" type="button" onclick="closeAsset()">关闭</button></div>
+    <div class="modal-header"><h3 id="asset-title">品牌资产</h3></div>
     <div class="modal-body">
       <div class="form-group"><label for="as-title">标题</label><input id="as-title" type="text"></div>
       <div class="form-group"><label for="as-detail">说明</label><textarea id="as-detail"></textarea></div>
@@ -331,7 +331,22 @@ input:disabled{background:var(--color-bg);color:var(--color-text-secondary)}
       <div class="form-group" id="as-product-group" style="display:none"><label for="as-product">关联产品</label><select id="as-product"><option value="">不关联型号</option></select></div>
       <div class="form-group"><label for="as-file" id="as-file-label">本地文件</label><input id="as-file" type="file" accept=".png,.jpg,.jpeg,.webp,.pdf"></div>
     </div>
-    <div class="modal-footer"><button class="btn btn-primary" type="button" id="as-save" onclick="saveAsset()">保存</button></div>
+    <div class="modal-footer">
+      <button class="btn btn-primary" type="button" id="as-save" onclick="saveAsset()">保存</button>
+      <button class="btn btn-danger" type="button" id="as-delete" onclick="confirmDeleteAsset()">删除</button>
+      <button class="btn btn-outline" type="button" onclick="closeAsset()">取消</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="asset-del-modal" onclick="if(event.target===this)closeAssetDeleteConfirm()">
+  <div class="modal-card" style="max-width:380px">
+    <div class="modal-header"><h3>删除品牌资产</h3></div>
+    <div class="modal-body"><p style="font-size:13px;line-height:1.6">确定要删除「<b id="asset-del-name"></b>」吗？删除后不可恢复。</p></div>
+    <div class="modal-footer">
+      <button class="btn btn-danger" type="button" id="asset-del-confirm" onclick="doDeleteAsset()">确认删除</button>
+      <button class="btn btn-outline" type="button" onclick="closeAssetDeleteConfirm()">取消</button>
+    </div>
   </div>
 </div>
 
@@ -959,9 +974,35 @@ function openAsset(kind, recordId, fixedKey){
     }).join('');
     productSel.value=linkable&&row?(row['关联产品']||''):'';
   }
+  document.getElementById('as-delete').style.display=recordId?'':'none';
   document.getElementById('asset-modal').classList.add('show');
 }
 function closeAsset(){document.getElementById('asset-modal').classList.remove('show');assetDraft=null;}
+function confirmDeleteAsset(){
+  if(!assetDraft||!assetDraft.recordId)return;
+  document.getElementById('asset-del-name').textContent=document.getElementById('as-title').value||'该资产';
+  document.getElementById('asset-del-confirm').disabled=false;
+  document.getElementById('asset-del-modal').classList.add('show');
+}
+function closeAssetDeleteConfirm(){document.getElementById('asset-del-modal').classList.remove('show');}
+function doDeleteAsset(){
+  if(!assetDraft||!assetDraft.recordId)return;
+  var btn=document.getElementById('asset-del-confirm');
+  btn.disabled=true;
+  fetch('/api/knowledge/assets/'+encodeURIComponent(assetDraft.recordId),{method:'DELETE',headers:authHeaders()})
+    .then(function(r){return r.json().then(function(j){return {status:r.status,data:j};});})
+    .then(function(res){
+      btn.disabled=false;
+      if(res.status===200&&res.data&&res.data.ok){
+        closeAssetDeleteConfirm();
+        closeAsset();
+        showToast('已删除','success');
+        loadPublished();
+        return;
+      }
+      showToast((res.data&&res.data.message)||'删除失败','error');
+    }).catch(function(){btn.disabled=false;showToast('删除失败','error');});
+}
 function saveAsset(){
   if(!assetDraft)return;
   var file=checkedFile(document.getElementById('as-file'));
