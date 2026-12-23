@@ -98,6 +98,11 @@ input:disabled{background:var(--color-bg);color:var(--color-text-secondary)}
 .product-group-head{display:flex;align-items:center;gap:8px;margin-bottom:10px;padding-bottom:6px;border-bottom:1px solid var(--color-border-light)}
 .product-group-title{font-size:13px;font-weight:700;color:var(--color-text)}
 .product-group-count{font-size:11px;color:var(--color-text-tertiary)}
+.product-sub{margin:12px 0 0 14px}
+.product-sub:first-of-type{margin-top:8px}
+.product-sub-head{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.product-sub-title{font-size:12px;font-weight:600;color:var(--color-text-secondary)}
+.product-sub-count{font-size:11px;color:var(--color-text-tertiary)}
 .detail-grid{display:grid;grid-template-columns:180px 1fr;gap:14px}
 .detail-grid img{width:180px;height:180px;object-fit:contain;background:var(--color-bg);border-radius:var(--radius-sm)}
 .detail-line{margin:0 0 8px;font-size:13px}
@@ -539,45 +544,52 @@ function renderProducts(){
   rows=ordered;
   if(count)count.textContent=rows.length+' 个产品';
   if(!rows.length){grid.innerHTML='<p class="muted">没有匹配的产品</p>';grid._rows=[];return;}
-  /* 分组区块渲染：每个分类一个 section，隔开罗列 */
+  /* 分组区块渲染：顶级分类一个 section；有子级的先按子块排 */
   var html='';
   var flat=[];
+  function cardHtml(row){
+    var idx=flat.length;
+    flat.push(row);
+    var model=filled(row.product_model)||'—';
+    var img=filled(row.product_image_url)||placeholderSvg(model);
+    return '<button class="media-item" type="button" onclick="openProduct('+idx+')"><img class="media-thumb" src="'+esc(img)+'" alt="'+esc(model)+'" onerror="this.onerror=null;this.src=placeholderSvg(this.alt)"><div class="media-meta"><div class="media-name">'+esc(model)+'</div><div class="media-tag">'+esc(row.product_name_cn||row.product_name||'—')+'</div></div></button>';
+  }
   PRODUCT_GROUPS.forEach(function(g){
     var gRows=rows.filter(function(row){return productGroupOf(row)===g;});
     if(!gRows.length)return;
     html+='<div class="product-group">';
     html+='<div class="product-group-head"><span class="product-group-title">'+esc(g.label)+'</span><span class="product-group-count">'+gRows.length+' 款</span></div>';
-    html+='<div class="product-grid">';
-    gRows.forEach(function(row){
-      var idx=flat.length;
-      flat.push(row);
-      var model=filled(row.product_model)||'—';
-      var img=filled(row.product_image_url)||placeholderSvg(model);
-      html+='<button class="media-item" type="button" onclick="openProduct('+idx+')"><img class="media-thumb" src="'+esc(img)+'" alt="'+esc(model)+'" onerror="this.onerror=null;this.src=placeholderSvg(this.alt)"><div class="media-meta"><div class="media-name">'+esc(model)+'</div><div class="media-tag">'+esc(row.product_name_cn||row.product_name||'—')+'</div></div></button>';
-    });
-    html+='</div></div>';
+    if(g.sub&&g.sub.length){
+      /* 麻醉设备等含子级：按子块「标题行+卡片」依次罗列 */
+      g.sub.forEach(function(sub){
+        var subRows=gRows.filter(function(row){return sub.match.indexOf(filled(row.product_model))!==-1;});
+        if(!subRows.length)return;
+        html+='<div class="product-sub">';
+        html+='<div class="product-sub-head"><span class="product-sub-title">'+esc(sub.label)+'</span><span class="product-sub-count">'+subRows.length+' 款</span></div>';
+        html+='<div class="product-grid">'+subRows.map(cardHtml).join('')+'</div>';
+        html+='</div>';
+      });
+    }else{
+      html+='<div class="product-grid">'+gRows.map(cardHtml).join('')+'</div>';
+    }
+    html+='</div>';
   });
   var leftovers=rows.filter(function(row){return !productGroupOf(row);});
   if(leftovers.length){
     html+='<div class="product-group">';
     html+='<div class="product-group-head"><span class="product-group-title">其他</span><span class="product-group-count">'+leftovers.length+' 款</span></div>';
-    html+='<div class="product-grid">';
-    leftovers.forEach(function(row){
-      var idx=flat.length;
-      flat.push(row);
-      var model=filled(row.product_model)||'—';
-      var img=filled(row.product_image_url)||placeholderSvg(model);
-      html+='<button class="media-item" type="button" onclick="openProduct('+idx+')"><img class="media-thumb" src="'+esc(img)+'" alt="'+esc(model)+'" onerror="this.onerror=null;this.src=placeholderSvg(this.alt)"><div class="media-meta"><div class="media-name">'+esc(model)+'</div><div class="media-tag">'+esc(row.product_name_cn||row.product_name||'—')+'</div></div></button>';
-    });
-    html+='</div></div>';
+    html+='<div class="product-grid">'+leftovers.map(cardHtml).join('')+'</div>';
+    html+='</div>';
   }
   grid.innerHTML=html;
   grid._rows=flat;
 }
 var PRODUCT_GROUPS=[
   {key:'solu', label:'动物麻醉解决方案', match:['X55VET','M800']},
-  {key:'anes_machine', label:'麻醉机', match:['V5 Plus','V5','X35VET','V3','CV50','CV50pro','V3 MRI','L800','Q800','TX8T1']},
-  {key:'anes_vent', label:'麻醉呼吸机', match:['X8']},
+  {key:'anes', label:'麻醉设备', match:['V5 Plus','V5','X35VET','V3','CV50','CV50pro','V3 MRI','L800','Q800','TX8T1','X8'], sub:[
+    {label:'麻醉机', match:['V5 Plus','V5','X35VET','V3','CV50','CV50pro','V3 MRI','L800','Q800','TX8T1']},
+    {label:'麻醉呼吸机', match:['X8']}
+  ]},
   {key:'resp', label:'呼吸治疗设备', match:['QV10']},
   {key:'acc', label:'配套设备', match:['DC50','DB15S','RNPet 12E','SA Series','SP Series']}
 ];
