@@ -11743,6 +11743,7 @@ async def api_knowledge_product_edit(record_id: str, request: Request):
     except Exception as exc:
         print(f"[knowledge] 产品保存失败: {exc}")
         return JSONResponse({"ok": False, "message": f"保存失败：{exc}"}, status_code=502)
+    _invalidate_products_cache()
     return {"ok": True}
 
 
@@ -11787,6 +11788,7 @@ async def api_knowledge_product_create(request: Request):
     except Exception as exc:
         print(f"[knowledge] 新增产品失败: {exc}")
         return JSONResponse({"ok": False, "message": f"保存失败：{exc}"}, status_code=502)
+    _invalidate_products_cache()
     return {"ok": True, "record_id": record_id}
 
 
