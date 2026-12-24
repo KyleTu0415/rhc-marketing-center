@@ -10318,7 +10318,11 @@ def _vision_ocr(filename: str, data: bytes) -> str:
             },
         )
     if resp.status_code != 200:
-        raise RuntimeError(f"视觉模型 HTTP {resp.status_code}，请稍后重试或改用 Excel 导入")
+        try:
+            detail = str((resp.json() or {}).get("error", {}).get("message") or resp.text[:120])
+        except Exception:
+            detail = resp.text[:120]
+        raise RuntimeError(f"视觉模型 HTTP {resp.status_code}：{detail}")
     content = resp.json()["choices"][0]["message"]["content"]
     text = str(content or "").strip()
     if not text:
