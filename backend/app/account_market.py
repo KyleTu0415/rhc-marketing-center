@@ -259,27 +259,44 @@ def signal_library_owner(lead, accounts):
     return str(holders[0].get("username") or "").strip()
 
 
-def lead_in_signal_library(lead, accounts, username, role=""):
-    """能认领或反馈时为真。管理员可操作全部已分配市场，其他人须是该市场唯一启用负责人。
+def _lead_market_code(lead):
+    """线索地区能识别出的市场代码。识别不出返回空。"""
+    return COUNTRY_MARKET.get(country_of_region((lead or {}).get("地区"))) or ""
 
-    文件导入线索：sales 导入的留给导入人本人；admin 留置的（历史语义「留给管理员分配」）
-    对 admin/sysadmin 放行——与信号总表「分配认领人」流程衔接，管理员分配前可先操作。
-    导入人本人即便角色变化也保留操作权。
+
+def _manager_open_lead(lead):
+    """管理员/系统管理员的开放信号判定：未认领未排除、判型完成、置信达标、市场可识别。
+
+    不依赖市场是否有唯一启用负责人——销售离职或市场负责人空缺时线索不悬空，
+    管理员可直接操作并在信号总表重新分配。置信门槛保留，低质线索不进信号库。
     """
+    if not _open_unclaimed_lead(lead):
+        return False
+    if _lead_value(lead, "地区置信") not in SIGNAL_CONFIDENCE:
+        return False
+    return bool(_lead_market_code(lead))
+
+
+def lead_in_signal_library(lead, accounts, username, role=""):
+    """能认领或反馈时为真。
+
+    管理员和系统管理员可操作全部开放信号（搜索线索与各类导入留置），不绑具体负责人；
+    其他人：搜索线索须是该市场唯一启用负责人，sales 导入的留给导入人本人。
+    """
+    if _role_key(role) in ("admin", "sysadmin"):
+        if is_file_import_lead(lead):
+            return _open_imported_unclaimed(lead)
+        return _manager_open_lead(lead)
     if is_file_import_lead(lead):
         if not _open_imported_unclaimed(lead):
             return False
         kind = import_hold_kind(lead)
         if kind == "sales":
             return import_hold_username(lead) == str(username or "").strip()
-        if _role_key(role) in ("admin", "sysadmin"):
-            return True
         return _lead_value(lead, "导入人") == str(username or "").strip()
     owner = signal_library_owner(lead, accounts)
     if not owner:
         return False
-    if _role_key(role) == "admin":
-        return True
     return owner == str(username or "").strip()
 
 
@@ -291,7 +308,7 @@ def public_lead_view(lead, accounts, username, role=""):
 
 
 def lead_visible_in_signal_library(lead, accounts, username, role=""):
-    """信号库能看见的范围。系统管理员和管理员看全部已分配市场，其他人只看自己负责的市场。"""
+    """信号库能看见的范围。管理员和系统管理员看全部开放信号，其他人只看自己负责市场或自己导入的。"""
     if is_file_import_lead(lead):
         if not _open_imported_unclaimed(lead):
             return False
@@ -302,11 +319,11 @@ def lead_visible_in_signal_library(lead, accounts, username, role=""):
         if role_key in ("sysadmin", "admin"):
             return True
         return import_hold_username(lead) == str(username or "").strip()
+    if _role_key(role) in ("sysadmin", "admin"):
+        return _manager_open_lead(lead)
     owner = signal_library_owner(lead, accounts)
     if not owner:
         return False
-    if _role_key(role) in ("sysadmin", "admin"):
-        return True
     return owner == str(username or "").strip()
 
 

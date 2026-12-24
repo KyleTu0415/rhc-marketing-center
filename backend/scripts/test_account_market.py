@@ -584,6 +584,8 @@ def test_sysadmin_sees_assigned_markets_but_cannot_claim():
 
 
 def test_sysadmin_operable_only_on_owned_market():
+    """2026-12-24 语义更新：管理员和系统管理员对全部开放信号可操作（销售离职线索不悬空），
+    销售仍只能操作自己负责市场的线索。"""
     accounts = [
         _row("Sales_002", "甲", "sales", "TR"),
         _row("root", "系统", "sysadmin", "MX"),
@@ -592,9 +594,10 @@ def test_sysadmin_operable_only_on_owned_market():
     mexico = _lead("直接相关", "Mexico", "高")
     assert lead_visible_in_signal_library(turkey, accounts, "root", "sysadmin")
     assert lead_visible_in_signal_library(mexico, accounts, "root", "sysadmin")
-    turkey_view = public_lead_view(turkey, accounts, "root")
-    mexico_view = public_lead_view(mexico, accounts, "root")
-    assert turkey_view["可操作"] is False
+    turkey_view = public_lead_view(turkey, accounts, "root", "sysadmin")
+    mexico_view = public_lead_view(mexico, accounts, "root", "sysadmin")
+    # sysadmin 全市场可操作
+    assert turkey_view["可操作"] is True
     assert mexico_view["可操作"] is True
     assert "可操作" not in turkey
     sales_view = public_lead_view(turkey, accounts, "Sales_002")
@@ -636,8 +639,9 @@ def test_admin_sees_and_operates_assigned_markets():
     mexico_view = public_lead_view(mexico, accounts, "keeper", "admin")
     assert turkey_view["可操作"] is True
     assert mexico_view["可操作"] is True
+    # keeper 不传 role（空角色）不可操作；sysadmin 无负责市场也可操作（2026-12-24 新语义）
     assert not lead_in_signal_library(turkey, accounts, "keeper")
-    assert public_lead_view(turkey, accounts, "root", "sysadmin")["可操作"] is False
+    assert public_lead_view(turkey, accounts, "root", "sysadmin")["可操作"] is True
     assert public_lead_view(turkey, accounts, "Sales_002", "sales")["可操作"] is True
     assert not lead_visible_in_signal_library(mexico, accounts, "Sales_002", "sales")
     spain = _lead("直接相关", "Spain", "高")
