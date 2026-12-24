@@ -5,6 +5,12 @@ MARKET_FIELD = "负责市场"
 MARKET_ORDER = ("TR", "MX")
 MARKET_LABELS = {"TR": "土耳其", "MX": "墨西哥"}
 COUNTRY_MARKET = {"Turkey": "TR", "Mexico": "MX"}
+MARKET_COUNTRY = {code: name for name, code in COUNTRY_MARKET.items()}
+# 地区字段的中英别名：Excel 导入手填「土耳其/墨西哥」等中文写法时同样命中市场代码。
+COUNTRY_ALIASES = {
+    "Turkey": "TR", "Türkiye": "TR", "土耳其": "TR",
+    "Mexico": "MX", "墨西哥": "MX",
+}
 SIGNAL_VERDICTS = ("直接相关", "待确认", "不相关")
 SIGNAL_CONFIDENCE = ("中", "高", "人工确认")
 NON_SPECIFIC_REGIONS = ("", "未知", "欧洲", "阿拉伯语区", "东欧区")
@@ -144,12 +150,37 @@ def claim_assignee(verdict, region, confidence, accounts, existing_claimer=""):
 
 
 def country_of_region(region):
-    """去掉「其他 - 」这类前缀，只留国家名。国家名里的连字符保留。"""
+    """地区字段归一成国家名。中文英文写法都能识别（土耳其=Turkey、墨西哥=Mexico）。
+
+    顺序：先整串命中；再对「A - B」「A B」两种分隔各拆一次、前后段分别识别
+    （覆盖「土耳其 - 伊斯坦布尔」「Turkey - Istanbul」「其他 - 土耳其」）；
+    都不命中时保持原行为——去掉「其他 - 」前缀只留后半段。
+    """
     text = str(region or "").strip()
+    hit = _match_country(text)
+    if hit:
+        return hit
+    for sep in (" - ", " "):
+        parts = text.split(sep, 1)
+        if len(parts) == 2:
+            for candidate in (parts[0].strip(), parts[1].strip()):
+                hit = _match_country(candidate)
+                if hit:
+                    return hit
     parts = text.split(" - ", 1)
     if len(parts) == 2:
         return parts[1].strip()
     return text
+
+
+def _match_country(text):
+    """查中英别名表与标准国名。命中返回标准英文名，否则返回空。"""
+    alias = COUNTRY_ALIASES.get(text)
+    if alias:
+        return MARKET_COUNTRY[alias]
+    if text in COUNTRY_MARKET:
+        return text
+    return ""
 
 
 def _lead_value(lead, key):

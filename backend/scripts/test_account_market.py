@@ -660,6 +660,32 @@ def test_role_change_keeps_market():
     assert result["fields"]["角色"] == "admin"
 
 
+
+def test_region_chinese_and_city_suffix_map_to_market():
+    """地区写中文（土耳其/墨西哥）或带城市后缀时，信号库归属与可操作性不受写法影响。"""
+    from app.account_market import country_of_region
+    accounts = [
+        _row("Sales_002", "甲", "sales", "TR"),
+        _row("root", "系统", "sysadmin", "MX"),
+    ]
+    # 纯中文写法与「国家 - 城市」写法都归一到标准国名
+    assert country_of_region("土耳其") == "Turkey"
+    assert country_of_region("墨西哥") == "Mexico"
+    assert country_of_region("土耳其 - 伊斯坦布尔") == "Turkey"
+    assert country_of_region("Turkey - Istanbul") == "Turkey"
+    assert country_of_region("其他 - 土耳其") == "Turkey"
+    assert country_of_region("其他 - 未知") == "未知"
+    # 中等置信 + 中文地区：TR 负责人可见可操作，与英文写法一致
+    for region in ("土耳其", "Turkey", "土耳其 - 伊斯坦布尔"):
+        lead_cn = _lead("直接相关", region, "中")
+        assert lead_visible_in_signal_library(lead_cn, accounts, "Sales_002", "sales")
+        assert lead_in_signal_library(lead_cn, accounts, "Sales_002", "sales")
+    # 墨西哥中文写法由 MX 负责人可操作
+    lead_mx_cn = _lead("直接相关", "墨西哥", "中")
+    assert lead_in_signal_library(lead_mx_cn, accounts, "root", "sysadmin")
+    assert not lead_in_signal_library(lead_mx_cn, accounts, "Sales_002", "sales")
+
+
 if __name__ == "__main__":
     test_fill_empty_sales_by_username()
     test_non_sales_sales_002_does_not_get_tr()
@@ -684,4 +710,5 @@ if __name__ == "__main__":
     test_admin_sees_and_operates_assigned_markets()
     test_role_change_keeps_market()
     test_file_import_visibility()
+    test_region_chinese_and_city_suffix_map_to_market()
     print("ok")
