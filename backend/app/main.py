@@ -10272,6 +10272,60 @@ def _import_llm_text(prompt: str) -> str:
         return ""
 
 
+# ===== 图片导入（视觉模型 OCR，客户名单截图 → 文本 → 客户行） =====
+_VISION_MIME = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
+_VISION_OCR_PROMPT = (
+    "你是客户名单录入助手。请仔细看图，把图中所有公司/客户记录逐条转成 JSON 数组。"
+    "每项包含 company, website, region, email, phone, linkedin, decision_maker 字段，没有的字段用空字符串。"
+    "只提取图片里明确写出的信息，不要编造或猜测。识别表格或列表时保持行对应关系，别串行。"
+    "只输出 JSON 数组，不要输出任何其他文字。"
+)
+
+
+def _is_image_file(filename: str) -> bool:
+    name = str(filename or "").lower()
+    return any(name.endswith(ext) for ext in _VISION_MIME)
+
+
+def _vision_ocr(filename: str, data: bytes) -> str:
+    """图片 → 视觉模型 → 文本（JSON 数组）。key 未配置时抛出友好错误。"""
+    import base64
+    import httpx
+    api_key = os.getenv("VISION_API_KEY", "").strip()
+    base_url = os.getenv("VISION_BASE_URL", "").strip().rstrip("/")
+    if not base_url:
+        base_url = "https://open.bigmodel.cn/api/paas/v4"
+    model = os.getenv("VISION_MODEL", "").strip() or "glm-4v-flash"
+    if not api_key:
+        raise RuntimeError("图片导入还没开通：需要管理员配置视觉模型 API Key（VISION_API_KEY），请先用 Excel 导入")
+    name = str(filename or "").lower()
+    mime = next((m for ext, m in _VISION_MIME.items() if name.endswith(ext)), "image/jpeg")
+    b64 = base64.b64encode(data or b"").decode("ascii")
+    with httpx.Client(timeout=120) as client:
+        resp = client.post(
+            f"{base_url}/chat/completions",
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+            json={
+                "model": model,
+                "messages": [{
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": _VISION_OCR_PROMPT},
+                        {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}},
+                    ],
+                }],
+                "temperature": 0.1,
+            },
+        )
+    if resp.status_code != 200:
+        raise RuntimeError(f"视觉模型 HTTP {resp.status_code}，请稍后重试或改用 Excel 导入")
+    content = resp.json()["choices"][0]["message"]["content"]
+    text = str(content or "").strip()
+    if not text:
+        raise RuntimeError("视觉模型没有识别出内容，请改用 Excel 导入")
+    return text
+
+
 def _existing_lead_by_domain(leads):
     found = {}
     for lead in leads or []:
@@ -10547,24 +10601,34 @@ def _import_task_public(state):
 
 def _run_import_preview_task(task_id, filename, data):
     """后台执行预览识别，把进度实时写进任务状态，供轮询接口读取。"""
-    from app.lead_import import (extract_file_text, extract_prompt, parse_import_file_ex,
-                                 rows_from_llm_json)
+    from app.lead_import import (MAX_IMPORT_BYTES, extract_file_text, extract_prompt,
+                                 parse_import_file_ex, rows_from_llm_json, rows_from_text)
     state = _import_tasks.get(task_id)
     if state is None:
         return
     try:
+        if len(data or b"") > MAX_IMPORT_BYTES:
+            raise ValueError("文件超过 8MB")
         state["phase"] = "parse"
         state["detail"] = "正在解析表格内容"
         rules = _header_rules_map()
-        rows, headers = parse_import_file_ex(filename, data, rules)
-        lower = (filename or "").lower()
-        if lower.endswith((".docx", ".pdf")):
-            state["detail"] = "正在识别文档内容"
-            text = extract_file_text(filename, data)
-            llm_rows = rows_from_llm_json(_import_llm_text(extract_prompt(text))) if text else []
-            if llm_rows:
-                rows = llm_rows
-                headers = []
+        rows, headers = [], []
+        if _is_image_file(filename):
+            # 图片：视觉模型 OCR → JSON 行（解析失败退回纯文本提取）
+            state["detail"] = "正在识别图片内容（视觉模型）"
+            text = _vision_ocr(filename, data)
+            llm_rows = rows_from_llm_json(text)
+            rows = llm_rows or rows_from_text(text)
+        else:
+            rows, headers = parse_import_file_ex(filename, data, rules)
+            lower = (filename or "").lower()
+            if lower.endswith((".docx", ".pdf")):
+                state["detail"] = "正在识别文档内容"
+                text = extract_file_text(filename, data)
+                llm_rows = rows_from_llm_json(_import_llm_text(extract_prompt(text))) if text else []
+                if llm_rows:
+                    rows = llm_rows
+                    headers = []
         if not rows:
             raise ValueError("没有识别到客户信息")
         state["headers"] = headers

@@ -6134,7 +6134,7 @@ function openImportModal(){
   renderImportPreview();
   var drop=document.getElementById('import-drop');
   var input=document.getElementById('import-file');
-  if(drop) drop.textContent='点击选择 Excel、Word 或 PDF，或把文件拖到这里';
+  if(drop) drop.textContent='点击选择 Excel、Word、PDF 或图片（JPG／PNG／WebP），或把文件拖到这里';
   if(input) input.value='';
 }
 function closeImportModal(){
@@ -6161,7 +6161,7 @@ function bindImportDrop(){
 var importPollTimer=null;
 var importElapsedTimer=null;
 var importElapsedSecs=0;
-var importDropDefault='点击选择 Excel、Word 或 PDF，或把文件拖到这里';
+var importDropDefault='点击选择 Excel、Word、PDF 或图片（JPG／PNG／WebP），或把文件拖到这里';
 
 function stopImportTimers(){
   if(importPollTimer){clearInterval(importPollTimer);importPollTimer=null;}
@@ -6896,8 +6896,8 @@ function sendCustomerEmail(){
   <div class="import-box" role="dialog" aria-modal="true" aria-label="批量导入">
     <div class="cd-modal-header"><div class="cd-modal-title">批量导入</div><button type="button" class="cd-modal-close" onclick="closeImportModal()">×</button></div>
     <div class="cd-modal-body">
-      <div id="import-drop" class="import-drop">点击选择 Excel、Word 或 PDF，或把文件拖到这里</div>
-      <input id="import-file" type="file" accept=".xlsx,.docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.wordprocessingml.document" style="display:none">
+      <div id="import-drop" class="import-drop">点击选择 Excel、Word、PDF 或图片（JPG／PNG／WebP），或把文件拖到这里</div>
+      <input id="import-file" type="file" accept=".xlsx,.docx,.pdf,.jpg,.jpeg,.png,.webp,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/jpeg,image/png,image/webp" style="display:none">
       <div id="import-preview" style="margin-top:14px"></div>
     </div>
     <div class="cd-modal-footer">

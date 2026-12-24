@@ -131,6 +131,23 @@ def main():
         encoding="utf-8").read()
     check("config-html-synced", frontend_config == backend_config)
     check("config-header-rules-page", "page-headerrules" in frontend_config and "loadHeaderRules" in frontend_config)
+
+    # ===== 图片导入管道 =====
+    from app.main import _is_image_file
+    check("image-suffix", _is_image_file("名单.png") and _is_image_file("list.JPG") and _is_image_file("a.webp"))
+    check("image-suffix-neg", not _is_image_file("a.xlsx") and not _is_image_file("a.pdf"))
+    try:
+        import app.main as _m
+        import os as _os
+        _os.environ.pop("VISION_API_KEY", None)
+        _m._vision_ocr("t.png", b"fake")
+        check("vision-key-missing-error", False)
+    except RuntimeError as e:
+        check("vision-key-missing-error", "VISION_API_KEY" in str(e) and "Excel" in str(e))
+    except Exception:
+        check("vision-key-missing-error", False)
+    check("image-accept-attr", ".jpg" in sales and "image/webp" in sales)
+    check("image-drop-copy", "JPG／PNG／WebP" in sales)
     check("source-filter", "信号来源" in sales and "文件导入" in sales and "全网搜索" in sales)
     check("pool-time-filter-removed", "今日新入池" not in sales and "seg('入池时间'" not in sales)
     check("week-history-kept", "本周新增" in sales and "历史信号" in sales)
