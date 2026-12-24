@@ -4771,6 +4771,7 @@ function normalizeLead(ld){
   n.enrichStatus=leadPick(ld,['补搜状态','enrich_status']);
   n.poolTime=leadPick(ld,['入池时间','pool_time','created_at']);
   n.isClaimed=(n.claimStatus==='已认领')||!!n.claimer||!!ld.claimed;
+  n.isImported=String(leadPick(ld,['来源','source'])||'').trim()==='文件导入';
   return n;
 }
 function manualReviewHtml(n){
@@ -5052,6 +5053,7 @@ function renderCompactPoolCard(ld,claimerName){
     h+='<span class="lpc-claim-tag" style="font-size:10px;'+vs+'">'+esc(n.verdict)+'</span>';
   }
   if(n.pageType==='competitor')h+='<span class="lpc-claim-tag" style="font-size:10px;background:#FFF3E0;color:#E65100">设备竞品</span>';
+  if(n.isImported)h+='<span class="lpc-claim-tag" style="font-size:10px;background:#EEF3FF;color:#3B5BDB;border-radius:20px;padding:2px 10px">文件导入</span>';
   if(n.isClaimed){
     if(isMine)h+='<span class="lpc-claim-tag lpc-claim-mine" style="font-size:10px">已认领</span>';
     else h+='<span class="lpc-claim-tag lpc-claim-other" style="font-size:10px">'+esc(n.claimer||'他人')+'</span>';

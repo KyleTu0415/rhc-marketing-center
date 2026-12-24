@@ -260,13 +260,20 @@ def signal_library_owner(lead, accounts):
 
 
 def lead_in_signal_library(lead, accounts, username, role=""):
-    """能认领或反馈时为真。管理员可操作全部已分配市场，其他人须是该市场唯一启用负责人。"""
+    """能认领或反馈时为真。管理员可操作全部已分配市场，其他人须是该市场唯一启用负责人。
+
+    文件导入线索：sales 导入的留给导入人本人；admin 留置的（历史语义「留给管理员分配」）
+    对 admin/sysadmin 放行——与信号总表「分配认领人」流程衔接，管理员分配前可先操作。
+    导入人本人即便角色变化也保留操作权。
+    """
     if is_file_import_lead(lead):
         if not _open_imported_unclaimed(lead):
             return False
         kind = import_hold_kind(lead)
         if kind == "sales":
             return import_hold_username(lead) == str(username or "").strip()
+        if _role_key(role) in ("admin", "sysadmin"):
+            return True
         return _lead_value(lead, "导入人") == str(username or "").strip()
     owner = signal_library_owner(lead, accounts)
     if not owner:
