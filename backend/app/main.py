@@ -10295,7 +10295,7 @@ def _vision_ocr(filename: str, data: bytes) -> str:
     base_url = os.getenv("VISION_BASE_URL", "").strip().rstrip("/")
     if not base_url:
         base_url = "https://open.bigmodel.cn/api/paas/v4"
-    model = os.getenv("VISION_MODEL", "").strip() or "glm-4v-flash"
+    model = os.getenv("VISION_MODEL", "").strip() or "GLM-4.6V-Flash"
     if not api_key:
         raise RuntimeError("图片导入还没开通：需要管理员配置视觉模型 API Key（VISION_API_KEY），请先用 Excel 导入")
     name = str(filename or "").lower()
