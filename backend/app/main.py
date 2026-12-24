@@ -9046,45 +9046,8 @@ def _run_lead_search_job(max_results: int = 30, custom_queries: Optional[list] =
         search_diag = _merge_search_diags(diags)
         _lead_search_job["phase"] = "搜索完成，正在判型"
 
-        # 4) 为每条新线索自动创建消息通知（后台线程，不阻塞返回）
-        if new_leads:
-            def _create_messages():
-                try:
-                    msg_tid = _ensure_messages_table()
-                    now_iso2 = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S")
-                    for lead in new_leads[:10]:
-                        grade = lead.get("confidence", "C")
-                        grade_emoji = "🔴" if grade == "A" else ("🟡" if grade == "B" else "⚪")
-                        title = f"{grade_emoji} 新商机线索: {lead['company_name']}（{lead['country']}）"
-                        content = (
-                            f"公司: {lead['company_name']}\n"
-                            f"国家: {lead['country']} | 地区: {lead['region']}\n"
-                            f"需求: {lead['product_demand']}\n"
-                            f"推荐产品: {lead['recommended_product']}\n"
-                            f"质量评级: {grade}级\n"
-                            f"官网: {lead.get('website', '未知')}\n"
-                            f"跟进建议: {lead.get('ai_suggestion', '')}"
-                        )
-                        fields = {
-                            "消息标题": title,
-                            "消息类型": "商机线索",
-                            "消息内容": content[:2000],
-                            "接收人": "全部销售",
-                            "已读状态": "未读",
-                            "关联线索ID": "",
-                            "创建时间": now_iso2,
-                        }
-                        try:
-                            _feishu_api(
-                                "POST",
-                                f"/bitable/v1/apps/{FEISHU_ATK}/tables/{msg_tid}/records",
-                                {"fields": fields})
-                        except Exception as we:
-                            print(f"[messages] 自动创建消息失败: {we}")
-                    _invalidate_messages_cache()
-                except Exception as e:
-                    print(f"[messages] 搜索后自动推送消息失败: {e}")
-            threading.Thread(target=_create_messages, daemon=True).start()
+        # 4) （已移除）搜索后自动推送消息通知：内容与信号库重复、无差别广播、
+        # 无人消费导致未读数永久积压，2026-12-25 删除；铃铛与消息表保留给审批等真实推送场景。
 
         # 6) 缓存结果（仅最新轮次可写，防止过期轮次覆盖新轮结果/stats）
         if _stale():
