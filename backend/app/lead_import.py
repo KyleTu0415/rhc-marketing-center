@@ -13,6 +13,7 @@ IMPORT_SOURCE = "文件导入"
 ADMIN_HOLD = "admin"
 MAX_IMPORT_ROWS = 200
 MAX_IMPORT_BYTES = 8 * 1024 * 1024
+CUSTOM_TAG = "__custom__"  # 自定义规则的目标值：该列按「自由标签」处理，键＝列头名
 
 _HEADER_ALIASES = {
     "company": ("公司名", "公司名称", "公司", "公司/机构", "机构", "客户", "客户名称", "企业", "企业名称",
@@ -42,6 +43,7 @@ def empty_row():
         "phone": "",
         "linkedin": "",
         "decision_maker": "",
+        "custom_tags": {},
     }
 
 
@@ -49,16 +51,21 @@ def normalize_header(value):
     return re.sub(r"\s+", " ", str(value or "").strip()).casefold()
 
 
-def header_key(value):
+def header_key(value, custom_rules=None):
     text = normalize_header(value)
     if not text:
         return ""
-    # 1) 精确匹配白名单表头
+    # 1) 精确匹配白名单表头（最高优先级，规则不劫持标准字段）
     for key, aliases in _HEADER_ALIASES.items():
         for alias in aliases:
             if text == alias.casefold():
                 return key
-    # 2) 包含匹配：表头里含关键词就算该字段（吃下「代理商公司名称」「客户官网」「联系邮箱」等写法）。
+    # 2) 自定义规则（管理员明确指令，优先于内置的猜测性包含匹配）
+    if custom_rules:
+        target = custom_rules.get(text) or custom_rules.get(str(value or "").strip())
+        if target in _HEADER_ALIASES or target == CUSTOM_TAG:
+            return target
+    # 3) 包含匹配：表头里含关键词就算该字段（吃下「代理商公司名称」「客户官网」「联系邮箱」等写法）。
     #    冲突时取最长命中（「客户官网链接」官网 2 字 vs 客户 2 字时，选命中更具体的字段），
     #    同长时按字段优先级：网站/邮箱/电话/领英/地区优先于公司，避免「客户」这类短词抢走长表头。
     _FIELD_PRIORITY = ["website", "email", "phone", "linkedin", "region", "decision_maker", "company"]
@@ -105,16 +112,35 @@ def normalize_row(raw):
     row["phone"] = clean_cell(src.get("phone"))
     row["linkedin"] = clean_cell(src.get("linkedin"))
     row["decision_maker"] = clean_cell(src.get("decision_maker"))
+    tags = src.get("custom_tags")
+    if isinstance(tags, dict):
+        clean = {}
+        for k, v in tags.items():
+            k2, v2 = clean_cell(k), clean_cell(v)
+            if k2 and v2:
+                clean[k2] = v2
+        row["custom_tags"] = clean
     return row
 
 
 def rows_from_table(table):
     """第一行能认出表头时按列映射，否则按常见顺序猜。"""
+    return rows_from_table_ex(table)[0]
+
+
+def rows_from_table_ex(table, custom_rules=None):
+    """rows_from_table 的扩展版：额外返回列头识别元数据。
+
+    返回 (rows, headers)：
+    - headers: [{"name": 原始列头, "key": 标准 key 或 CUSTOM_TAG 或 "", "source": "builtin"/"rule"/""}]
+      未识别的列头 key 为空串，预览时可让管理员当场映射。
+    """
     grid = [[clean_cell(cell) for cell in (line or [])] for line in (table or [])]
     grid = [line for line in grid if any(line)]
     if not grid:
-        return []
-    keys = [header_key(cell) for cell in grid[0]]
+        return [], []
+    keys = [header_key(cell, custom_rules) for cell in grid[0]]
+    # 先按名义命中算 mapped（够 2 列就走表头映射路径）
     mapped = sum(1 for key in keys if key)
     rows = []
     if mapped >= 2 or (mapped == 1 and "company" in keys):
@@ -161,8 +187,8 @@ def rows_from_table(table):
         assigned = {}   # key -> (col_index, match_type)
         deduped_keys = [""] * len(keys)
         for index, key in enumerate(keys):
-            if not key:
-                continue
+            if not key or key == CUSTOM_TAG:
+                continue  # 自由标签列按列头名存键，天然不冲突，不参与择列
             mtype = "exact" if exact_keys[index] == key else "contains"
             if key not in assigned:
                 assigned[key] = (index, mtype)
@@ -189,10 +215,26 @@ def rows_from_table(table):
                 if not key or index >= len(line):
                     continue
                 item[key] = line[index]
+            # 自由标签列：键＝列头名，值＝单元格（CUSTOM_TAG 不参与择列，天然不冲突）
+            for index, key in enumerate(keys):
+                if key == CUSTOM_TAG and index < len(line):
+                    tag_name = clean_cell(grid[0][index])
+                    tag_value = clean_cell(line[index])
+                    if tag_name and tag_value:
+                        item["custom_tags"][tag_name] = tag_value
             item = normalize_row(item)
             if row_has_customer(item):
                 rows.append(item)
-        return rows[:MAX_IMPORT_ROWS]
+        # headers 按择列结果生成：名义命中但被更优列挤掉的 → key 为空（前端显示未识别/已丢弃）
+        headers = []
+        for index, cell in enumerate(grid[0]):
+            if index < len(keys) and keys[index] == CUSTOM_TAG:
+                actual, source = CUSTOM_TAG, "rule"
+            else:
+                actual = deduped_keys[index] if index < len(deduped_keys) else ""
+                source = "builtin" if header_key(cell) == actual and actual else ("rule" if actual else "")
+            headers.append({"name": str(cell or ""), "key": actual, "source": source})
+        return rows[:MAX_IMPORT_ROWS], headers
     for line in grid:
         item = empty_row()
         if line:
@@ -212,7 +254,7 @@ def rows_from_table(table):
         item = normalize_row(item)
         if row_has_customer(item) and header_key(item["company"]) != "company":
             rows.append(item)
-    return rows[:MAX_IMPORT_ROWS]
+    return rows[:MAX_IMPORT_ROWS], []
 
 
 def _col_index(cell_ref):
@@ -251,7 +293,7 @@ def _xlsx_cell_text(cell, shared):
     return text
 
 
-def parse_xlsx(data):
+def parse_xlsx(data, custom_rules=None):
     archive = zipfile.ZipFile(io.BytesIO(data))
     shared = _xlsx_shared_strings(archive)
     sheet_name = "xl/worksheets/sheet1.xml"
@@ -270,10 +312,10 @@ def parse_xlsx(data):
         if widest < 0:
             continue
         table.append([cells.get(i, "") for i in range(widest + 1)])
-    return rows_from_table(table)
+    return rows_from_table_ex(table, custom_rules)
 
 
-def parse_docx(data):
+def parse_docx(data, custom_rules=None):
     archive = zipfile.ZipFile(io.BytesIO(data))
     root = ET.fromstring(archive.read("word/document.xml"))
     table = []
@@ -286,20 +328,20 @@ def parse_docx(data):
             if any(clean_cell(cell) for cell in line):
                 table.append(line)
     if table:
-        rows = rows_from_table(table)
+        rows, headers = rows_from_table_ex(table, custom_rules)
         if rows:
-            return rows
+            return rows, headers
     paragraphs = []
     for para in root.findall(".//w:p", _W_NS):
         texts = [node.text or "" for node in para.findall(".//w:t", _W_NS)]
         line = clean_cell("".join(texts))
         if line:
             paragraphs.append(line)
-    return rows_from_text("\n".join(paragraphs))
+    return rows_from_text("\n".join(paragraphs)), []
 
 
-def parse_pdf(data):
-    return rows_from_text(pdf_plain_text(data))
+def parse_pdf(data, custom_rules=None):
+    return rows_from_text(pdf_plain_text(data)), []
 
 
 def pdf_plain_text(data):
@@ -408,6 +450,12 @@ def extract_row_from_text(text):
 
 
 def parse_import_file(filename, data):
+    rows, _headers = parse_import_file_ex(filename, data)
+    return rows
+
+
+def parse_import_file_ex(filename, data, custom_rules=None):
+    """解析上传文件，返回 (rows, headers)。custom_rules 来自飞书「导入表头规则」。"""
     name = str(filename or "").strip().lower()
     blob = data or b""
     if not blob:
@@ -415,11 +463,11 @@ def parse_import_file(filename, data):
     if len(blob) > MAX_IMPORT_BYTES:
         raise ValueError("文件超过 8MB")
     if name.endswith(".xlsx"):
-        return parse_xlsx(blob)
+        return parse_xlsx(blob, custom_rules)
     if name.endswith(".docx"):
-        return parse_docx(blob)
+        return parse_docx(blob, custom_rules)
     if name.endswith(".pdf"):
-        return parse_pdf(blob)
+        return parse_pdf(blob, custom_rules)
     if name.endswith(".xls"):
         raise ValueError("请把 Excel 另存为 .xlsx 后再导入")
     if name.endswith(".doc"):

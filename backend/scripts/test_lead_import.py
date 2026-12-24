@@ -93,6 +93,44 @@ def main():
         encoding="utf-8").read()
     check("sales-html-synced", sales == backend_sales)
     check("import-button", "批量导入" in sales)
+
+    # ===== 表头识别规则功能 =====
+    from app.lead_import import rows_from_table_ex, CUSTOM_TAG
+    rules_map = {"客户等级": CUSTOM_TAG, "联系信箱": "email"}
+    r, h = rows_from_table_ex(
+        [["公司名", "官网", "客户等级", "联系信箱"], ["Acme", "acme.mx", "A", "a@b.mx"]], rules_map)
+    check("rule-custom-tag", r[0]["custom_tags"] == {"客户等级": "A"})
+    check("rule-std-field", r[0]["email"] == "a@b.mx")
+    check("headers-tag", h[2]["key"] == CUSTOM_TAG and h[2]["source"] == "rule")
+    check("headers-std", h[3]["key"] == "email" and h[3]["source"] == "rule")
+    # 内置精确优先于规则（规则不能劫持「公司名」）
+    r2, _ = rows_from_table_ex([["公司名", "官网"], ["X", "x.com"]], {"公司名": "email"})
+    check("builtin-exact-beats-rule", r2[0]["company"] == "X" and r2[0]["email"] == "")
+    # 规则优先于内置包含匹配（「客户等级」不再被「客户」吞掉）
+    from app.lead_import import header_key as hk
+    check("rule-beats-contains", hk("客户等级", rules_map) == CUSTOM_TAG)
+    # 未识别列 → headers key 空
+    r3, h3 = rows_from_table_ex([["公司名", "采购品类"], ["X", "Y"]], {})
+    check("unrecognized-empty", h3[1]["key"] == "" and r3[0]["custom_tags"] == {})
+    # headers 反映择列：被挤掉的列不算识别
+    r4, h4 = rows_from_table_ex([["公司名", "客户名称"], ["X", "Y"]], {})
+    check("headers-reflect-dedupe", h4[1]["key"] == "")
+    # 空值标签不入库
+    r5, _ = rows_from_table_ex([["公司名", "客户等级"], ["X", ""]], {"客户等级": CUSTOM_TAG})
+    check("empty-tag-dropped", r5[0]["custom_tags"] == {})
+    # 前端特征
+    check("header-bar-js", "renderImportHeaderBar" in sales and "remapImportHeader" in sales)
+    check("custom-tag-badge", "customTags" in sales and "自定义标签" in sales)
+    backend_config = open(
+        os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                     "frontend", "config.html"),
+        encoding="utf-8").read()
+    frontend_config = open(
+        os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                     "frontend", "config.html"),
+        encoding="utf-8").read()
+    check("config-html-synced", frontend_config == backend_config)
+    check("config-header-rules-page", "page-headerrules" in frontend_config and "loadHeaderRules" in frontend_config)
     check("source-filter", "信号来源" in sales and "文件导入" in sales and "全网搜索" in sales)
     check("pool-time-filter-removed", "今日新入池" not in sales and "seg('入池时间'" not in sales)
     check("week-history-kept", "本周新增" in sales and "历史信号" in sales)

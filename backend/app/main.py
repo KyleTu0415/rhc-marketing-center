@@ -1125,6 +1125,7 @@ def _ensure_leads_table():
         {"field_name": "确认人", "type": 1},
         {"field_name": "导入人", "type": 1},
         {"field_name": "导入归属", "type": 1},
+        {"field_name": "自定义标签", "type": 1},
     ]
     resp = _feishu_api("POST", f"/bitable/v1/apps/{FEISHU_ATK}/tables",
                        {"table": {"name": LEADS_TABLE_NAME,
@@ -1203,6 +1204,7 @@ LEADS_FIELDS_SCHEMA = [
     {"field_name": "确认人", "type": 1},     # 文本：补判地区确认人
     {"field_name": "导入人", "type": 1},
     {"field_name": "导入归属", "type": 1},
+    {"field_name": "自定义标签", "type": 1},   # 文本：导入自由标签，键:值；键:值 格式拼接
 ]
 
 
@@ -10411,7 +10413,108 @@ class AssignClaimerRequest(BaseModel):
 
 _import_tasks = {}
 _import_tasks_lock = threading.Lock()
-_IMPORT_TASK_TTL = 1800
+_IMPORT_TASK_TTL = 30 * 60
+
+# ===== 导入表头规则（飞书「导入表头规则」表，管理员维护） =====
+HEADER_RULES_TABLE_NAME = "导入表头规则"
+_header_rules_table_id = None
+_header_rules_cache = {"ts": 0, "data": []}
+_HEADER_RULES_CACHE_TTL = 30
+
+VALID_HEADER_TARGETS = {
+    "company": "公司名", "website": "官网", "region": "地区", "email": "邮箱",
+    "phone": "电话", "linkedin": "LinkedIn", "decision_maker": "决策人",
+    "__custom__": "自由标签",
+}
+
+
+def _ensure_header_rules_table():
+    """返回「导入表头规则」表的 table_id，没有则创建。"""
+    global _header_rules_table_id
+    if _header_rules_table_id:
+        return _header_rules_table_id
+    if not FEISHU_ATK:
+        raise RuntimeError("FEISHU_APP_TOKEN 未配置")
+    resp = _feishu_api("GET", f"/bitable/v1/apps/{FEISHU_ATK}/tables?page_size=100")
+    for t in resp.get("data", {}).get("items", []):
+        if t.get("name") == HEADER_RULES_TABLE_NAME:
+            _header_rules_table_id = t.get("table_id")
+            return _header_rules_table_id
+    fields = [
+        {"field_name": "表头词", "type": 1},
+        {"field_name": "目标字段", "type": 1},
+        {"field_name": "备注", "type": 1},
+        {"field_name": "创建人", "type": 1},
+        {"field_name": "创建时间", "type": 1},
+    ]
+    resp = _feishu_api("POST", f"/bitable/v1/apps/{FEISHU_ATK}/tables",
+                       {"table": {"name": HEADER_RULES_TABLE_NAME,
+                                  "default_view_name": "规则列表", "fields": fields}})
+    _header_rules_table_id = resp.get("data", {}).get("table_id") or ""
+    return _header_rules_table_id
+
+
+def _fetch_header_rules(force_refresh=False):
+    """读取表头规则明细列表（30 秒缓存）。返回 [{record_id, header, target, note, creator, created_at}]。"""
+    now = time.time()
+    if not force_refresh and _header_rules_cache["data"] and now - _header_rules_cache["ts"] < _HEADER_RULES_CACHE_TTL:
+        return _header_rules_cache["data"]
+    tid = _ensure_header_rules_table()
+    rules = []
+    page_token = ""
+    while True:
+        path = f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records"
+        if page_token:
+            path += f"?page_size=200&page_token={page_token}"
+        else:
+            path += "?page_size=200"
+        resp = _feishu_api("GET", path)
+        for rec in resp.get("data", {}).get("items", []):
+            f = rec.get("fields", {})
+            rules.append({
+                "record_id": rec.get("record_id", ""),
+                "header": _header_rule_text(f.get("表头词")),
+                "target": _header_rule_text(f.get("目标字段")),
+                "note": _header_rule_text(f.get("备注")),
+                "creator": _header_rule_text(f.get("创建人")),
+                "created_at": _header_rule_text(f.get("创建时间")),
+            })
+        if not resp.get("data", {}).get("has_more"):
+            break
+        page_token = resp.get("data", {}).get("page_token", "")
+    _header_rules_cache["data"] = rules
+    _header_rules_cache["ts"] = time.time()
+    return rules
+
+
+def _header_rule_text(value):
+    """飞书单元格取纯文本（可能是 [{'text':..}] 富文本）。"""
+    if isinstance(value, list):
+        parts = []
+        for seg in value:
+            if isinstance(seg, dict):
+                parts.append(str(seg.get("text") or ""))
+            else:
+                parts.append(str(seg))
+        return "".join(parts).strip()
+    return str(value or "").strip()
+
+
+def _header_rules_map():
+    """规则映射字典：{normalize_header(表头词): 目标}。"""
+    from app.lead_import import normalize_header
+    mapping = {}
+    for r in _fetch_header_rules():
+        key = normalize_header(r["header"])
+        if key and r["target"] in VALID_HEADER_TARGETS:
+            mapping[key] = r["target"]
+    return mapping
+
+
+def _invalidate_header_rules_cache():
+    _header_rules_cache["data"] = []
+    _header_rules_cache["ts"] = 0
+
 _IMPORT_TASK_MAX_RUNNING = 4
 
 
@@ -10433,6 +10536,7 @@ def _import_task_public(state):
         "total": state["total"],
         "found": state["found"],
         "filename": state["filename"],
+        "headers": state.get("headers") or [],
     }
     if state["status"] == "done":
         view["items"] = state["items"]
@@ -10443,14 +10547,16 @@ def _import_task_public(state):
 
 def _run_import_preview_task(task_id, filename, data):
     """后台执行预览识别，把进度实时写进任务状态，供轮询接口读取。"""
-    from app.lead_import import extract_file_text, extract_prompt, parse_import_file, rows_from_llm_json
+    from app.lead_import import (extract_file_text, extract_prompt, parse_import_file_ex,
+                                 rows_from_llm_json)
     state = _import_tasks.get(task_id)
     if state is None:
         return
     try:
         state["phase"] = "parse"
         state["detail"] = "正在解析表格内容"
-        rows = parse_import_file(filename, data)
+        rules = _header_rules_map()
+        rows, headers = parse_import_file_ex(filename, data, rules)
         lower = (filename or "").lower()
         if lower.endswith((".docx", ".pdf")):
             state["detail"] = "正在识别文档内容"
@@ -10458,8 +10564,10 @@ def _run_import_preview_task(task_id, filename, data):
             llm_rows = rows_from_llm_json(_import_llm_text(extract_prompt(text))) if text else []
             if llm_rows:
                 rows = llm_rows
+                headers = []
         if not rows:
             raise ValueError("没有识别到客户信息")
+        state["headers"] = headers
         state["total"] = len(rows)
         state["phase"] = "library"
         # 查重走 30 秒缓存，不再每次全库强刷；确认导入时仍会强制核对
@@ -10517,6 +10625,7 @@ async def api_import_preview_start(request: Request, file: UploadFile = File(...
             "task_id": task_id, "user": username, "filename": filename,
             "status": "running", "phase": "queued", "detail": "正在排队",
             "done": 0, "total": 0, "found": 0, "items": None, "error": "",
+            "headers": [], "data": data,
             "ts": time.time(),
         }
     threading.Thread(target=_run_import_preview_task, args=(task_id, filename, data), daemon=True).start()
@@ -10536,6 +10645,154 @@ async def api_import_preview_status(request: Request, task_id: str = ""):
     if not state or state["user"] != username:
         return JSONResponse({"ok": False, "message": "任务不存在或已过期"}, status_code=404)
     return _import_task_public(state)
+
+
+class ImportRemapRequest(BaseModel):
+    task_id: str = ""
+    header: str = ""
+    target: str = ""
+
+
+@app.post("/api/leads/import/preview/remap")
+async def api_import_preview_remap(req: ImportRemapRequest, request: Request):
+    """预览时把未识别列头映射到标准字段或自由标签：写规则 + 重跑解析。
+
+    权限：管理员/系统管理员（规则是全局共享的，销售不能改）。
+    重跑解析为纯 CPU（秒级），已补搜到的官网直接复用旧结果，不再消耗搜索额度。
+    """
+    from app.lead_import import parse_import_file_ex
+    token = _get_token_from_request(request)
+    user_info = _verify_token(token) if token else None
+    if not user_info:
+        return JSONResponse({"ok": False, "message": "未登录或登录已过期"}, status_code=401)
+    role = _role_key(_raw_role(user_info))
+    if role not in ("admin", "sysadmin"):
+        return JSONResponse({"ok": False, "message": "只有管理员或系统管理员能编辑表头规则"}, status_code=403)
+    header = str(req.header or "").strip()
+    target = str(req.target or "").strip()
+    if not header:
+        return JSONResponse({"ok": False, "message": "缺少列头"}, status_code=400)
+    if target not in VALID_HEADER_TARGETS:
+        return JSONResponse({"ok": False, "message": "目标字段无效"}, status_code=400)
+    state = _import_tasks.get(str(req.task_id or "").strip())
+    if not state or state["user"] != str(user_info.get("username") or "").strip():
+        return JSONResponse({"ok": False, "message": "任务不存在或已过期"}, status_code=404)
+    if state.get("status") != "done":
+        return JSONResponse({"ok": False, "message": "识别还没完成，稍后再试"}, status_code=400)
+    try:
+        # 1) 写规则（同词覆盖旧规则）
+        tid = _ensure_header_rules_table()
+        now_iso = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S")
+        rules = _fetch_header_rules(force_refresh=True)
+        old = [r for r in rules if r["header"].strip().casefold() == header.casefold()]
+        fields = {"表头词": header, "目标字段": target, "备注": "导入预览时映射",
+                  "创建人": str(user_info.get("username") or "").strip(), "创建时间": now_iso}
+        if old:
+            _feishu_api("PUT",
+                        f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records/{old[0]['record_id']}",
+                        {"fields": fields})
+        else:
+            _feishu_api("POST",
+                        f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records",
+                        {"fields": fields})
+        _invalidate_header_rules_cache()
+        # 2) 重跑解析（拿新规则后的 rows/headers）
+        rows, headers = parse_import_file_ex(state["filename"], state["data"], _header_rules_map())
+        if not rows:
+            return JSONResponse({"ok": False, "message": "重跑解析没有识别到客户行"}, status_code=400)
+        # 3) 复用旧预览结果：官网/查重状态不重新补搜（省额度省时间），只更新映射后的字段
+        old_items = state.get("items") or []
+        leads = _fetch_leads()
+        existing = _existing_lead_by_domain(leads)
+        preview = []
+        for index, row in enumerate(rows):
+            if index < len(old_items):
+                old_item = old_items[index]
+                if not str(row.get("website") or "").strip() and old_item.get("website"):
+                    row["website"] = old_item["website"]
+            preview.append(_preview_import_row(row, existing))
+        # 4) 更新任务状态
+        state["items"] = preview
+        state["headers"] = headers
+        state["total"] = len(rows)
+        state["done"] = len(rows)
+        return _import_task_public(state)
+    except Exception as exc:
+        print(f"[import] remap 失败: {exc}")
+        return JSONResponse({"ok": False, "message": f"重映射失败：{exc}"}, status_code=500)
+
+
+@app.get("/api/import/header-rules")
+async def api_header_rules_list(request: Request):
+    """表头规则列表（全员可读——导入预览需要展示；编辑走 POST/DELETE）。"""
+    token = _get_token_from_request(request)
+    user_info = _verify_token(token) if token else None
+    if not user_info:
+        return JSONResponse({"ok": False, "message": "未登录或登录已过期"}, status_code=401)
+    try:
+        rules = _fetch_header_rules()
+    except Exception as exc:
+        return JSONResponse({"ok": False, "message": f"读取规则失败：{exc}"}, status_code=502)
+    return {"ok": True, "rules": rules, "targets": VALID_HEADER_TARGETS}
+
+
+class HeaderRuleRequest(BaseModel):
+    header: str = ""
+    target: str = ""
+    note: str = ""
+
+
+@app.post("/api/import/header-rules")
+async def api_header_rules_add(req: HeaderRuleRequest, request: Request):
+    """添加表头规则（管理员/系统管理员）。"""
+    token = _get_token_from_request(request)
+    user_info = _verify_token(token) if token else None
+    if not user_info:
+        return JSONResponse({"ok": False, "message": "未登录或登录已过期"}, status_code=401)
+    role = _role_key(_raw_role(user_info))
+    if role not in ("admin", "sysadmin"):
+        return JSONResponse({"ok": False, "message": "只有管理员或系统管理员能编辑表头规则"}, status_code=403)
+    header = str(req.header or "").strip()
+    target = str(req.target or "").strip()
+    if not header:
+        return JSONResponse({"ok": False, "message": "表头词不能为空"}, status_code=400)
+    if target not in VALID_HEADER_TARGETS:
+        return JSONResponse({"ok": False, "message": "目标字段无效"}, status_code=400)
+    try:
+        tid = _ensure_header_rules_table()
+        rules = _fetch_header_rules(force_refresh=True)
+        old = [r for r in rules if r["header"].strip().casefold() == header.casefold()]
+        now_iso = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S")
+        fields = {"表头词": header, "目标字段": target, "备注": str(req.note or "").strip(),
+                  "创建人": str(user_info.get("username") or "").strip(), "创建时间": now_iso}
+        if old:
+            return JSONResponse({"ok": False, "message": "该表头词已有规则，请先删除旧规则"}, status_code=400)
+        _feishu_api("POST", f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records",
+                    {"fields": fields})
+        _invalidate_header_rules_cache()
+        return {"ok": True}
+    except Exception as exc:
+        return JSONResponse({"ok": False, "message": f"保存规则失败：{exc}"}, status_code=502)
+
+
+@app.delete("/api/import/header-rules/{record_id}")
+async def api_header_rules_delete(record_id: str, request: Request):
+    """删除表头规则（管理员/系统管理员）。"""
+    token = _get_token_from_request(request)
+    user_info = _verify_token(token) if token else None
+    if not user_info:
+        return JSONResponse({"ok": False, "message": "未登录或登录已过期"}, status_code=401)
+    role = _role_key(_raw_role(user_info))
+    if role not in ("admin", "sysadmin"):
+        return JSONResponse({"ok": False, "message": "只有管理员或系统管理员能编辑表头规则"}, status_code=403)
+    try:
+        tid = _ensure_header_rules_table()
+        _feishu_api("DELETE",
+                    f"/bitable/v1/apps/{FEISHU_ATK}/tables/{tid}/records/{record_id}")
+        _invalidate_header_rules_cache()
+        return {"ok": True}
+    except Exception as exc:
+        return JSONResponse({"ok": False, "message": f"删除规则失败：{exc}"}, status_code=502)
 
 
 @app.post("/api/leads/import/preview")
@@ -10623,6 +10880,8 @@ async def api_leads_import_confirm(req: ImportConfirmRequest, request: Request):
         remark_extra = ""
         if extra_sites:
             remark_extra = "其他官网：" + "；".join(normalize_website(s) for s in extra_sites)
+        custom_tags = row.get("custom_tags") if isinstance(row.get("custom_tags"), dict) else {}
+        tags_text = "；".join(f"{k}：{v}" for k, v in custom_tags.items())
         fields = {
             "线索标题": "%s（%s）" % (row.get("company") or website, row.get("region") or ""),
             "商机类型": "渠道动态",
@@ -10650,6 +10909,7 @@ async def api_leads_import_confirm(req: ImportConfirmRequest, request: Request):
             "电话": row.get("phone") or "",
             "导入人": username,
             "导入归属": hold,
+            "自定义标签": tags_text,
         }
         try:
             resp = _feishu_api(
