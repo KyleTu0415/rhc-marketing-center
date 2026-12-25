@@ -34,6 +34,11 @@ _NS = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
 _W_NS = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
 
 
+def builtin_header_aliases():
+    """内置表头别名清单（只读），供配置页展示「哪些列头已能自动认出」。"""
+    return [{"field": key, "aliases": list(aliases)} for key, aliases in _HEADER_ALIASES.items()]
+
+
 def empty_row():
     return {
         "company": "",

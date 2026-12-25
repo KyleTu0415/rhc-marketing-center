@@ -584,6 +584,13 @@ button.acc-market-tag{border:none;cursor:pointer;font-family:inherit}
         <div><strong>仅管理员可编辑：</strong>表格识别规则只对管理员和系统管理员开放修改；当前账号只读。</div>
       </div>
       <div class="card">
+        <div class="card-header"><h3>内置识别字段</h3><span class="tag tag-success">出厂自带，无需配置</span></div>
+        <div class="card-body">
+          <div class="table-wrap"><table class="data-table"><thead><tr><th style="width:110px">字段</th><th>自动认出的列头写法</th></tr></thead><tbody id="hr-builtin-body"></tbody></table></div>
+          <div class="form-hint">除上表写法外，列头里含这些关键词的任意写法也能自动认出（例：「代理商公司名称」自动认成公司名）。认不出的黑话列头才需要在下方加规则。</div>
+        </div>
+      </div>
+      <div class="card">
         <div class="card-body">
           <div class="table-wrap"><table class="data-table"><thead><tr><th>表头词</th><th>映射到</th><th>备注</th><th>创建人</th><th>创建时间</th><th>操作</th></tr></thead><tbody id="hr-rules-body"></tbody></table></div>
           <div id="hr-empty" class="cell-empty" style="display:none">还没有规则；导入预览时未识别的列头可直接当场映射</div>
@@ -603,6 +610,7 @@ button.acc-market-tag{border:none;cursor:pointer;font-family:inherit}
       <div class="form-group">
         <label class="form-label" for="hr-header">表头词<small>Excel 或图片导入里的原始列名</small></label>
         <input type="text" id="hr-header" placeholder="如：客户等级、采购品类" autocomplete="off">
+        <div class="form-hint">先对照页面下方「内置识别字段」——能自动认出的写法无需添加规则。</div>
       </div>
       <div class="form-group">
         <label class="form-label" for="hr-target">映射到</label>
@@ -1042,6 +1050,14 @@ function loadHeaderRules(){
       var body=document.getElementById('hr-rules-body');
       var empty=document.getElementById('hr-empty');
       if(!d||!d.ok){ if(empty){empty.style.display='block';empty.textContent=(d&&d.message)||'读取规则失败';} return; }
+      var builtinBody=document.getElementById('hr-builtin-body');
+      if(builtinBody){
+        builtinBody.innerHTML=(d.builtin||[]).map(function(b){
+          var lbl=HR_TARGET_LABELS[b.field]||b.field;
+          var chips=(b.aliases||[]).map(function(a){return '<span class="tag tag-gray">'+escHtml(a)+'</span>';}).join(' ');
+          return '<tr><td style="white-space:nowrap"><span class="tag tag-primary">'+escHtml(lbl)+'</span></td><td style="line-height:2.1">'+chips+'</td></tr>';
+        }).join('');
+      }
       var rules=d.rules||[];
       if(!rules.length){
         body.innerHTML='';

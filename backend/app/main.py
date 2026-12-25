@@ -10801,7 +10801,12 @@ async def api_header_rules_list(request: Request):
         rules = _fetch_header_rules()
     except Exception as exc:
         return JSONResponse({"ok": False, "message": f"读取规则失败：{exc}"}, status_code=502)
-    return {"ok": True, "rules": rules, "targets": VALID_HEADER_TARGETS}
+    try:
+        from app.lead_import import builtin_header_aliases
+        builtin = builtin_header_aliases()
+    except Exception:
+        builtin = []
+    return {"ok": True, "rules": rules, "targets": VALID_HEADER_TARGETS, "builtin": builtin}
 
 
 class HeaderRuleRequest(BaseModel):
