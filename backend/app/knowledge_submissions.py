@@ -227,7 +227,7 @@ def prepare_product_create(user_info, payload, filename="", size=0, existing_mod
     known = {str(item or "").strip() for item in (existing_models or []) if str(item or "").strip()}
     if model in known:
         raise KnowledgeError("型号已存在", 400)
-    fields = {"product_model": model}
+    fields = {"product_model": model, "category": _text(source, "category", "一级分类")}
     for key in PRODUCT_EDIT_KEYS:
         fields[PRODUCT_FIELD_MAP[key]] = _text(source, key, {
             "product_name": "产品类型",
