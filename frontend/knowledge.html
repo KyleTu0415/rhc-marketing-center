@@ -944,11 +944,12 @@ function onProductTypeChange(){
 function syncProductCategories(){
   if(!isSysadmin())return;
   var btn=document.getElementById('sync-category');
-  if(btn)btn.disabled=true;
+  if(btn){btn.disabled=true;btn.textContent='同步中…';}
+  showToast('分类同步已开始，请稍候','success');
   fetch('/api/knowledge/products/sync-categories',{method:'POST',headers:authHeaders()})
     .then(function(r){return r.json().then(function(j){return {status:r.status,data:j};});})
     .then(function(res){
-      if(btn)btn.disabled=false;
+      if(btn){btn.disabled=false;btn.textContent='同步分类';}
       var d=res.data||{};
       if(res.status===200&&d.ok){
         var msg='分类同步完成：更新 '+d.updated_count+' 条';
@@ -961,8 +962,8 @@ function syncProductCategories(){
       showToast((d&&d.message)||'同步失败','error');
     })
     .catch(function(){
-      if(btn)btn.disabled=false;
-      showToast('同步失败','error');
+      if(btn){btn.disabled=false;btn.textContent='同步分类';}
+      showToast('同步失败：网络异常','error');
     });
 }
 function openCreateProduct(){
