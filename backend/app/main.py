@@ -12116,6 +12116,87 @@ async def api_knowledge_product_create(request: Request):
 async def api_knowledge_product_delete(record_id: str, request: Request):
     """系统管理员删除产品档案。删除后失效产品API缓存。"""
     user_info, err = _knowledge_actor(request)
+
+@app.post("/api/knowledge/products/sync-categories")
+async def api_knowledge_product_sync_categories(request: Request):
+    """系统管理员一键分类同步：按型号映射把 category 统一成一级分类名。
+
+    幂等：category 已正确的记录跳过；未命中映射的记录不动；
+    全部失败/部分失败时返回明细，已成功的不回滚。
+    """
+    user_info, err = _knowledge_actor(request)
+    if err:
+        return err
+    from app.knowledge_submissions import KnowledgeError, require_sysadmin_edit
+    try:
+        require_sysadmin_edit(user_info)
+    except KnowledgeError as exc:
+        return _knowledge_error(exc)
+
+    # 型号 -> 一级分类名（与前端 PRODUCT_GROUPS 分组体系一致）
+    model_to_category = {
+        "X55VET": "动物麻醉解决方案", "M800": "动物麻醉解决方案",
+        "V5 Plus": "麻醉设备", "V5": "麻醉设备", "X35VET": "麻醉设备", "V3": "麻醉设备",
+        "CV50": "麻醉设备", "CV50pro": "麻醉设备", "V3 MRI": "麻醉设备", "L800": "麻醉设备",
+        "Q800": "麻醉设备", "TX8T1": "麻醉设备", "TX8": "麻醉设备", "T1": "麻醉设备", "X8": "麻醉设备",
+        "QV10": "呼吸治疗设备",
+        "DC50": "配套设备", "DB15S": "配套设备", "RNPet 12E": "配套设备",
+        "SA Series": "配套设备", "SP Series": "配套设备", "3L/5L 氧气源": "配套设备",
+    }
+
+    import urllib.request as _ur
+    _tk = _feishu_token()
+    _all = []
+    _pt = None
+    while True:
+        _u = f"https://open.feishu.cn/open-apis/bitable/v1/apps/{FEISHU_ATK}/tables/{FEISHU_TID}/records?page_size=500"
+        if _pt:
+            _u += f"&page_token={_pt}"
+        _rq = _ur.Request(_u, headers={"Authorization": f"Bearer {_tk}"})
+        with _ur.urlopen(_rq, timeout=15) as r:
+            _d = json.loads(r.read())
+        _all.extend(_d.get("data", {}).get("items", []))
+        if not _d.get("data", {}).get("has_more"):
+            break
+        _pt = _d.get("data", {}).get("page_token")
+
+    def _tv(v):
+        if v is None:
+            return ""
+        if isinstance(v, list):
+            return ", ".join(str(x.get("text", x) if isinstance(x, dict) else x) for x in v)
+        if isinstance(v, dict):
+            return v.get("text", str(v))
+        return str(v)
+
+    updated, skipped, errors = [], 0, []
+    for it in _all:
+        record_id = it.get("record_id", "")
+        fl = it.get("fields", {})
+        model = _tv(fl.get("product_model", "")).strip()
+        target = model_to_category.get(model)
+        if not target:
+            continue  # 未命中映射：不盲改，留给人工判断
+        if _tv(fl.get("category", "")).strip() == target:
+            skipped += 1
+            continue
+        try:
+            resp = _feishu_api(
+                "PUT",
+                f"/bitable/v1/apps/{FEISHU_ATK}/tables/{FEISHU_TID}/records/{record_id}",
+                {"fields": {"category": target}},
+            )
+            if resp.get("code") not in (0, None):
+                errors.append({"model": model, "message": resp.get("msg") or "写入失败"})
+                continue
+            updated.append({"model": model, "category": target})
+        except Exception as exc:
+            errors.append({"model": model, "message": str(exc)})
+    _invalidate_products_cache()
+    return {"ok": True, "total": len(_all), "updated": updated, "updated_count": len(updated),
+            "skipped": skipped, "errors": errors}
+
+
     if err:
         return err
     from app.knowledge_submissions import KnowledgeError, require_sysadmin_edit

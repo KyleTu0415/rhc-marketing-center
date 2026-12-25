@@ -215,6 +215,7 @@ input:disabled{background:var(--color-bg);color:var(--color-text-secondary)}
       <select id="product-cat" aria-label="分类" onchange="renderProducts()"><option value="">全部分类</option></select>
       <span class="product-count" id="product-count"></span>
       <button class="btn btn-primary btn-sm toolbar-add" id="add-product" type="button" onclick="openCreateProduct()" style="display:none">新增产品配置档案</button>
+      <button class="btn btn-outline btn-sm" id="sync-category" type="button" onclick="syncProductCategories()" style="display:none">同步分类</button>
     </div>
     <div id="product-grid"></div>
   </section>
@@ -445,6 +446,7 @@ function syncRoleUi(){
   document.getElementById('mine-card').style.display=admin?'none':'';
   document.getElementById('review-card').style.display=admin?'':'none';
   document.getElementById('add-product').style.display=admin?'':'none';
+  document.getElementById('sync-category').style.display=admin?'':'none';
   document.querySelectorAll('.asset-admin').forEach(function(btn){btn.style.display=admin?'':'none';});
   renderMine();
   renderReview();
@@ -938,6 +940,30 @@ function onProductTypeChange(){
   var opt=sel.options[sel.selectedIndex]||{};
   document.getElementById('ed-name').value=sel.value||'';
   document.getElementById('ed-name-en').value=opt.getAttribute('data-en')||'';
+}
+function syncProductCategories(){
+  if(!isSysadmin())return;
+  var btn=document.getElementById('sync-category');
+  if(btn)btn.disabled=true;
+  fetch('/api/knowledge/products/sync-categories',{method:'POST',headers:authHeaders()})
+    .then(function(r){return r.json().then(function(j){return {status:r.status,data:j};});})
+    .then(function(res){
+      if(btn)btn.disabled=false;
+      var d=res.data||{};
+      if(res.status===200&&d.ok){
+        var msg='分类同步完成：更新 '+d.updated_count+' 条';
+        if(d.skipped)msg+='，已正确跳过 '+d.skipped+' 条';
+        if(d.errors&&d.errors.length)msg+='，失败 '+d.errors.length+' 条（'+d.errors.map(function(e){return e.model;}).join('、')+'）';
+        showToast(msg,'success');
+        loadProducts();
+        return;
+      }
+      showToast((d&&d.message)||'同步失败','error');
+    })
+    .catch(function(){
+      if(btn)btn.disabled=false;
+      showToast('同步失败','error');
+    });
 }
 function openCreateProduct(){
   if(!isSysadmin())return;
