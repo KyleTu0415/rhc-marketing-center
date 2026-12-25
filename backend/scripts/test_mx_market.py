@@ -194,8 +194,8 @@ def test_mexico_search_plan():
     terms = market["terms"]
     assert terms["english"] == []
     assert terms["competitor_model"] == []
-    assert terms["role_combo"] == []
-    assert terms["animal"] == list(KEPT_MX_TERMS)
+    assert terms["handwritten"] == []
+    assert terms["native"] == list(KEPT_MX_TERMS)
     structure = market["term_structure"]
     assert structure["prefix"] == []
     assert structure["product"] == []
@@ -363,7 +363,7 @@ def test_market_config_view_reads_the_selected_file():
     assert set(shown) == set(planned)
     assert {text.casefold() for text in shown} == {line.casefold() for line in KEPT_MX_TERMS}
     assert len(shown) == 17
-    assert {row["词类"] for row in mexico["search_terms"]} == {"动物"}
+    assert {row["词类"] for row in mexico["search_terms"]} == {"本地词"}
     for row in mexico["search_terms"]:
         assert row["启用"] is True
     joined = "\n".join(text.casefold() for text in shown)

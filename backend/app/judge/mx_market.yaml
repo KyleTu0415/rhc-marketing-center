@@ -14,40 +14,42 @@ search:
   google_domain: google.com.mx
 
 # ============ 词表 ============
-# 搜索先收 english、competitor_model、animal。两轮实测有效词共 17 条全放在 animal。
-# role_combo 留空。搜索计划不读它。
+# 搜索先收 english、competitor_model、native。两轮实测有效词共 17 条全放在 native。
+# 2026-12-25 槽位改名：animal→native（本地语言词）、role_combo→handwritten（存档槽，搜索不读）。
+# 词表已冻结（tag mx-baseline），后续只追加证据库（local_domains/content_blacklist/directories）。
 terms:
-  role_combo: []
+  handwritten: []
 
   english: []
 
   competitor_model: []
 
-  animal:
+  native:
     # ===== round1（2026-12-16）测出渠道的 5 条 =====
+    # 类型: 品类组合｜西语「兽医麻醉机经销商」，渠道产出主力
     - veterinario máquina de anestesia distribuidor
     - veterinario máquina de anestesia importador
     - veterinario equipo de anestesia distribuidor
     - veterinario sistema de anestesia distribuidor
     - veterinario monitor distribuidor
     # ===== round2（2026-12-24）实测新增 12 条 =====
-    # 泛品类渠道：捞综合型卖家（Difarvet/Invett/Vetta 等新渠道都是这类词捞出）
+    # 类型: 品类扩围｜泛品类渠道：捞综合型卖家（Difarvet/Invett/Vetta 等新渠道都是这类词捞出）
     - equipos médicos veterinarios distribuidor
     - equipamiento veterinario distribuidor
     - suministros veterinarios distribuidor
     - material veterinario distribuidor
     - instrumental veterinario distribuidor
-    # 麻醉词形变体：venta 词序带回购买意图结果（Padisa 新渠道）
+    # 类型: 品类组合｜venta 词序带回购买意图结果（Padisa 新渠道）
     - venta de máquinas de anestesia veterinaria
-    # 监护词变体：Eypro 新渠道
+    # 类型: 品类扩围｜监护词变体：Eypro 新渠道
     - monitor de signos vitales veterinario distribuidor
-    # 品类扩围：RHC SE200 手术设备相关品类（Blesmed/Hermed 新渠道）
+    # 类型: 品类扩围｜RHC SE200 手术设备相关品类（Blesmed/Hermed 新渠道）
     - mesa quirúrgica veterinaria distribuidor
     - lámpara quirúrgica veterinaria distribuidor
-    # 城市词：Guadalajara 单词捞出 6 家新渠道（Navetsa/Dinavet/Urvet/Kabla/Dechra/Vetta）
+    # 类型: 城市｜Guadalajara 单词捞出 6 家新渠道（Navetsa/Dinavet/Urvet/Kabla/Dechra/Vetta）
     - distribuidor de equipo veterinario Monterrey
     - distribuidor de equipo veterinario Guadalajara
-    # 大动物细分：El Crisol 新渠道
+    # 类型: 品类组合｜大动物细分：El Crisol 新渠道
     - equipo de anestesia para ganado distribuidor
 
 # 2026-12-16 测过且不再使用。不是土耳其停用词。

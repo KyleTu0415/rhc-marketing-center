@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """市场配置的读取和本轮搜索词。
 
-未指定市场时只读 tr_market.yaml。搜索计划不读 terms.role_combo。
+未指定市场时只读 tr_market.yaml。搜索计划不读 terms.handwritten（历史组合词存档）。
 """
 
 import os
@@ -13,7 +13,7 @@ JUDGE_DIR = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_MARKET = "TR"
 DEFAULT_GOOGLE_DOMAIN = "google.com.tr"
 SEARCH_ROUND_CAP = 25
-RETAINED_TERM_GROUPS = ("english", "competitor_model", "animal")
+RETAINED_TERM_GROUPS = ("english", "competitor_model", "native")
 
 _MARKET_FILES = {
     "TR": "tr_market.yaml",
@@ -99,7 +99,7 @@ def view_market_code(code=None):
 _TERM_CLASS_LABELS = {
     "english": "英文词",
     "competitor_model": "竞品型号",
-    "animal": "动物",
+    "native": "本地词",
     "slot": "造词",
 }
 _KEYWORD_CLASS_LABELS = {
@@ -268,9 +268,9 @@ def _term_key(text):
 def planned_search_terms(market_code=None, cap=SEARCH_ROUND_CAP, groups=RETAINED_TERM_GROUPS):
     """本轮最多 cap 条。
 
-    先收下 english、competitor_model、animal 里没被停用的手写词。
+    先收下 english、competitor_model、native 里没被停用的手写词。
     剩余名额从 term_structure 的前缀 × 产品词 × 角色词里抽，空前缀不加词。
-    deprecated_terms 和已选词都跳过。不使用 terms.role_combo。
+    deprecated_terms 和已选词都跳过。不使用 terms.handwritten。
     返回 [(来源, 搜索词), ...]。
     """
     market = load_market(market_code)
@@ -292,6 +292,12 @@ def planned_search_terms(market_code=None, cap=SEARCH_ROUND_CAP, groups=RETAINED
         return True
 
     term_groups = market.get("terms") or {}
+    # 兼容旧键名 animal（role_combo 存档槽搜索不读，无需兼容）
+    legacy_animal = term_groups.get("animal") or []
+    if legacy_animal:
+        merged = list(term_groups.get("native") or [])
+        merged.extend(item for item in legacy_animal if item not in merged)
+        term_groups["native"] = merged
     for source in groups:
         for item in term_groups.get(source) or []:
             take(source, item)

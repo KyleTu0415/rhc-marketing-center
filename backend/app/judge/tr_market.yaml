@@ -15,8 +15,10 @@ search:
 # ============ 词表 ============
 # 按结构分组，换市场时按同样结构重造，不要照抄词
 terms:
-  # 角色词组合（土耳其语）：产品词 × 角色词，带不带 veteriner/hayvan 前缀
-  role_combo:
+  # 手写组合词存档（土耳其语）：产品词 × 角色词，带不带 veteriner/hayvan 前缀
+  # 2026-12-25 槽位改名 role_combo→handwritten。搜索计划不读，存档保留。
+  # 类型: 品类组合｜土语
+  handwritten:
     - anestezi cihazları distribütör
     - anestezi cihazı ithalatçı
     - veteriner anestezi distribütör
@@ -49,8 +51,9 @@ terms:
     - ARK7 veterinary anesthesia machine
     - Venar-25 veterinary anesthesia machine
 
-  # 动物细分：猫、牛、马，客户按动物分科室
-  animal:
+  # 本地语言词（2026-12-25 由 animal 改名）：土语品类词为主，3 条英文小动物词为历史遗留、实测有效保留
+  # 类型: 品类组合｜土语；类型: 品类扩围｜英文小动物词
+  native:
     - Animal anesthesia machine
     - Animal Anesthesia Ventilator
     - Small Animal Anesthesia Machine
