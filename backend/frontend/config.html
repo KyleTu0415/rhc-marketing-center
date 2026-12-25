@@ -200,6 +200,7 @@ td.col-url{width:200px;max-width:200px;overflow:hidden}
 .modal-close:hover{background:var(--color-bg);color:var(--color-text)}
 .modal-close svg{width:18px;height:18px}
 .modal-body{padding:20px 22px;overflow-y:auto;flex:1}
+.modal-body .form-group input,.modal-body .form-group select,.modal-body .form-group textarea{width:100%}
 .modal-footer{padding:14px 22px;border-top:1px solid var(--color-border-light);display:flex;justify-content:flex-end;gap:10px;flex-shrink:0}
 .form-group{margin-bottom:16px}
 .form-group:last-child{margin-bottom:0}
@@ -614,7 +615,7 @@ button.acc-market-tag{border:none;cursor:pointer;font-family:inherit}
       </div>
       <div class="form-group">
         <label class="form-label" for="hr-target">映射到</label>
-        <select id="hr-target">
+        <select id="hr-target" style="width:100%">
           <option value="company">公司名</option><option value="website">官网</option><option value="region">地区</option>
           <option value="email">邮箱</option><option value="phone">电话</option><option value="linkedin">LinkedIn</option>
           <option value="decision_maker">决策人</option><option value="__custom__">自由标签</option>
