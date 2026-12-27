@@ -11,8 +11,6 @@
 import threading
 import time
 
-REPAIR_LOG = []  # 诊断用：最近一轮分类表修复的写入响应（临时）
-
 # ---------- 表结构 ----------
 
 CATEGORIES_TABLE = "主数据_产品分类"
@@ -211,7 +209,6 @@ def _repair_categories(tid, cols):
     判级规则：二级类型为空 = 一级行；「二级类型==一级分类」（如配套设备）= 二级行。
     """
     rows = _fetch_rows(tid, cols)
-    REPAIR_LOG.clear()
 
     def _n(r):
         try:
@@ -231,9 +228,8 @@ def _repair_categories(tid, cols):
         if cat in have_primary:
             continue
         base += 1
-        resp = _feishu_api("POST", f"/bitable/v1/apps/{_atk}/tables/{tid}/records",
-                           {"fields": {"一级分类": cat, "二级类型": "", "英文名称": "", "排序": str(base), "启用": "是"}})
-        REPAIR_LOG.append({"op": "POST一级", "cat": cat, "code": resp.get("code"), "msg": str(resp.get("msg") or "")[:160]})
+        _feishu_api("POST", f"/bitable/v1/apps/{_atk}/tables/{tid}/records",
+                    {"fields": {"一级分类": cat, "二级类型": "", "英文名称": "", "排序": str(base), "启用": "是"}})
 
     # 2) 二级排序组内重编号
     rows = _fetch_rows(tid, cols)
@@ -247,9 +243,8 @@ def _repair_categories(tid, cols):
         subs.sort(key=_n)
         for i, r in enumerate(subs, 1):
             if _n(r) != i:
-                resp = _feishu_api("PUT", f"/bitable/v1/apps/{_atk}/tables/{tid}/records/{r.get('record_id')}",
-                                   {"fields": {"排序": str(i)}})
-                REPAIR_LOG.append({"op": "PUT排序", "cat": cat, "sub": r.get("二级类型"), "code": resp.get("code"), "msg": str(resp.get("msg") or "")[:160]})
+                _feishu_api("PUT", f"/bitable/v1/apps/{_atk}/tables/{tid}/records/{r.get('record_id')}",
+                            {"fields": {"排序": str(i)}})
 
 
 def load_all(force=False):
@@ -336,8 +331,7 @@ def _dedupe(rows, key_field, text_columns):
 def snapshot():
     """对外统一快照：分类树 + 市场清单 + 字典分组（已启用优先展示）。"""
     data, degraded = load_all()
-    repair_log = list(REPAIR_LOG)
-    categories = _dedupe(data.get("categories") or [], "二级类型",
+    categories = _dedupe(data.get("categories") or [], "一级分类",
                          ["一级分类", "二级类型", "英文名称", "排序", "启用"])
     markets = _dedupe(data.get("markets") or [], "市场代码",
                        ["市场代码", "市场名称", "语种", "币种", "状态", "排序", "启用"])
@@ -368,5 +362,4 @@ def snapshot():
         "markets": markets,
         "dictGroups": ordered_groups,
         "degraded": degraded,
-        "repairLog": repair_log,
     }
