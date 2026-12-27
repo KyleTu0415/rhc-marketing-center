@@ -376,7 +376,9 @@ button.acc-market-tag{border:none;cursor:pointer;font-family:inherit}
 
     <div class="nav-group" data-nav-group="masterdata">
       <div class="nav-group-label">主数据管理</div>
-      <div class="nav-item" data-page="masterdata" onclick="switchPage('masterdata',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg><span>主数据管理</span></div>
+      <div class="nav-item" data-page="masterdata" data-md-key="categories" onclick="mdNavPick('categories',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg><span>产品分类</span></div>
+      <div class="nav-item" data-page="masterdata" data-md-key="markets" onclick="mdNavPick('markets',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg><span>市场清单</span></div>
+      <div class="nav-item" data-page="masterdata" data-md-key="dicts" onclick="mdNavPick('dicts',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg><span>通用字典</span></div>
     </div>
     <div class="nav-group" data-nav-group="account">
       <div class="nav-group-label">连接与账号</div>
@@ -705,14 +707,11 @@ button.acc-market-tag{border:none;cursor:pointer;font-family:inherit}
 
     <section class="page" id="page-masterdata">
       <div class="page-header">
-        <div><h2>主数据管理</h2><p>产品分类、市场清单与通用字典——全系统数据标准的单一来源</p></div>
-        <button class="btn btn-primary btn-sm" id="md-add" type="button" onclick="mdOpenCreate()" style="display:none">新增</button>
-      </div>
-      <div class="review-tabs" style="align-items:center">
-        <button type="button" class="review-tab active" id="md-tab-categories" onclick="mdTabPick('categories')">产品分类</button>
-        <button type="button" class="review-tab" id="md-tab-markets" onclick="mdTabPick('markets')">市场清单</button>
-        <button type="button" class="review-tab" id="md-tab-dicts" onclick="mdTabPick('dicts')">通用字典</button>
-        <span class="tag tag-warning" id="md-degraded" style="display:none">主数据源暂不可用，展示兜底数据，修改暂不可用</span>
+        <div><h2 id="md-page-title">产品分类</h2><p id="md-page-sub">产品一级与二级分类——产品档案与知识中心分组的数据源</p></div>
+        <div style="display:flex;align-items:center;gap:10px">
+          <span class="tag tag-warning" id="md-degraded" style="display:none">主数据源暂不可用，展示兜底数据，修改暂不可用</span>
+          <button class="btn btn-primary btn-sm" id="md-add" type="button" onclick="mdOpenCreate()" style="display:none">新增</button>
+        </div>
       </div>
       <div class="card">
         <div class="card-body acc-wrap">
@@ -2102,16 +2101,25 @@ function mdRows(){
   (MD_SNAPSHOT.dictGroups||[]).forEach(function(g){(g.items||[]).forEach(function(it){flat.push(it);});});
   return flat;
 }
-function mdTabPick(tab){
-  MD_TAB=tab;
+function mdNavPick(key,el){
+  MD_TAB=key;
   MD_INLINE_PARENT=null;
-  ['categories','markets','dicts'].forEach(function(k){
-    var b=document.getElementById('md-tab-'+k);
-    if(b)b.classList.toggle('active',k===tab);
-  });
-  mdRender();
+  switchPage('masterdata',el);
+}
+function mdSyncTitle(){
+  var titles={categories:'产品分类',markets:'市场清单',dicts:'通用字典'};
+  var subs={
+    categories:'产品一级与二级分类——产品档案与知识中心分组的数据源',
+    markets:'各市场开通状态与负责市场——账号管理与判型的数据源',
+    dicts:'币种、计量单位与信号判定枚举——全系统共用字典'
+  };
+  var h=document.getElementById('md-page-title');
+  var p=document.getElementById('md-page-sub');
+  if(h)h.textContent=titles[MD_TAB]||titles.categories;
+  if(p)p.textContent=subs[MD_TAB]||'';
 }
 function loadMasterDataPage(){
+  mdSyncTitle();
   document.getElementById('md-add').style.display=(CURRENT_USER&&CURRENT_USER.role==='sysadmin'&&!MD_DEGRADED)?'':'none';
   if(MD_SNAPSHOT){mdRender();return;}
   mdFetch().then(function(){mdRender();});
@@ -2181,12 +2189,13 @@ function mdRender(){
       html+='<td>'+(sys?mdActionButtons(rid,p,true):'<span style="color:var(--color-text-tertiary)">只读</span>')+'</td>';
       html+='</tr>';
       if(sys&&MD_INLINE_PARENT===pname){
-        html+='<tr class="md-inline-row"><td colspan="5">';
-        html+='<input type="text" id="md-inline-name" placeholder="二级分类名称" style="width:180px;margin-right:8px">';
-        html+='<input type="text" id="md-inline-en" placeholder="英文名称（选填）" style="width:180px;margin-right:8px">';
-        html+='<button class="act-btn" onclick="mdInlineSave(\''+encodeURIComponent(pname)+'\')">确认</button>';
-        html+='<button class="act-btn danger" onclick="mdInlineCancel()">取消</button>';
-        html+='</td></tr>';
+        html+='<tr class="md-inline-row">';
+        html+='<td><input type="text" id="md-inline-name" placeholder="二级分类名称" style="width:100%;box-sizing:border-box"></td>';
+        html+='<td><input type="text" id="md-inline-en" placeholder="英文名称" style="width:100%;box-sizing:border-box"></td>';
+        html+='<td></td>';
+        html+='<td></td>';
+        html+='<td><button class="act-btn" onclick="mdInlineSave(\''+encodeURIComponent(pname)+'\')">确认</button> <button class="act-btn danger" onclick="mdInlineCancel()">取消</button></td>';
+        html+='</tr>';
       }
       var subs=tree.children[pname]||[];
       subs.forEach(function(s){
