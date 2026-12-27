@@ -100,6 +100,8 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 .btn-outline:hover{border-color:var(--color-primary);color:var(--color-primary)}
 .btn-sm{padding:6px 12px;font-size:12px}
 #page-masterdata .data-table th,#page-masterdata .data-table td{text-align:center}
+#page-masterdata .data-table td:last-child{white-space:nowrap}
+#page-masterdata .act-btn{white-space:nowrap}
 .md-primary-row td{background:rgba(0,0,0,.02)}
 .md-sub-row td:first-child{color:var(--color-text-secondary)}
 .md-inline-row input{height:32px;padding:0 8px;border:1px solid var(--color-border);border-radius:var(--radius-sm)}
@@ -2064,9 +2066,7 @@ function mdCatRows(){
   return (MD_SNAPSHOT&&MD_SNAPSHOT.categories)||[];
 }
 function mdIsPrimaryRow(row){
-  var sub=String(row['二级类型']||'').trim();
-  var cat=String(row['一级分类']||'').trim();
-  return !sub||sub===cat;
+  return !String(row['二级类型']||'').trim();
 }
 function mdCatTree(){
   var rows=mdCatRows();
@@ -2146,7 +2146,7 @@ function mdActionButtons(rid,row,isPrimary){
   var html='<div class="acc-actions">';
   html+='<button class="act-btn" onclick="mdOpenEdit(\''+rid+'\')">编辑</button>';
   if(MD_TAB==='categories'&&isPrimary){
-    html+='<button class="act-btn" onclick="mdInlineOpen(\''+encodeURIComponent(String(row['一级分类']||''))+'\')">新增二级分类</button>';
+    html+='<button class="act-btn" onclick="mdInlineOpen(\''+encodeURIComponent(String(row['一级分类']||''))+'\')">新增二级</button>';
   }
   html+='<button class="act-btn" onclick="mdToggle(\''+rid+'\','+(on?'false':'true')+')">'+(on?'停用':'启用')+'</button>';
   html+='<button class="act-btn danger" onclick="mdDelete(\''+rid+'\')">删除</button>';

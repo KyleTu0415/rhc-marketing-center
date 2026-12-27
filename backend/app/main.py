@@ -4287,17 +4287,17 @@ async def api_master_data_create(kind: str, req: MasterDataRowRequest, request: 
             if kind == "categories":
                 primary = payload.get("一级分类") or ""
                 sub = payload.get("二级类型") or ""
-                if (not sub) or sub == primary:
-                    nums = [_num(r) for r in rows if (not r.get("二级类型")) or r.get("二级类型") == r.get("一级分类")]
+                if not sub:
+                    nums = [_num(r) for r in rows if not r.get("二级类型")]
                 else:
-                    nums = [_num(r) for r in rows if r.get("一级分类") == primary and r.get("二级类型") and r.get("二级类型") != primary]
+                    nums = [_num(r) for r in rows if r.get("一级分类") == primary and r.get("二级类型")]
             else:
                 nums = [_num(r) for r in rows]
             payload["排序"] = str((max(nums) if nums else 0) + 1)
         if kind == "categories":
             primary = payload.get("一级分类") or ""
             sub = payload.get("二级类型") or ""
-            if (not sub) or sub == primary:
+            if not sub:
                 if any(str(r.get("一级分类") or "").strip() == primary for r in rows):
                     return JSONResponse({"ok": False, "message": f"一级分类「{primary}」已存在"}, status_code=422)
             else:
@@ -4334,7 +4334,7 @@ async def api_master_data_update(kind: str, record_id: str, req: MasterDataRowRe
             rows = md._fetch_rows(tid, cols)
             cur = next((r for r in rows if r.get("record_id") == record_id), None)
             if cur:
-                was_primary = (not cur.get("二级类型")) or cur.get("二级类型") == cur.get("一级分类")
+                was_primary = not cur.get("二级类型")
                 old_name = str(cur.get("一级分类") or "").strip()
                 new_name = str(payload.get("一级分类") or "").strip()
                 if was_primary and new_name and new_name != old_name:

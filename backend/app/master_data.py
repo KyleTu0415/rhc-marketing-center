@@ -52,11 +52,16 @@ TABLES = [
 # ---------- 种子数据（首次建表时写入；表已有数据不覆盖） ----------
 
 SEED_CATEGORIES = [
+    # 一级行（二级类型为空，排序为大类间顺序）
+    ("动物麻醉解决方案", "", "", "1", "是"),
     ("动物麻醉解决方案", "动物麻醉工作站", "Animal Anesthesia Workstation", "1", "是"),
-    ("麻醉设备", "麻醉机", "Anesthesia Machine", "2", "是"),
-    ("麻醉设备", "麻醉呼吸机", "Anesthesia Ventilator", "3", "是"),
-    ("呼吸治疗设备", "动物呼吸机", "Animal Ventilator", "4", "是"),
-    ("配套设备", "配套设备", "External Accessories", "5", "是"),
+    ("麻醉设备", "", "", "2", "是"),
+    ("麻醉设备", "麻醉机", "Anesthesia Machine", "1", "是"),
+    ("麻醉设备", "麻醉呼吸机", "Anesthesia Ventilator", "2", "是"),
+    ("呼吸治疗设备", "", "", "3", "是"),
+    ("呼吸治疗设备", "动物呼吸机", "Animal Ventilator", "1", "是"),
+    ("配套设备", "", "", "4", "是"),
+    ("配套设备", "配套设备", "External Accessories", "1", "是"),
 ]
 
 SEED_MARKETS = [
@@ -174,7 +179,7 @@ def _fetch_rows(tid, text_columns):
 
 
 def ensure_and_seed():
-    """建表 + 空表写种子。幂等：表有数据就跳过。返回 (categories, markets, dicts)。"""
+    """建表 + 空表写种子 + 分类表结构修复。幂等。返回 (categories, markets, dicts)。"""
     tids = {}
     for name, schema in TABLES:
         tids[name] = _ensure_named_table(name, schema)
@@ -189,9 +194,57 @@ def ensure_and_seed():
                 payload = {"fields": {col: val for col, val in zip(cols, values)}}
                 _feishu_api("POST", f"/bitable/v1/apps/{_atk}/tables/{tid}/records", payload)
             rows = _fetch_rows(tid, cols)
+        if name == CATEGORIES_TABLE:
+            _repair_categories(tid, cols)
+            rows = _fetch_rows(tid, cols)
         key = {"主数据_产品分类": "categories", "主数据_市场": "markets", "主数据_字典": "dicts"}[name]
         result[key] = rows
     return result
+
+
+def _repair_categories(tid, cols):
+    """分类表结构修复（幂等）：
+    1) 一级分类若缺「二级类型为空」的一级行，则补建，排序取现有最大一级排序后依次追加；
+    2) 二级行排序按父分类内现值顺序重编号为 1..n，只写有变化的行。
+    判级规则：二级类型为空 = 一级行；「二级类型==一级分类」（如配套设备）= 二级行。
+    """
+    rows = _fetch_rows(tid, cols)
+
+    def _n(r):
+        try:
+            return int(float(r.get("排序") or 0))
+        except (TypeError, ValueError):
+            return 0
+
+    # 1) 补缺失的一级行
+    order = []
+    for r in rows:
+        cat = str(r.get("一级分类") or "").strip()
+        if cat and cat not in order:
+            order.append(cat)
+    have_primary = {str(r.get("一级分类") or "").strip() for r in rows if not str(r.get("二级类型") or "").strip()}
+    base = max([_n(r) for r in rows if not str(r.get("二级类型") or "").strip()] or [0])
+    for cat in order:
+        if cat in have_primary:
+            continue
+        base += 1
+        _feishu_api("POST", f"/bitable/v1/apps/{_atk}/tables/{tid}/records",
+                    {"fields": {"一级分类": cat, "二级类型": "", "英文名称": "", "排序": str(base), "启用": "是"}})
+
+    # 2) 二级排序组内重编号
+    rows = _fetch_rows(tid, cols)
+    groups = {}
+    for r in rows:
+        cat = str(r.get("一级分类") or "").strip()
+        sub = str(r.get("二级类型") or "").strip()
+        if cat and sub:
+            groups.setdefault(cat, []).append(r)
+    for cat, subs in groups.items():
+        subs.sort(key=_n)
+        for i, r in enumerate(subs, 1):
+            if _n(r) != i:
+                _feishu_api("PUT", f"/bitable/v1/apps/{_atk}/tables/{tid}/records/{r.get('record_id')}",
+                            {"fields": {"排序": str(i)}})
 
 
 def load_all(force=False):
