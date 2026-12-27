@@ -8108,6 +8108,31 @@ _JUDGE_ROLES = (
     "兽用设备经销商", "兽用设备制造商", "非兽用设备商", "物资与耗材商", "药品商",
     "医疗机构", "平台与目录站", "中国厂商海外站", "非目标站点", "重复记录", "中国同行", "境外同行", "境外厂商站", "无法辨析",
 )
+
+
+def _valid_judge_roles():
+    """判型角色名单：飞书角色定义表 ∪ 代码兜底，永不窄于现状。
+
+    主数据「角色定义」表是全系统角色标签的统一事实源；代码兜底名单保证
+    表读取失败或角色改名期间，历史角色仍被认出，不误伤成「无法辨析」。
+    """
+    roles = []
+    try:
+        from app import business
+        cfg = business.fetch_judge_config()
+        for r in (cfg.get("判型角色") or []):
+            name = str(r.get("角色名") or "").strip()
+            if name:
+                roles.append(name)
+    except Exception as e:
+        print(f"[judge-roles] 角色定义表读取失败，用代码兜底: {e}")
+    out = []
+    for r in list(_JUDGE_ROLES) + roles:
+        if r not in out:
+            out.append(r)
+    return out
+
+
 _VERDICT_RANK = {"直接相关": 0, "待确认": 1, "不相关": 2}
 _judge_workers = {}
 
@@ -8178,7 +8203,7 @@ def _write_judge_fields(record_id: str, verdict: str, role: str, evidence: str,
                         region_hits=None):
     if verdict not in _JUDGE_VERDICTS:
         verdict = "待确认"
-    if role not in _JUDGE_ROLES:
+    if role not in _valid_judge_roles():
         role = "无法辨析"
     fields = {
         "判型结果": verdict,

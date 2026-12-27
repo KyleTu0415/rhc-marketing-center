@@ -364,12 +364,9 @@ button.acc-market-tag{border:none;cursor:pointer;font-family:inherit}
       <div class="nav-item" data-page="headerrules" onclick="switchPage('headerrules',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg><span>表格识别规则</span></div>
       <div class="nav-item" data-page="review" onclick="switchPage('review',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg><span>商机信号质量反馈</span></div>
     </div>
-    <div class="nav-group" data-nav-group="search">
-      <div class="nav-group-label">搜索配置</div>
-      <div class="nav-item" data-page="judge" data-judge="search_terms" onclick="judgeNavPick('search_terms')" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><span>搜索词表</span></div>
-    </div>
     <div class="nav-group" data-nav-group="judge">
-      <div class="nav-group-label">判型配置</div>
+      <div class="nav-group-label">判型引擎配置</div>
+      <div class="nav-item" data-page="judge" data-judge="search_terms" onclick="judgeNavPick('search_terms')" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><span>搜索词表</span></div>
       <div class="nav-item" data-page="judge" data-judge="keywords" onclick="judgeNavPick('keywords')" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg><span>判型词表</span></div>
       <div class="nav-item" data-page="judge" data-judge="domains" onclick="judgeNavPick('domains')" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg><span>域名名单</span></div>
     </div>
@@ -379,7 +376,7 @@ button.acc-market-tag{border:none;cursor:pointer;font-family:inherit}
       <div class="nav-item" data-page="masterdata" data-md-key="categories" onclick="mdNavPick('categories',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg><span>产品分类</span></div>
       <div class="nav-item" data-page="masterdata" data-md-key="markets" onclick="mdNavPick('markets',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg><span>市场清单</span></div>
       <div class="nav-item" data-page="masterdata" data-md-key="dicts" onclick="mdNavPick('dicts',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg><span>通用字典</span></div>
-      <div class="nav-item" data-page="judge" data-judge="roles" onclick="judgeNavPick('roles')" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg><span>判型角色</span></div>
+      <div class="nav-item" data-page="judge" data-judge="roles" onclick="judgeNavPick('roles')" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg><span>角色定义</span></div>
     </div>
     <div class="nav-group" data-nav-group="account">
       <div class="nav-group-label">连接与账号</div>
@@ -2044,7 +2041,7 @@ var MD_FIELDS={
     {key:'启用',label:'启用',select:['是','否']}
   ],
   dicts:[
-    {key:'字典类型',label:'字典类型（币种/计量单位/信号判定/判型角色）',required:true},
+    {key:'字典类型',label:'字典类型（币种/计量单位/信号判定/表格字段）',required:true},
     {key:'值代码',label:'值代码',required:true},
     {key:'值名称',label:'值名称',required:true},
     {key:'英文名称',label:'英文名称'},
@@ -2999,13 +2996,13 @@ var JUDGE_TABLES = {
     ]
   },
   roles: {
-    name: '判型角色',
+    name: '角色定义',
     primaryKeys: ['角色编号'],
     fields: [
       {name: '角色编号', type: 'text', required: true},
       {name: '角色标识', type: 'text', required: true},
       {name: '角色名', type: 'text', required: true},
-      {name: '判定', type: 'select', required: true,
+      {name: '判定', type: 'select', required: true, table: false, defaultValue: '不相关',
        options: ['直接相关','待确认','不相关']},
       {name: '定义', type: 'text'},
       {name: '判据', type: 'text'},
@@ -3157,10 +3154,11 @@ function judgeMarketPick(){
 }
 var JUDGE_SYNC_NOTE = '页面修改暂不直接生效，需系统管理员同步后生效';
 var JUDGE_PAGE_SUB = {
+  roles: '定义全系统统一的客户角色标签——有哪些角色、各自做什么业务',
   search_terms:'管理搜索词表，驱动主动搜索新线索',
   rules:'配置判型判定逻辑与阈值，决定公司判定档位'
 };
-var JUDGE_FOLD_SUB = '维护判型词表、域名名单与判型角色';
+var JUDGE_FOLD_SUB = '维护判型词表、域名名单与角色定义';
 function judgeSyncTitle(){
   var title = document.getElementById('judge-title');
   var spec = JUDGE_TABLES[judgeCurrent];
@@ -3208,7 +3206,8 @@ function judgeNavPick(key){
 function judgeFilterField(){
   if(judgeCurrent==='keywords' || judgeCurrent==='search_terms') return '词类';
   if(judgeCurrent==='domains') return '名单类型';
-  if(judgeCurrent==='roles' || judgeCurrent==='rules') return '判定';
+  if(judgeCurrent==='rules') return '判定';
+  if(judgeCurrent==='roles') return '';
   return '';
 }
 function judgeMarkFilter(sel){
@@ -3378,7 +3377,7 @@ function judgeOpenForm(recordId){
   for(var i=0;i<spec.fields.length;i++){
     var f = spec.fields[i];
     var locked = !!(recordId && spec.primaryKeys.indexOf(f.name)!==-1);
-    var value = row ? row[f.name] : (f.type==='checkbox' ? true : '');
+    var value = row ? row[f.name] : (f.type==='checkbox' ? true : (f.defaultValue || ''));
     html += '<div class="judge-field"><label>'+escHtml(f.name)+(f.required?' *':'')+'</label>'
       + judgeFieldInput(f, value, locked) + '</div>';
   }
