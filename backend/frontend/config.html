@@ -2085,7 +2085,7 @@ function mdCatTree(){
   Object.keys(children).forEach(function(cat){
     if(!seen['p:'+cat]){
       seen['p:'+cat]=true;
-      primaries.push({'一级分类':cat,'二级类型':'','英文名称':'','排序':'','启用':'是','record_id':''});
+      primaries.push((function(){var rr=rows.filter(function(x){return String(x['一级分类']||'').trim()===cat;});rr.sort(function(a,b){var sa=String(a['二级类型']||'').trim().length,sb=String(b['二级类型']||'').trim().length;return sa-sb;});var best=rr[0]||{};return {'一级分类':cat,'二级类型':'','英文名称':String(best['英文名称']||''),'排序':String(best['排序']||''),'启用':String(best['启用']||'是'),'record_id':String(best.record_id||'')};})());
     }
   });
   function num(r){var n=parseFloat(r['排序']);return isNaN(n)?99:n;}
