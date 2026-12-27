@@ -2297,6 +2297,7 @@ function mdOpenEdit(rid){
     title=primary?'编辑一级分类':'编辑二级分类';
     fields=primary?[
       {key:'一级分类',label:'分类名称',required:true},
+      {key:'英文名称',label:'英文名称'},
       {key:'排序',label:'大类间排序（数字）'},
       {key:'启用',label:'启用',select:['是','否']}
     ]:[
@@ -2484,6 +2485,7 @@ function mdSaveEdit(fields){
     if(primary){
       submit['一级分类']=String(payload['一级分类']||'').trim();
       submit['二级类型']='';
+      submit['英文名称']=String(payload['英文名称']||row['英文名称']||'').trim();
       if(payload['排序']!==undefined)submit['排序']=payload['排序'];
       submit['启用']=payload['启用']||row['启用']||'是';
     }else{
