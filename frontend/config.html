@@ -99,6 +99,9 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 .btn-outline{border:1px solid var(--color-border);color:var(--color-text-secondary);background:var(--color-surface)}
 .btn-outline:hover{border-color:var(--color-primary);color:var(--color-primary)}
 .btn-sm{padding:6px 12px;font-size:12px}
+.btn-xs{padding:2px 8px;font-size:11px;border-radius:4px;margin-right:2px}
+.md-tab-btn{border-color:var(--color-border)}
+#md-tab-categories.active,#md-tab-markets.active,#md-tab-dicts.active{background:var(--color-primary,#2563eb);color:#fff;border-color:transparent}
 
 .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(80px);background:var(--color-text);color:#fff;padding:12px 24px;border-radius:var(--radius-md);font-size:13px;font-weight:500;z-index:2000;opacity:0;transition:all .3s ease;box-shadow:var(--shadow-lg);pointer-events:none;max-width:80vw}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
@@ -365,6 +368,11 @@ button.acc-market-tag{border:none;cursor:pointer;font-family:inherit}
       <div class="nav-item" data-page="judge" data-judge="keywords" onclick="judgeNavPick('keywords')" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg><span>判型词表</span></div>
       <div class="nav-item" data-page="judge" data-judge="domains" onclick="judgeNavPick('domains')" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg><span>域名名单</span></div>
             <div class="nav-item" data-page="judge" data-judge="roles" onclick="judgeNavPick('roles')" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg><span>判型角色</span></div>
+    </div>
+
+    <div class="nav-group" data-nav-group="masterdata">
+      <div class="nav-group-label">主数据管理</div>
+      <div class="nav-item" data-page="masterdata" onclick="switchPage('masterdata',this)" role="button" tabindex="0"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg><span>主数据管理</span></div>
     </div>
     <div class="nav-group" data-nav-group="account">
       <div class="nav-group-label">连接与账号</div>
@@ -691,6 +699,45 @@ button.acc-market-tag{border:none;cursor:pointer;font-family:inherit}
       </div>
     </section>
 
+    <section class="page" id="page-masterdata">
+      <div class="page-header">
+        <div><h2>主数据管理</h2><p>产品分类、市场清单与通用字典——全系统数据标准的单一来源</p></div>
+        <button class="btn btn-primary btn-sm" id="md-add" type="button" onclick="mdOpenCreate()" style="display:none">新增</button>
+      </div>
+      <div class="judge-toolbar" style="flex-wrap:wrap">
+        <button class="btn btn-outline btn-sm" id="md-tab-categories" type="button" onclick="mdTabPick('categories')">产品分类</button>
+        <button class="btn btn-outline btn-sm" id="md-tab-markets" type="button" onclick="mdTabPick('markets')">市场清单</button>
+        <button class="btn btn-outline btn-sm" id="md-tab-dicts" type="button" onclick="mdTabPick('dicts')">通用字典</button>
+        <span class="tag tag-warning" id="md-degraded" style="display:none">主数据源暂不可用，展示兜底数据，修改暂不可用</span>
+      </div>
+      <div class="card">
+        <div class="card-body acc-wrap">
+          <table class="data-table">
+            <thead><tr id="md-thead-row"></tr></thead>
+            <tbody id="md-tbody">
+              <tr><td class="cell-empty" colspan="8">正在加载主数据…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <div class="modal-overlay" id="modal-masterdata" onclick="if(event.target===this)mdCloseModal()">
+      <div class="modal-card">
+        <div class="modal-header">
+          <div class="modal-title" id="md-modal-title">新增主数据</div>
+          <button class="modal-close" onclick="mdCloseModal()" aria-label="关闭">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+        <div class="modal-body"><div id="md-modal-form"></div></div>
+        <div class="modal-footer">
+          <button class="btn btn-outline" type="button" onclick="mdCloseModal()">取消</button>
+          <button class="btn btn-primary" type="button" id="md-save" onclick="mdSave()">保存</button>
+        </div>
+      </div>
+    </div>
+
     <section class="page" id="page-judge">
       <div class="page-header">
         <div>
@@ -792,7 +839,7 @@ button.acc-market-tag{border:none;cursor:pointer;font-family:inherit}
       </button>
     </div>
     <div class="modal-body">
-      <div class="acc-market-checks">
+      <div class="acc-market-checks" id="acc-market-boxes">
         <label class="acc-market-check" data-market="TR">
           <input type="checkbox" name="acc-market-pick" value="TR">
           <span>土耳其</span>
@@ -835,6 +882,7 @@ function switchPage(name,el){
   if(name==='switches'&&typeof loadSwitches==='function') loadSwitches();
   if(name==='review'&&typeof openReviewDesk==='function') openReviewDesk();
   if(name==='oplog'&&typeof loadOperationLogs==='function') loadOperationLogs();
+  if(name==='masterdata'&&typeof loadMasterDataPage==='function') loadMasterDataPage();
   if(name==='headerrules'&&typeof loadHeaderRules==='function') loadHeaderRules();
   document.querySelector('.content-area').scrollTop=0;
 }
@@ -1759,11 +1807,14 @@ function accountMarketCodes(market){
   var found = {};
   for(var i=0;i<parts.length;i++){
     var code = parts[i].replace(/\s+/g,'').toUpperCase();
-    if(code==='TR' || code==='MX') found[code] = true;
+    for(var j=0;j<MARKET_META.length;j++){
+      if(MARKET_META[j].code===code){ found[code] = true; break; }
+    }
   }
   var ordered = [];
-  if(found.TR) ordered.push('TR');
-  if(found.MX) ordered.push('MX');
+  for(var j=0;j<MARKET_META.length;j++){
+    if(found[MARKET_META[j].code]) ordered.push(MARKET_META[j].code);
+  }
   return ordered;
 }
 function shownAccountMarket(account){
@@ -1776,6 +1827,12 @@ function accountMarketTag(text, tone, recordId, clickable){
   if(!clickable) return '<span class="tag '+tone+'">'+escHtml(text)+'</span>';
   return '<button type="button" class="tag '+tone+' acc-market-tag" onclick="openAccountMarket(\''+recordId+'\')">'+escHtml(text)+'</button>';
 }
+function marketNameOf(code){
+  for(var i=0;i<MARKET_META.length;i++){
+    if(MARKET_META[i].code===code) return MARKET_META[i].name;
+  }
+  return code;
+}
 function accountMarketCell(account, clickable){
   var codes = accountMarketCodes(shownAccountMarket(account));
   var html = '<span class="acc-market-tags">';
@@ -1783,15 +1840,17 @@ function accountMarketCell(account, clickable){
     html += accountMarketTag('未分配', 'tag-gray', account.record_id, clickable);
   }else{
     for(var i=0;i<codes.length;i++){
-      if(codes[i]==='TR') html += accountMarketTag('土耳其', 'tag-primary', account.record_id, clickable);
-      else html += accountMarketTag('墨西哥', 'tag-info', account.record_id, clickable);
+      html += accountMarketTag(marketNameOf(codes[i]), i===0?'tag-primary':'tag-info', account.record_id, clickable);
     }
   }
   return html + '</span>';
 }
+function renderAccountMarketCells(){
+  if(typeof loadAccounts==='function' && document.getElementById('accounts-tbody')) renderAccounts();
+}
 function lockedMarketCodes(username){
   var locked = [];
-  ['TR','MX'].forEach(function(code){
+  MARKET_META.map(function(m){return m.code;}).forEach(function(code){
     for(var i=0;i<ACCOUNT_LIST.length;i++){
       var other = ACCOUNT_LIST[i];
       if(!other || !other.username || other.username===username) continue;
@@ -1948,6 +2007,259 @@ function submitAccount(){
     });
 }
 
+function renderAccountMarketBoxes(selected, locked){
+  selected = selected || {};
+  locked = locked || {};
+  var wrap = document.getElementById('acc-market-boxes');
+  if(!wrap) return;
+  var html = '';
+  MARKET_META.forEach(function(m){
+    var taken = !!locked[m.code];
+    var notOpen = !m.open;
+    var dis = taken || notOpen;
+    html += '<label class="acc-market-check'+(dis?' is-locked':'')+'" data-market="'+m.code+'">';
+    html += '<input type="checkbox" name="acc-market-pick" value="'+m.code+'"'+(dis?' disabled':'')+((!dis && selected[m.code])?' checked':'')+'>';
+    html += '<span>'+escHtml(m.name)+(notOpen?'（未开通）':'')+'</span></label>';
+  });
+  wrap.innerHTML = html;
+}
+
+/* ===== 主数据管理（单一数据源） ===== */
+var MD_TAB='categories';
+var MD_SNAPSHOT=null;
+var MD_DEGRADED=false;
+var MD_RECORD_ID=null;
+var MARKET_META=[{code:'TR',name:'土耳其',open:true},{code:'MX',name:'墨西哥',open:true}];
+var MD_FIELDS={
+  categories:[
+    {key:'一级分类',label:'一级分类',required:true},
+    {key:'二级类型',label:'二级类型',required:true},
+    {key:'英文名称',label:'英文名称'},
+    {key:'排序',label:'排序（数字）'},
+    {key:'启用',label:'启用',select:['是','否']}
+  ],
+  markets:[
+    {key:'市场代码',label:'市场代码（如CO）',required:true},
+    {key:'市场名称',label:'市场名称',required:true},
+    {key:'语种',label:'语种'},
+    {key:'币种',label:'币种'},
+    {key:'状态',label:'状态',select:['已开通','待开通']},
+    {key:'排序',label:'排序（数字）'},
+    {key:'启用',label:'启用',select:['是','否']}
+  ],
+  dicts:[
+    {key:'字典类型',label:'字典类型（币种/计量单位/信号判定/判型角色）',required:true},
+    {key:'值代码',label:'值代码',required:true},
+    {key:'值名称',label:'值名称',required:true},
+    {key:'英文名称',label:'英文名称'},
+    {key:'排序',label:'排序（数字）'},
+    {key:'启用',label:'启用',select:['是','否']},
+    {key:'备注',label:'备注'}
+  ]
+};
+var MD_HEADINGS={
+  categories:['一级分类','二级类型','英文名称','排序','启用','操作'],
+  markets:['市场代码','市场名称','语种','币种','状态','排序','启用','操作'],
+  dicts:['字典类型','值代码','值名称','英文名称','排序','启用','备注','操作']
+};
+function mdRows(){
+  if(!MD_SNAPSHOT)return [];
+  if(MD_TAB==='categories')return MD_SNAPSHOT.categories||[];
+  if(MD_TAB==='markets')return MD_SNAPSHOT.markets||[];
+  var flat=[];
+  (MD_SNAPSHOT.dictGroups||[]).forEach(function(g){(g.items||[]).forEach(function(it){flat.push(it);});});
+  return flat;
+}
+function mdTabPick(tab){
+  MD_TAB=tab;
+  ['categories','markets','dicts'].forEach(function(k){
+    var b=document.getElementById('md-tab-'+k);
+    if(b)b.classList.toggle('active',k===tab);
+  });
+  mdRender();
+}
+function loadMasterDataPage(){
+  document.getElementById('md-add').style.display=(CURRENT_USER&&CURRENT_USER.role==='sysadmin'&&!MD_DEGRADED)?'':'none';
+  if(MD_SNAPSHOT){mdRender();return;}
+  mdFetch().then(function(){mdRender();});
+}
+function mdFetch(){
+  return fetch('/api/master-data',{headers:accAuthHeaders(),cache:'no-store'})
+    .then(function(r){return r.json().then(function(j){return {status:r.status,data:j};});})
+    .then(function(res){
+      if(res.status===200&&res.data&&res.data.ok){
+        MD_SNAPSHOT={categories:res.data.categories||[],markets:res.data.markets||[],dictGroups:res.data.dictGroups||[]};
+        MD_DEGRADED=!!res.data.degraded;
+        mdRefreshMarketMeta();
+        return true;
+      }
+      MD_DEGRADED=true;
+      return false;
+    })
+    .catch(function(){MD_DEGRADED=true;return false;});
+}
+function mdRefreshMarketMeta(){
+  if(!MD_SNAPSHOT||!MD_SNAPSHOT.markets||!MD_SNAPSHOT.markets.length)return;
+  var list=MD_SNAPSHOT.markets.filter(function(m){return String(m['启用']||'').trim()!=='否';});
+  if(!list.length)return;
+  MARKET_META=list.map(function(m){
+    var code=String(m['市场代码']||'').trim().toUpperCase();
+    return {code:code,name:String(m['市场名称']||code).trim(),open:String(m['状态']||'').trim()==='已开通'};
+  });
+  renderAccountMarketCells();
+}
+function mdRender(){
+  var headRow=document.getElementById('md-thead-row');
+  var tbody=document.getElementById('md-tbody');
+  var de=document.getElementById('md-degraded');
+  var add=document.getElementById('md-add');
+  if(de)de.style.display=MD_DEGRADED?'':'none';
+  if(add)add.style.display=(CURRENT_USER&&CURRENT_USER.role==='sysadmin'&&!MD_DEGRADED)?'':'none';
+  if(!headRow||!tbody)return;
+  var heads=MD_HEADINGS[MD_TAB];
+  headRow.innerHTML=heads.map(function(h){return '<th>'+h+'</th>';}).join('');
+  var rows=mdRows();
+  if(!rows.length){
+    tbody.innerHTML='<tr><td class="cell-empty" colspan="'+heads.length+'">暂无数据</td></tr>';
+    return;
+  }
+  var sys=(CURRENT_USER&&CURRENT_USER.role==='sysadmin'&&!MD_DEGRADED);
+  var html='';
+  rows.forEach(function(row){
+    var rid=row.record_id||'';
+    html+='<tr>';
+    MD_HEADINGS[MD_TAB].slice(0,-1).forEach(function(h){
+      var v=row[h]||'';
+      var tone=(h==='启用'&&v==='否')||(h==='状态'&&v!=='已开通')?' style="color:var(--color-text-tertiary)"':'';
+      html+='<td'+tone+'>'+escHtml(v)+'</td>';
+    });
+    html+='<td>';
+    if(sys&&rid){
+      var on=String(row['启用']||'').trim()!=='否';
+      html+='<button class="btn btn-outline btn-xs" type="button" onclick="mdOpenEdit(\''+rid+'\')">编辑</button> ';
+      html+='<button class="btn btn-outline btn-xs" type="button" onclick="mdToggle(\''+rid+'\','+(on?'false':'true')+')">'+(on?'停用':'启用')+'</button> ';
+      html+='<button class="btn btn-outline btn-xs" type="button" onclick="mdDelete(\''+rid+'\')">删除</button>';
+    }else{
+      html+='<span style="color:var(--color-text-tertiary)">只读</span>';
+    }
+    html+='</td></tr>';
+  });
+  tbody.innerHTML=html;
+}
+function mdFormHtml(row){
+  var fields=MD_FIELDS[MD_TAB];
+  var html='';
+  fields.forEach(function(f){
+    var val=row?(row[f.key]||''):'';
+    html+='<div class="form-group"><label>'+f.label+'</label>';
+    if(f.select){
+      html+='<select data-mdkey="'+f.key+'">';
+      f.select.forEach(function(o){html+='<option value="'+o+'"'+(val===o?' selected':'')+'>'+o+'</option>';});
+      html+='</select>';
+    }else{
+      html+='<input type="text" data-mdkey="'+f.key+'" value="'+escHtml(val)+'"'+(f.required?' required':'')+'>';
+    }
+    html+='</div>';
+  });
+  return html;
+}
+function mdOpenCreate(){
+  if(!(CURRENT_USER&&CURRENT_USER.role==='sysadmin')||MD_DEGRADED)return;
+  MD_RECORD_ID=null;
+  document.getElementById('md-modal-title').textContent='新增（'+({categories:'产品分类',markets:'市场',dicts:'字典'})[MD_TAB]+'）';
+  document.getElementById('md-modal-form').innerHTML=mdFormHtml(null);
+  document.getElementById('modal-masterdata').classList.add('show');
+}
+function mdOpenEdit(rid){
+  if(!(CURRENT_USER&&CURRENT_USER.role==='sysadmin')||MD_DEGRADED)return;
+  var row=null;
+  mdRows().forEach(function(r){if(r.record_id===rid)row=r;});
+  if(!row)return;
+  MD_RECORD_ID=rid;
+  document.getElementById('md-modal-title').textContent='编辑';
+  document.getElementById('md-modal-form').innerHTML=mdFormHtml(row);
+  document.getElementById('modal-masterdata').classList.add('show');
+}
+function mdCloseModal(){
+  document.getElementById('modal-masterdata').classList.remove('show');
+  MD_RECORD_ID=null;
+}
+function mdSave(){
+  var inputs=document.querySelectorAll('#md-modal-form [data-mdkey]');
+  var fields={};
+  for(var i=0;i<inputs.length;i++){
+    fields[inputs[i].getAttribute('data-mdkey')]=inputs[i].value;
+  }
+  var defs=MD_FIELDS[MD_TAB];
+  for(var j=0;j<defs.length;j++){
+    if(defs[j].required&&!String(fields[defs[j].key]||'').trim()){
+      showToast('请填写'+defs[j].label,'error');return;
+    }
+  }
+  var url=MD_RECORD_ID?('/api/master-data/'+MD_TAB+'/'+encodeURIComponent(MD_RECORD_ID)):('/api/master-data/'+MD_TAB);
+  fetch(url,{
+    method:MD_RECORD_ID?'PUT':'POST',
+    headers:Object.assign({'Content-Type':'application/json'},accAuthHeaders()),
+    body:JSON.stringify({fields:fields})
+  })
+    .then(function(r){return r.json().then(function(d){return {status:r.status,data:d};});})
+    .then(function(res){
+      if(res.status===200&&res.data&&res.data.ok){
+        mdCloseModal();
+        showToast('已保存','success');
+        MD_SNAPSHOT=null;
+        mdFetch().then(function(){mdRender();});
+        return;
+      }
+      showToast((res.data&&res.data.message)||'保存失败','error');
+    })
+    .catch(function(){showToast('网络异常，保存失败','error');});
+}
+function mdToggle(rid,turnOn){
+  var row=null;
+  mdRows().forEach(function(r){if(r.record_id===rid)row=r;});
+  if(!row)return;
+  var fields={};
+  fields['启用']=turnOn?'是':'否';
+  fetch('/api/master-data/'+MD_TAB+'/'+encodeURIComponent(rid),{
+    method:'PUT',
+    headers:Object.assign({'Content-Type':'application/json'},accAuthHeaders()),
+    body:JSON.stringify({fields:fields})
+  })
+    .then(function(r){return r.json().then(function(d){return {status:r.status,data:d};});})
+    .then(function(res){
+      if(res.status===200&&res.data&&res.data.ok){
+        showToast(turnOn?'已启用':'已停用','success');
+        MD_SNAPSHOT=null;
+        mdFetch().then(function(){mdRender();});
+        return;
+      }
+      showToast((res.data&&res.data.message)||'操作失败','error');
+    })
+    .catch(function(){showToast('网络异常','操作失败','error');});
+}
+function mdDelete(rid){
+  if(!confirm('确认删除该条主数据？删除后依赖它的取值点将回退兜底值。'))return;
+  fetch('/api/master-data/'+MD_TAB+'/'+encodeURIComponent(rid),{method:'DELETE',headers:accAuthHeaders()})
+    .then(function(r){return r.json().then(function(d){return {status:r.status,data:d};});})
+    .then(function(res){
+      if(res.status===200&&res.data&&res.data.ok){
+        showToast('已删除','success');
+        MD_SNAPSHOT=null;
+        mdFetch().then(function(){mdRender();});
+        return;
+      }
+      showToast((res.data&&res.data.message)||'删除失败','error');
+    })
+    .catch(function(){showToast('网络异常，删除失败','error');});
+}
+function mdBootstrap(){
+  mdFetch().then(function(){
+    renderAccountMarketBoxes();
+  });
+}
+mdBootstrap();
+
 var ACCOUNT_MARKET_RECORD = null;
 function openAccountMarket(recordId){
   if(!canEditAccountMarket()) return;
@@ -1962,16 +2274,7 @@ function openAccountMarket(recordId){
   accountMarketCodes(account.market).forEach(function(code){ selected[code] = true; });
   var locked = {};
   lockedMarketCodes(account.username).forEach(function(code){ locked[code] = true; });
-  var boxes = document.querySelectorAll('#modal-account-market input[name="acc-market-pick"]');
-  for(var j=0;j<boxes.length;j++){
-    var taken = !!locked[boxes[j].value];
-    boxes[j].disabled = taken;
-    boxes[j].checked = !taken && !!selected[boxes[j].value];
-    var label = boxes[j].closest('label');
-    if(!label) continue;
-    if(taken) label.classList.add('is-locked');
-    else label.classList.remove('is-locked');
-  }
+  renderAccountMarketBoxes(selected, locked);
   var btn = document.getElementById('btn-save-account-market');
   if(btn) btn.disabled = false;
   document.getElementById('modal-account-market').classList.add('show');
@@ -1991,8 +2294,9 @@ function submitAccountMarket(){
     if(boxes[i].checked && !boxes[i].disabled) markets.push(boxes[i].value);
   }
   var stored = [];
-  if(markets.indexOf('TR')>=0) stored.push('TR');
-  if(markets.indexOf('MX')>=0) stored.push('MX');
+  MARKET_META.forEach(function(m){
+    if(markets.indexOf(m.code)>=0) stored.push(m.code);
+  });
   ACCOUNT_MARKET_PENDING[recordId] = {market: stored.join(',')};
   closeAccountMarketModal();
   renderAccounts();

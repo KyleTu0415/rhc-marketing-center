@@ -4221,6 +4221,123 @@ async def api_mail_rules_get(request: Request):
 class MailRulesRequest(BaseModel):
     rules: Dict[str, str] = {}
 
+# ============================================================
+# 主数据管理：产品分类 / 市场 / 通用字典（单一数据源）
+# ============================================================
+
+def _master_data_actor(request: Request):
+    token = _get_token_from_request(request)
+    user_info = _verify_token(token) if token else None
+    if not user_info:
+        return None, JSONResponse({"ok": False, "message": "未登录或登录已过期"}, status_code=401)
+    return user_info, None
+
+
+@app.get("/api/master-data")
+async def api_master_data_get(request: Request):
+    """主数据统一读取。需登录。飞书不可用时降级兜底并标记 degraded。"""
+    user_info, err = _master_data_actor(request)
+    if err:
+        return err
+    try:
+        from app import master_data as md
+        snap = md.snapshot()
+        return {"ok": True, **snap}
+    except Exception as e:
+        print(f"[master-data] 读取失败: {e}")
+        return JSONResponse({"ok": False, "message": f"主数据读取失败：{e}"}, status_code=502)
+
+
+class MasterDataRowRequest(BaseModel):
+    fields: Dict[str, str] = {}
+
+
+_MD_TABLE_META = {
+    "categories": ("主数据_产品分类", ("一级分类", "二级类型", "英文名称", "排序", "启用")),
+    "markets": ("主数据_市场", ("市场代码", "市场名称", "语种", "币种", "状态", "排序", "启用")),
+    "dicts": ("主数据_字典", ("字典类型", "值代码", "值名称", "英文名称", "排序", "启用", "备注")),
+}
+
+
+@app.post("/api/master-data/{kind}")
+async def api_master_data_create(kind: str, req: MasterDataRowRequest, request: Request):
+    """新增主数据行。仅系统管理员。"""
+    user_info, err = _master_data_actor(request)
+    if err:
+        return err
+    denied = _require_role(user_info, ("sysadmin",), "仅系统管理员可维护主数据")
+    if denied:
+        return denied
+    if kind not in _MD_TABLE_META:
+        return JSONResponse({"ok": False, "message": "未知主数据类型"}, status_code=404)
+    from app import master_data as md
+    table_name, cols = _MD_TABLE_META[kind]
+    tid = md._ensure_named_table(table_name, dict(md.TABLES)[table_name])
+    payload = {c: str(req.fields.get(c) or "").strip() for c in cols}
+    if not any(payload.values()):
+        return JSONResponse({"ok": False, "message": "至少填写一个字段"}, status_code=422)
+    try:
+        md._feishu_api("POST", f"/bitable/v1/apps/{md._atk}/tables/{tid}/records", {"fields": payload})
+        md.invalidate()
+        md.refresh_market_runtime()
+        return {"ok": True}
+    except Exception as e:
+        print(f"[master-data] 新增失败: {e}")
+        return JSONResponse({"ok": False, "message": f"新增失败：{e}"}, status_code=502)
+
+
+@app.put("/api/master-data/{kind}/{record_id}")
+async def api_master_data_update(kind: str, record_id: str, req: MasterDataRowRequest, request: Request):
+    """修改主数据行。仅系统管理员。"""
+    user_info, err = _master_data_actor(request)
+    if err:
+        return err
+    denied = _require_role(user_info, ("sysadmin",), "仅系统管理员可维护主数据")
+    if denied:
+        return denied
+    if kind not in _MD_TABLE_META:
+        return JSONResponse({"ok": False, "message": "未知主数据类型"}, status_code=404)
+    from app import master_data as md
+    table_name, cols = _MD_TABLE_META[kind]
+    tid = md._ensure_named_table(table_name, dict(md.TABLES)[table_name])
+    payload = {c: str(req.fields.get(c) or "").strip() for c in cols if c in req.fields}
+    if not payload:
+        return JSONResponse({"ok": False, "message": "没有可更新字段"}, status_code=422)
+    try:
+        md._feishu_api("PUT", f"/bitable/v1/apps/{md._atk}/tables/{tid}/records/{record_id}", {"fields": payload})
+        md.invalidate()
+        md.refresh_market_runtime()
+        return {"ok": True}
+    except Exception as e:
+        print(f"[master-data] 修改失败: {e}")
+        return JSONResponse({"ok": False, "message": f"修改失败：{e}"}, status_code=502)
+
+
+@app.delete("/api/master-data/{kind}/{record_id}")
+async def api_master_data_delete(kind: str, record_id: str, request: Request):
+    """删除主数据行。仅系统管理员。"""
+    user_info, err = _master_data_actor(request)
+    if err:
+        return err
+    denied = _require_role(user_info, ("sysadmin",), "仅系统管理员可维护主数据")
+    if denied:
+        return denied
+    if kind not in _MD_TABLE_META:
+        return JSONResponse({"ok": False, "message": "未知主数据类型"}, status_code=404)
+    from app import master_data as md
+    table_name, _cols = _MD_TABLE_META[kind]
+    tid = md._ensure_named_table(table_name, dict(md.TABLES)[table_name])
+    try:
+        md._feishu_api("DELETE", f"/bitable/v1/apps/{md._atk}/tables/{tid}/records/{record_id}")
+        md.invalidate()
+        md.refresh_market_runtime()
+        return {"ok": True}
+    except Exception as e:
+        print(f"[master-data] 删除失败: {e}")
+        return JSONResponse({"ok": False, "message": f"删除失败：{e}"}, status_code=502)
+
+
+
 
 @app.put("/api/settings/mail-rules")
 async def api_mail_rules_put(req: MailRulesRequest, request: Request):
@@ -13446,6 +13563,21 @@ threading.Thread(target=_warmup_leads_table, daemon=True).start()
 threading.Thread(target=_warmup_messages_table, daemon=True).start()
 # 启动时后台预热飞书「开发信记录」表（自动建表），不阻塞服务启动
 threading.Thread(target=_warmup_emails_table, daemon=True).start()
+
+
+def _warmup_master_data():
+    """启动后台预热主数据三表：建表 + 种子 + 运行时市场常量同步。"""
+    try:
+        from app import master_data as md
+        md.init(_feishu_api, _ensure_named_table, FEISHU_ATK)
+        md.load_all(force=True)
+        codes, labels = md.refresh_market_runtime()
+        print(f"[master-data] 主数据表就绪，启用市场: {','.join(codes or [])}")
+    except Exception as e:
+        print(f"[master-data] 预热失败（读取时将降级兜底）: {e}")
+
+
+threading.Thread(target=_warmup_master_data, daemon=True).start()
 
 
 

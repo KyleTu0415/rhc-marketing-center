@@ -647,6 +647,78 @@ function renderProducts(){
   grid.innerHTML=html;
   grid._rows=flat;
 }
+
+/* ===== 主数据驱动：分类下拉与分组从主数据取值（失败降级硬编码） ===== */
+var GROUP_MODEL_MATCH={
+  '动物麻醉解决方案':['X55VET','M800'],
+  '麻醉设备':['V5 Plus','V5','X35VET','V3','CV50','CV50pro','V3 MRI','L800','Q800','TX8T1','TX8','T1','X8'],
+  '呼吸治疗设备':['QV10'],
+  '配套设备':['DC50','DB15S','RNPet 12E','SA Series','SP Series','3L/5L 氧气源']
+};
+var TYPE_MODEL_MATCH={
+  '麻醉机':['V5 Plus','V5','X35VET','V3','CV50','CV50pro','V3 MRI','L800','Q800','TX8T1','TX8','T1'],
+  '麻醉呼吸机':['X8'],
+  '动物麻醉工作站':['X55VET','M800'],
+  '动物呼吸机':['QV10'],
+  '配套设备':['DC50','DB15S','RNPet 12E','SA Series','SP Series','3L/5L 氧气源']
+};
+function rebuildCategorySelect(cats){
+  var sel=document.getElementById('ed-name-select');
+  if(!sel||!cats||!cats.length)return;
+  var byGroup={},order=[];
+  cats.forEach(function(c){
+    var cat=String(c['一级分类']||'').trim();
+    if(!cat)return;
+    if(order.indexOf(cat)<0)order.push(cat);
+    (byGroup[cat]=byGroup[cat]||[]).push(c);
+  });
+  var html='<option value="">请选择产品类型</option>';
+  order.forEach(function(cat){
+    html+='<optgroup label="'+esc(cat)+'">';
+    (byGroup[cat]||[]).forEach(function(c){
+      var sub=String(c['二级类型']||'').trim();
+      if(!sub)return;
+      html+='<option value="'+esc(sub)+'" data-cat="'+esc(cat)+'" data-en="'+esc(String(c['英文名称']||'').trim())+'">'+esc(sub)+'</option>';
+    });
+    html+='</optgroup>';
+  });
+  sel.innerHTML=html;
+}
+function rebuildProductGroups(cats){
+  if(!cats||!cats.length)return false;
+  var groups=[];
+  cats.forEach(function(c){
+    var cat=String(c['一级分类']||'').trim();
+    var sub=String(c['二级类型']||'').trim();
+    var en=String(c['英文名称']||'').trim();
+    if(!cat||!sub)return;
+    var g=null;
+    for(var i=0;i<groups.length;i++){ if(groups[i].label===cat){g=groups[i];break;} }
+    if(!g){ g={key:'md'+groups.length,label:cat,match:(GROUP_MODEL_MATCH[cat]||[]).slice(),sub:[]}; groups.push(g); }
+    if(sub!==cat){
+      g.sub.push({label:sub,match:(TYPE_MODEL_MATCH[sub]||GROUP_MODEL_MATCH[sub]||[]).slice()});
+    }
+  });
+  if(!groups.length)return false;
+  PRODUCT_GROUPS=groups;
+  return true;
+}
+function loadMasterData(){
+  return fetch('/api/master-data',{headers:authHeaders(),cache:'no-store'})
+    .then(function(r){return r.ok?r.json():null;})
+    .then(function(d){
+      if(!d||!d.ok||!d.categories||!d.categories.length)return;
+      var cats=d.categories.filter(function(c){return String(c['启用']||'').trim()!=='否';});
+      if(!cats.length)return;
+      rebuildCategorySelect(cats);
+      if(rebuildProductGroups(cats)&&typeof products!=='undefined'&&products&&products.length){
+        renderProducts();
+        renderProductStats();
+      }
+    })
+    .catch(function(){});
+}
+
 var PRODUCT_GROUPS=[
   {key:'solu', label:'动物麻醉解决方案', match:['X55VET','M800']},
   {key:'anes', label:'麻醉设备', match:['V5 Plus','V5','X35VET','V3','CV50','CV50pro','V3 MRI','L800','Q800','TX8T1','TX8','T1','X8'], sub:[
@@ -1327,7 +1399,7 @@ function loadSubmissions(){
     });
 }
 renderBrand();
-loadMe().then(function(){return Promise.all([loadProducts(),loadPublished(),loadSubmissions()]);});
+loadMe().then(function(){return Promise.all([loadMasterData(),loadProducts(),loadPublished(),loadSubmissions()]);});
 </script>
 <script src="assets/rhc-widget.js?v=20260831jw"></script>
 </body>

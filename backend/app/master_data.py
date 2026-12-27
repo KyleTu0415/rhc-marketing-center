@@ -1,0 +1,312 @@
+# -*- coding: utf-8 -*-
+"""主数据管理：产品分类、市场清单、通用字典。
+
+单一数据源原则：全系统所有数据标准（分类/市场/币种/单位/判定枚举/判型角色）
+都从这三张飞书表取值。读取走 5 分钟缓存；写入方（管理员界面）负责失效缓存。
+
+主数据只管「基准字典」，不管业务逻辑：判型规则、搜索词表、跟进阈值
+仍留在各自的五表体系里，不进主数据。
+"""
+
+import threading
+import time
+
+# ---------- 表结构 ----------
+
+CATEGORIES_TABLE = "主数据_产品分类"
+MARKETS_TABLE = "主数据_市场"
+DICT_TABLE = "主数据_字典"
+
+CATEGORIES_SCHEMA = [
+    {"field_name": "一级分类", "type": 1},
+    {"field_name": "二级类型", "type": 1},
+    {"field_name": "英文名称", "type": 1},
+    {"field_name": "排序", "type": 1},
+    {"field_name": "启用", "type": 1},
+]
+MARKETS_SCHEMA = [
+    {"field_name": "市场代码", "type": 1},
+    {"field_name": "市场名称", "type": 1},
+    {"field_name": "语种", "type": 1},
+    {"field_name": "币种", "type": 1},
+    {"field_name": "状态", "type": 1},
+    {"field_name": "排序", "type": 1},
+    {"field_name": "启用", "type": 1},
+]
+DICT_SCHEMA = [
+    {"field_name": "字典类型", "type": 1},
+    {"field_name": "值代码", "type": 1},
+    {"field_name": "值名称", "type": 1},
+    {"field_name": "英文名称", "type": 1},
+    {"field_name": "排序", "type": 1},
+    {"field_name": "启用", "type": 1},
+    {"field_name": "备注", "type": 1},
+]
+
+TABLES = [
+    (CATEGORIES_TABLE, CATEGORIES_SCHEMA),
+    (MARKETS_TABLE, MARKETS_SCHEMA),
+    (DICT_TABLE, DICT_SCHEMA),
+]
+
+# ---------- 种子数据（首次建表时写入；表已有数据不覆盖） ----------
+
+SEED_CATEGORIES = [
+    ("动物麻醉解决方案", "动物麻醉工作站", "Animal Anesthesia Workstation", "1", "是"),
+    ("麻醉设备", "麻醉机", "Anesthesia Machine", "2", "是"),
+    ("麻醉设备", "麻醉呼吸机", "Anesthesia Ventilator", "3", "是"),
+    ("呼吸治疗设备", "动物呼吸机", "Animal Ventilator", "4", "是"),
+    ("配套设备", "配套设备", "External Accessories", "5", "是"),
+]
+
+SEED_MARKETS = [
+    ("TR", "土耳其", "土耳其语", "TRY", "已开通", "1", "是"),
+    ("MX", "墨西哥", "西班牙语", "MXN", "已开通", "2", "是"),
+    ("CO", "哥伦比亚", "西班牙语", "COP", "待开通", "3", "是"),
+    ("CL", "智利", "西班牙语", "CLP", "待开通", "4", "是"),
+    ("AR", "阿根廷", "西班牙语", "ARS", "待开通", "5", "是"),
+    ("PE", "秘鲁", "西班牙语", "PEN", "待开通", "6", "是"),
+    ("EC", "厄瓜多尔", "西班牙语", "USD", "待开通", "7", "是"),
+]
+
+SEED_DICTS = [
+    # 币种
+    ("币种", "USD", "美元", "USD Dollar", "1", "是", ""),
+    ("币种", "TRY", "土耳其里拉", "Turkish Lira", "2", "是", ""),
+    ("币种", "MXN", "墨西哥比索", "Mexican Peso", "3", "是", ""),
+    ("币种", "EUR", "欧元", "Euro", "4", "是", ""),
+    ("币种", "COP", "哥伦比亚比索", "Colombian Peso", "5", "是", ""),
+    ("币种", "CLP", "智利比索", "Chilean Peso", "6", "是", ""),
+    ("币种", "ARS", "阿根廷比索", "Argentine Peso", "7", "是", ""),
+    ("币种", "PEN", "秘鲁索尔", "Peruvian Sol", "8", "是", ""),
+    # 计量单位
+    ("计量单位", "台", "台", "Unit", "1", "是", "整机设备"),
+    ("计量单位", "set", "套", "Set", "2", "是", "成套配件"),
+    ("计量单位", "pcs", "件", "Piece", "3", "是", "单件配件"),
+    ("计量单位", "kg", "千克", "Kilogram", "4", "是", "重量"),
+    ("计量单位", "L", "升", "Litre", "5", "是", "容量"),
+    ("计量单位", "L/min", "升每分钟", "Litre per minute", "6", "是", "流量"),
+    # 信号判定枚举
+    ("信号判定", "直接相关", "直接相关", "", "1", "是", "可开发"),
+    ("信号判定", "待确认", "待确认", "", "2", "是", "进复核队列"),
+    ("信号判定", "不相关", "不相关", "", "3", "是", "不跟"),
+    # 判型角色（与 rules.yaml 角色清单一致）
+    ("判型角色", "vet_device_dealer", "兽用设备经销商", "", "1", "是", "直接相关"),
+    ("判型角色", "vet_device_manufacturer", "兽用设备制造商", "", "2", "是", "直接相关"),
+    ("判型角色", "non_vet_device", "非兽用设备商", "", "3", "是", ""),
+    ("判型角色", "material_consumable", "物资与耗材商", "", "4", "是", ""),
+    ("判型角色", "pharma", "药品商", "", "5", "是", ""),
+    ("判型角色", "medical_institution", "医疗机构", "", "6", "是", ""),
+    ("判型角色", "platform_directory", "平台与目录站", "", "7", "是", ""),
+    ("判型角色", "china_overseas", "中国厂商海外站", "", "8", "是", ""),
+    ("判型角色", "unidentifiable", "无法辨析", "", "9", "是", ""),
+]
+
+# ---------- 兜底常量（飞书不可用时接口降级用，与种子一致） ----------
+
+FALLBACK = {
+    "categories": [
+        {"一级分类": c[0], "二级类型": c[1], "英文名称": c[2], "排序": c[3], "启用": c[4]}
+        for c in SEED_CATEGORIES
+    ],
+    "markets": [
+        {"市场代码": m[0], "市场名称": m[1], "语种": m[2], "币种": m[3], "状态": m[4], "排序": m[5], "启用": m[6]}
+        for m in SEED_MARKETS
+    ],
+    "dicts": [
+        {"字典类型": d[0], "值代码": d[1], "值名称": d[2], "英文名称": d[3], "排序": d[4], "启用": d[5], "备注": d[6]}
+        for d in SEED_DICTS
+    ],
+}
+
+# ---------- 运行时注入（main.py 在启动时调用 init） ----------
+
+_feishu_api = None
+_ensure_named_table = None
+_atk = ""
+_injected = False
+
+_lock = threading.Lock()
+_cache = {"data": None, "at": 0.0}
+_TTL = 300.0  # 5 分钟
+
+
+def init(feishu_api, ensure_named_table, atk):
+    """main.py 注入飞书调用能力。失败不抛异常，读接口自动走兜底。"""
+    global _feishu_api, _ensure_named_table, _atk, _injected
+    _feishu_api = feishu_api
+    _ensure_named_table = ensure_named_table
+    _atk = atk
+    _injected = True
+
+
+def _tv(v):
+    if v is None:
+        return ""
+    if isinstance(v, list):
+        return ", ".join(str(x.get("text", x) if isinstance(x, dict) else x) for x in v)
+    if isinstance(v, dict):
+        return v.get("text", str(v))
+    return str(v)
+
+
+def _fetch_rows(tid, text_columns):
+    rows = []
+    page_token = None
+    while True:
+        path = f"/bitable/v1/apps/{_atk}/tables/{tid}/records?page_size=500"
+        if page_token:
+            path += f"&page_token={page_token}"
+        resp = _feishu_api("GET", path, timeout=20)
+        data = resp.get("data") or {}
+        for item in data.get("items") or []:
+            fields = item.get("fields") or {}
+            row = {"record_id": item.get("record_id") or ""}
+            for key in text_columns:
+                row[key] = _tv(fields.get(key)).strip()
+            rows.append(row)
+        if not data.get("has_more"):
+            break
+        page_token = data.get("page_token")
+        if not page_token:
+            break
+    return rows
+
+
+def ensure_and_seed():
+    """建表 + 空表写种子。幂等：表有数据就跳过。返回 (categories, markets, dicts)。"""
+    tids = {}
+    for name, schema in TABLES:
+        tids[name] = _ensure_named_table(name, schema)
+    result = {}
+    for name, seed in ((CATEGORIES_TABLE, SEED_CATEGORIES), (MARKETS_TABLE, SEED_MARKETS), (DICT_TABLE, SEED_DICTS)):
+        tid = tids[name]
+        schema = dict(TABLES)[name]
+        cols = [f["field_name"] for f in schema]
+        rows = _fetch_rows(tid, cols)
+        if not rows:
+            for values in seed:
+                payload = {"fields": {col: val for col, val in zip(cols, values)}}
+                _feishu_api("POST", f"/bitable/v1/apps/{_atk}/tables/{tid}/records", payload)
+            rows = _fetch_rows(tid, cols)
+        key = {"主数据_产品分类": "categories", "主数据_市场": "markets", "主数据_字典": "dicts"}[name]
+        result[key] = rows
+    return result
+
+
+def load_all(force=False):
+    """读三表，带 5 分钟 TTL 缓存。飞书不可用时返回兜底并标记 degraded。"""
+    now = time.time()
+    with _lock:
+        if not force and _cache["data"] and now - _cache["at"] < _TTL:
+            cached = _cache["data"]
+            return cached, cached.get("_degraded", False)
+    if not _injected:
+        return dict(FALLBACK), True
+    try:
+        rows = ensure_and_seed()
+    except Exception as e:
+        print(f"[master-data] 飞书读取失败，降级兜底: {e}")
+        with _lock:
+            _cache["data"] = dict(FALLBACK)
+            _cache["at"] = now
+        return dict(FALLBACK), True
+    data = {
+        "categories": rows.get("categories") or [],
+        "markets": rows.get("markets") or [],
+        "dicts": rows.get("dicts") or [],
+    }
+    with _lock:
+        _cache["data"] = data
+        _cache["at"] = now
+    return data, False
+
+
+def invalidate():
+    with _lock:
+        _cache["at"] = 0.0
+
+
+def refresh_market_runtime():
+    """把已启用市场同步进 account_market 模块的运行时常量。
+
+    让「负责市场」的校验、排序、标签全部以主数据为准——加新市场不用改代码。
+    """
+    try:
+        from app import account_market
+    except Exception:
+        return
+    data, _ = load_all()
+    enabled = [m for m in data["markets"] if (m.get("启用") or "").strip() != "否"]
+    codes = []
+    labels = {}
+    order_rank = []
+    for m in enabled:
+        code = (m.get("市场代码") or "").strip().upper()
+        if code and code not in codes:
+            codes.append(code)
+            labels[code] = (m.get("市场名称") or code).strip()
+            try:
+                order_rank.append((int(float(m.get("排序") or 99)), code))
+            except ValueError:
+                order_rank.append((99, code))
+    codes = [c for _, c in sorted(order_rank)]
+    if codes:
+        account_market.MARKET_ORDER = tuple(codes)
+        account_market.MARKET_LABELS = labels
+    return codes, labels
+
+
+def _dedupe(rows, key_field, text_columns):
+    """读出的行转字段列表（去 record_id），按 key 去重保序。"""
+    seen = set()
+    out = []
+    for r in rows:
+        item = {k: r.get(k, "") for k in text_columns}
+        if r.get("record_id"):
+            item["record_id"] = r.get("record_id")
+        key = (item.get(key_field) or "").strip()
+        if key_field == "一级分类":
+            key = key + "|" + (item.get("二级类型") or "").strip()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(item)
+    return out
+
+
+def snapshot():
+    """对外统一快照：分类树 + 市场清单 + 字典分组（已启用优先展示）。"""
+    data, degraded = load_all()
+    categories = _dedupe(data.get("categories") or [], "二级类型",
+                         ["一级分类", "二级类型", "英文名称", "排序", "启用"])
+    markets = _dedupe(data.get("markets") or [], "市场代码",
+                       ["市场代码", "市场名称", "语种", "币种", "状态", "排序", "启用"])
+    dicts = _dedupe(data.get("dicts") or [], "值代码",
+                    ["字典类型", "值代码", "值名称", "英文名称", "排序", "启用", "备注"])
+
+    def _rank(item):
+        try:
+            return int(float(item.get("排序") or 99))
+        except ValueError:
+            return 99
+
+    categories.sort(key=_rank)
+    markets.sort(key=_rank)
+    # 字典按类型分组再组内排序
+    dict_groups = {}
+    for item in sorted(dicts, key=_rank):
+        group = (item.get("字典类型") or "").strip() or "未分组"
+        dict_groups.setdefault(group, []).append(item)
+    ordered_groups = []
+    for group in ("币种", "计量单位", "信号判定", "判型角色"):
+        if group in dict_groups:
+            ordered_groups.append({"type": group, "items": dict_groups.pop(group)})
+    for group, items in dict_groups.items():
+        ordered_groups.append({"type": group, "items": items})
+    return {
+        "categories": categories,
+        "markets": markets,
+        "dictGroups": ordered_groups,
+        "degraded": degraded,
+    }
