@@ -10635,11 +10635,33 @@ _header_rules_table_id = None
 _header_rules_cache = {"ts": 0, "data": []}
 _HEADER_RULES_CACHE_TTL = 30
 
-VALID_HEADER_TARGETS = {
+VALID_HEADER_TARGETS_FALLBACK = {
     "company": "公司名", "website": "官网", "region": "地区", "email": "邮箱",
     "phone": "电话", "linkedin": "LinkedIn", "decision_maker": "决策人",
     "__custom__": "自由标签",
 }
+
+
+def _valid_header_targets() -> dict:
+    """表格识别表头目标字段：优先取主数据字典「表格字段」组，读不到兜底内置。"""
+    try:
+        from app import master_data as _md
+        data, _degraded = _md.load_all()
+        out = {}
+        for r in data.get("dicts") or []:
+            if str(r.get("字典类型") or "").strip() != "表格字段":
+                continue
+            if str(r.get("启用") or "").strip() == "否":
+                continue
+            code = str(r.get("值代码") or "").strip()
+            name = str(r.get("值名称") or "").strip()
+            if code and name:
+                out[code] = name
+        if "__custom__" not in out:
+            out["__custom__"] = "自由标签"
+        return out or dict(VALID_HEADER_TARGETS_FALLBACK)
+    except Exception:
+        return dict(VALID_HEADER_TARGETS_FALLBACK)
 
 
 def _ensure_header_rules_table():
@@ -10720,7 +10742,7 @@ def _header_rules_map():
     mapping = {}
     for r in _fetch_header_rules():
         key = normalize_header(r["header"])
-        if key and r["target"] in VALID_HEADER_TARGETS:
+        if key and r["target"] in _valid_header_targets():
             mapping[key] = r["target"]
     return mapping
 
@@ -10896,7 +10918,7 @@ async def api_import_preview_remap(req: ImportRemapRequest, request: Request):
     target = str(req.target or "").strip()
     if not header:
         return JSONResponse({"ok": False, "message": "缺少列头"}, status_code=400)
-    if target not in VALID_HEADER_TARGETS:
+    if target not in _valid_header_targets():
         return JSONResponse({"ok": False, "message": "目标字段无效"}, status_code=400)
     state = _import_tasks.get(str(req.task_id or "").strip())
     if not state or state["user"] != str(user_info.get("username") or "").strip():
@@ -10962,7 +10984,7 @@ async def api_header_rules_list(request: Request):
         builtin = builtin_header_aliases()
     except Exception:
         builtin = []
-    return {"ok": True, "rules": rules, "targets": VALID_HEADER_TARGETS, "builtin": builtin}
+    return {"ok": True, "rules": rules, "targets": _valid_header_targets(), "builtin": builtin}
 
 
 class HeaderRuleRequest(BaseModel):
@@ -10985,7 +11007,7 @@ async def api_header_rules_add(req: HeaderRuleRequest, request: Request):
     target = str(req.target or "").strip()
     if not header:
         return JSONResponse({"ok": False, "message": "表头词不能为空"}, status_code=400)
-    if target not in VALID_HEADER_TARGETS:
+    if target not in _valid_header_targets():
         return JSONResponse({"ok": False, "message": "目标字段无效"}, status_code=400)
     try:
         tid = _ensure_header_rules_table()

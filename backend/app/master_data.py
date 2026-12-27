@@ -95,14 +95,14 @@ SEED_DICTS = [
     ("信号判定", "直接相关", "直接相关", "", "1", "是", "可开发"),
     ("信号判定", "待确认", "待确认", "", "2", "是", "进复核队列"),
     ("信号判定", "不相关", "不相关", "", "3", "是", "不跟"),
-    # 判型角色（与 rules.yaml 角色清单一致）
-    ("判型角色", "vet_device_dealer", "兽用设备经销商", "", "1", "是", "直接相关"),
-    ("判型角色", "vet_device_manufacturer", "兽用设备制造商", "", "2", "是", "直接相关"),
-    ("判型角色", "non_vet_device", "非兽用设备商", "", "3", "是", ""),
-    ("判型角色", "material_consumable", "物资与耗材商", "", "4", "是", ""),
-    ("判型角色", "pharma", "药品商", "", "5", "是", ""),
-    ("判型角色", "medical_institution", "医疗机构", "", "6", "是", ""),
-    ("判型角色", "platform_directory", "平台与目录站", "", "7", "是", ""),
+    # 表格字段（表格识别表头目标字段；与 main.py VALID_HEADER_TARGETS 对齐）
+    ("表格字段", "company", "公司名", "", "1", "是", "导入表头识别目标"),
+    ("表格字段", "website", "官网", "", "2", "是", ""),
+    ("表格字段", "region", "地区", "", "3", "是", ""),
+    ("表格字段", "email", "邮箱", "", "4", "是", ""),
+    ("表格字段", "phone", "电话", "", "5", "是", ""),
+    ("表格字段", "linkedin", "LinkedIn", "", "6", "是", ""),
+    ("表格字段", "decision_maker", "决策人", "", "7", "是", ""),
     ("判型角色", "china_overseas", "中国厂商海外站", "", "8", "是", ""),
     ("判型角色", "unidentifiable", "无法辨析", "", "9", "是", ""),
 ]
@@ -194,6 +194,20 @@ def ensure_and_seed():
                 payload = {"fields": {col: val for col, val in zip(cols, values)}}
                 _feishu_api("POST", f"/bitable/v1/apps/{_atk}/tables/{tid}/records", payload)
             rows = _fetch_rows(tid, cols)
+        elif name == DICT_TABLE:
+            # 字典表按组补缺：种子中「字典类型+值代码」不存在的补写（判型角色旧组不补）
+            have = {(str(r.get("字典类型") or "").strip(), str(r.get("值代码") or "").strip()) for r in rows}
+            added = False
+            for values in seed:
+                if (values[0], values[1]) in have:
+                    continue
+                if values[0] == "判型角色":
+                    continue
+                payload = {"fields": {col: val for col, val in zip(cols, values)}}
+                _feishu_api("POST", f"/bitable/v1/apps/{_atk}/tables/{tid}/records", payload)
+                added = True
+            if added:
+                rows = _fetch_rows(tid, cols)
         if name == CATEGORIES_TABLE:
             _repair_categories(tid, cols)
             rows = _fetch_rows(tid, cols)
@@ -352,9 +366,10 @@ def snapshot():
         group = (item.get("字典类型") or "").strip() or "未分组"
         dict_groups.setdefault(group, []).append(item)
     ordered_groups = []
-    for group in ("币种", "计量单位", "信号判定", "判型角色"):
+    for group in ("币种", "计量单位", "信号判定", "表格字段"):
         if group in dict_groups:
             ordered_groups.append({"type": group, "items": dict_groups.pop(group)})
+    dict_groups.pop("判型角色", None)  # 判型角色由判型配置页签管理，不在通用字典展示
     for group, items in dict_groups.items():
         ordered_groups.append({"type": group, "items": items})
     return {
