@@ -4277,6 +4277,32 @@ async def api_master_data_create(kind: str, req: MasterDataRowRequest, request: 
     if not any(payload.values()):
         return JSONResponse({"ok": False, "message": "至少填写一个字段"}, status_code=422)
     try:
+        rows = md._fetch_rows(tid, cols)
+        def _num(r):
+            try:
+                return int(float(r.get("排序") or 0))
+            except (TypeError, ValueError):
+                return 0
+        if not str(payload.get("排序") or "").strip():
+            if kind == "categories":
+                primary = payload.get("一级分类") or ""
+                sub = payload.get("二级类型") or ""
+                if (not sub) or sub == primary:
+                    nums = [_num(r) for r in rows if (not r.get("二级类型")) or r.get("二级类型") == r.get("一级分类")]
+                else:
+                    nums = [_num(r) for r in rows if r.get("一级分类") == primary and r.get("二级类型") and r.get("二级类型") != primary]
+            else:
+                nums = [_num(r) for r in rows]
+            payload["排序"] = str((max(nums) if nums else 0) + 1)
+        if kind == "categories":
+            primary = payload.get("一级分类") or ""
+            sub = payload.get("二级类型") or ""
+            if (not sub) or sub == primary:
+                if any(str(r.get("一级分类") or "").strip() == primary for r in rows):
+                    return JSONResponse({"ok": False, "message": f"一级分类「{primary}」已存在"}, status_code=422)
+            else:
+                if any(str(r.get("二级类型") or "").strip() == sub for r in rows):
+                    return JSONResponse({"ok": False, "message": f"二级分类「{sub}」已存在"}, status_code=422)
         md._feishu_api("POST", f"/bitable/v1/apps/{md._atk}/tables/{tid}/records", {"fields": payload})
         md.invalidate()
         md.refresh_market_runtime()
@@ -4304,6 +4330,19 @@ async def api_master_data_update(kind: str, record_id: str, req: MasterDataRowRe
     if not payload:
         return JSONResponse({"ok": False, "message": "没有可更新字段"}, status_code=422)
     try:
+        if kind == "categories" and str(payload.get("一级分类") or "").strip():
+            rows = md._fetch_rows(tid, cols)
+            cur = next((r for r in rows if r.get("record_id") == record_id), None)
+            if cur:
+                was_primary = (not cur.get("二级类型")) or cur.get("二级类型") == cur.get("一级分类")
+                old_name = str(cur.get("一级分类") or "").strip()
+                new_name = str(payload.get("一级分类") or "").strip()
+                if was_primary and new_name and new_name != old_name:
+                    for r in rows:
+                        if str(r.get("一级分类") or "").strip() != old_name or r.get("record_id") == record_id:
+                            continue
+                        md._feishu_api("PUT", f"/bitable/v1/apps/{md._atk}/tables/{tid}/records/{r.get('record_id')}",
+                                      {"fields": {"一级分类": new_name}})
         md._feishu_api("PUT", f"/bitable/v1/apps/{md._atk}/tables/{tid}/records/{record_id}", {"fields": payload})
         md.invalidate()
         md.refresh_market_runtime()

@@ -99,9 +99,11 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 .btn-outline{border:1px solid var(--color-border);color:var(--color-text-secondary);background:var(--color-surface)}
 .btn-outline:hover{border-color:var(--color-primary);color:var(--color-primary)}
 .btn-sm{padding:6px 12px;font-size:12px}
+#page-masterdata .data-table th,#page-masterdata .data-table td{text-align:center}
+.md-primary-row td{background:rgba(0,0,0,.02)}
+.md-sub-row td:first-child{color:var(--color-text-secondary)}
+.md-inline-row input{height:32px;padding:0 8px;border:1px solid var(--color-border);border-radius:var(--radius-sm)}
 .btn-xs{padding:2px 8px;font-size:11px;border-radius:4px;margin-right:2px}
-.md-tab-btn{border-color:var(--color-border)}
-#md-tab-categories.active,#md-tab-markets.active,#md-tab-dicts.active{background:var(--color-primary,#2563eb);color:#fff;border-color:transparent}
 
 .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(80px);background:var(--color-text);color:#fff;padding:12px 24px;border-radius:var(--radius-md);font-size:13px;font-weight:500;z-index:2000;opacity:0;transition:all .3s ease;box-shadow:var(--shadow-lg);pointer-events:none;max-width:80vw}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
@@ -704,10 +706,10 @@ button.acc-market-tag{border:none;cursor:pointer;font-family:inherit}
         <div><h2>主数据管理</h2><p>产品分类、市场清单与通用字典——全系统数据标准的单一来源</p></div>
         <button class="btn btn-primary btn-sm" id="md-add" type="button" onclick="mdOpenCreate()" style="display:none">新增</button>
       </div>
-      <div class="judge-toolbar" style="flex-wrap:wrap">
-        <button class="btn btn-outline btn-sm" id="md-tab-categories" type="button" onclick="mdTabPick('categories')">产品分类</button>
-        <button class="btn btn-outline btn-sm" id="md-tab-markets" type="button" onclick="mdTabPick('markets')">市场清单</button>
-        <button class="btn btn-outline btn-sm" id="md-tab-dicts" type="button" onclick="mdTabPick('dicts')">通用字典</button>
+      <div class="review-tabs" style="align-items:center">
+        <button type="button" class="review-tab active" id="md-tab-categories" onclick="mdTabPick('categories')">产品分类</button>
+        <button type="button" class="review-tab" id="md-tab-markets" onclick="mdTabPick('markets')">市场清单</button>
+        <button type="button" class="review-tab" id="md-tab-dicts" onclick="mdTabPick('dicts')">通用字典</button>
         <span class="tag tag-warning" id="md-degraded" style="display:none">主数据源暂不可用，展示兜底数据，修改暂不可用</span>
       </div>
       <div class="card">
@@ -2024,27 +2026,23 @@ function renderAccountMarketBoxes(selected, locked){
   wrap.innerHTML = html;
 }
 
-/* ===== 主数据管理（单一数据源） ===== */
+/* ===== 主数据管理（单一数据源）：两级分类 + 乐观响应 + 自动排序 ===== */
 var MD_TAB='categories';
 var MD_SNAPSHOT=null;
 var MD_DEGRADED=false;
-var MD_RECORD_ID=null;
+var MD_EDIT_ID=null;
+var MD_EDIT_ROW=null;
+var MD_BACKUP=null;
+var MD_INLINE_PARENT=null;
 var MARKET_META=[{code:'TR',name:'土耳其',open:true},{code:'MX',name:'墨西哥',open:true}];
 var MD_FIELDS={
-  categories:[
-    {key:'一级分类',label:'一级分类',required:true},
-    {key:'二级类型',label:'二级类型',required:true},
-    {key:'英文名称',label:'英文名称'},
-    {key:'排序',label:'排序（数字）'},
-    {key:'启用',label:'启用',select:['是','否']}
-  ],
   markets:[
     {key:'市场代码',label:'市场代码（如CO）',required:true},
     {key:'市场名称',label:'市场名称',required:true},
     {key:'语种',label:'语种'},
     {key:'币种',label:'币种'},
     {key:'状态',label:'状态',select:['已开通','待开通']},
-    {key:'排序',label:'排序（数字）'},
+    {key:'排序',label:'排序（数字，新增自动）'},
     {key:'启用',label:'启用',select:['是','否']}
   ],
   dicts:[
@@ -2052,19 +2050,53 @@ var MD_FIELDS={
     {key:'值代码',label:'值代码',required:true},
     {key:'值名称',label:'值名称',required:true},
     {key:'英文名称',label:'英文名称'},
-    {key:'排序',label:'排序（数字）'},
+    {key:'排序',label:'排序（数字，新增自动）'},
     {key:'启用',label:'启用',select:['是','否']},
     {key:'备注',label:'备注'}
   ]
 };
 var MD_HEADINGS={
-  categories:['一级分类','二级类型','英文名称','排序','启用','操作'],
+  categories:['分类名称','英文名称','排序','启用','操作'],
   markets:['市场代码','市场名称','语种','币种','状态','排序','启用','操作'],
   dicts:['字典类型','值代码','值名称','英文名称','排序','启用','备注','操作']
 };
+function mdCatRows(){
+  return (MD_SNAPSHOT&&MD_SNAPSHOT.categories)||[];
+}
+function mdIsPrimaryRow(row){
+  var sub=String(row['二级类型']||'').trim();
+  var cat=String(row['一级分类']||'').trim();
+  return !sub||sub===cat;
+}
+function mdCatTree(){
+  var rows=mdCatRows();
+  var primaries=[],children={},seen={};
+  rows.forEach(function(r){
+    var cat=String(r['一级分类']||'').trim();
+    if(!cat)return;
+    if(mdIsPrimaryRow(r)){
+      if(seen['p:'+cat])return;
+      seen['p:'+cat]=true;
+      primaries.push(r);
+    }else{
+      (children[cat]=children[cat]||[]).push(r);
+    }
+  });
+  var orphans=[];
+  Object.keys(children).forEach(function(cat){
+    if(!seen['p:'+cat]){
+      seen['p:'+cat]=true;
+      primaries.push({'一级分类':cat,'二级类型':'','英文名称':'','排序':'','启用':'是','record_id':''});
+    }
+  });
+  function num(r){var n=parseFloat(r['排序']);return isNaN(n)?99:n;}
+  primaries.sort(function(a,b){return num(a)-num(b);});
+  Object.keys(children).forEach(function(k){children[k].sort(function(a,b){return num(a)-num(b);});});
+  return {primaries:primaries,children:children};
+}
 function mdRows(){
   if(!MD_SNAPSHOT)return [];
-  if(MD_TAB==='categories')return MD_SNAPSHOT.categories||[];
+  if(MD_TAB==='categories')return mdCatRows();
   if(MD_TAB==='markets')return MD_SNAPSHOT.markets||[];
   var flat=[];
   (MD_SNAPSHOT.dictGroups||[]).forEach(function(g){(g.items||[]).forEach(function(it){flat.push(it);});});
@@ -2072,6 +2104,7 @@ function mdRows(){
 }
 function mdTabPick(tab){
   MD_TAB=tab;
+  MD_INLINE_PARENT=null;
   ['categories','markets','dicts'].forEach(function(k){
     var b=document.getElementById('md-tab-'+k);
     if(b)b.classList.toggle('active',k===tab);
@@ -2108,6 +2141,17 @@ function mdRefreshMarketMeta(){
   });
   renderAccountMarketCells();
 }
+function mdActionButtons(rid,row,isPrimary){
+  var on=String(row['启用']||'').trim()!=='否';
+  var html='<div class="acc-actions">';
+  html+='<button class="act-btn" onclick="mdOpenEdit(\''+rid+'\')">编辑</button>';
+  if(MD_TAB==='categories'&&isPrimary){
+    html+='<button class="act-btn" onclick="mdInlineOpen(\''+encodeURIComponent(String(row['一级分类']||''))+'\')">新增二级分类</button>';
+  }
+  html+='<button class="act-btn" onclick="mdToggle(\''+rid+'\','+(on?'false':'true')+')">'+(on?'停用':'启用')+'</button>';
+  html+='<button class="act-btn danger" onclick="mdDelete(\''+rid+'\')">删除</button>';
+  return html+'</div>';
+}
 function mdRender(){
   var headRow=document.getElementById('md-thead-row');
   var tbody=document.getElementById('md-tbody');
@@ -2118,13 +2162,52 @@ function mdRender(){
   if(!headRow||!tbody)return;
   var heads=MD_HEADINGS[MD_TAB];
   headRow.innerHTML=heads.map(function(h){return '<th>'+h+'</th>';}).join('');
+  var sys=(CURRENT_USER&&CURRENT_USER.role==='sysadmin'&&!MD_DEGRADED);
+  var html='';
+  if(MD_TAB==='categories'){
+    var tree=mdCatTree();
+    if(!tree.primaries.length&&!Object.keys(tree.children).length){
+      tbody.innerHTML='<tr><td class="cell-empty" colspan="5">暂无数据</td></tr>';
+      return;
+    }
+    tree.primaries.forEach(function(p){
+      var pname=String(p['一级分类']||'');
+      var rid=p.record_id||'';
+      html+='<tr class="md-primary-row">';
+      html+='<td style="font-weight:700">'+escHtml(pname)+'</td>';
+      html+='<td>'+escHtml(mdIsPrimaryRow(p)?String(p['英文名称']||''):'')+'</td>';
+      html+='<td>'+escHtml(String(p['排序']||''))+'</td>';
+      html+='<td>'+escHtml(String(p['启用']||''))+'</td>';
+      html+='<td>'+(sys?mdActionButtons(rid,p,true):'<span style="color:var(--color-text-tertiary)">只读</span>')+'</td>';
+      html+='</tr>';
+      if(sys&&MD_INLINE_PARENT===pname){
+        html+='<tr class="md-inline-row"><td colspan="5">';
+        html+='<input type="text" id="md-inline-name" placeholder="二级分类名称" style="width:180px;margin-right:8px">';
+        html+='<input type="text" id="md-inline-en" placeholder="英文名称（选填）" style="width:180px;margin-right:8px">';
+        html+='<button class="act-btn" onclick="mdInlineSave(\''+encodeURIComponent(pname)+'\')">确认</button>';
+        html+='<button class="act-btn danger" onclick="mdInlineCancel()">取消</button>';
+        html+='</td></tr>';
+      }
+      var subs=tree.children[pname]||[];
+      subs.forEach(function(s){
+        var srid=s.record_id||'';
+        html+='<tr class="md-sub-row">';
+        html+='<td style="padding-left:28px">'+escHtml(String(s['二级类型']||''))+'</td>';
+        html+='<td>'+escHtml(String(s['英文名称']||''))+'</td>';
+        html+='<td>'+escHtml(String(s['排序']||''))+'</td>';
+        html+='<td>'+escHtml(String(s['启用']||''))+'</td>';
+        html+='<td>'+(sys?mdActionButtons(srid,s,false):'<span style="color:var(--color-text-tertiary)">只读</span>')+'</td>';
+        html+='</tr>';
+      });
+    });
+    tbody.innerHTML=html;
+    return;
+  }
   var rows=mdRows();
   if(!rows.length){
     tbody.innerHTML='<tr><td class="cell-empty" colspan="'+heads.length+'">暂无数据</td></tr>';
     return;
   }
-  var sys=(CURRENT_USER&&CURRENT_USER.role==='sysadmin'&&!MD_DEGRADED);
-  var html='';
   rows.forEach(function(row){
     var rid=row.record_id||'';
     html+='<tr>';
@@ -2133,21 +2216,12 @@ function mdRender(){
       var tone=(h==='启用'&&v==='否')||(h==='状态'&&v!=='已开通')?' style="color:var(--color-text-tertiary)"':'';
       html+='<td'+tone+'>'+escHtml(v)+'</td>';
     });
-    html+='<td>';
-    if(sys&&rid){
-      var on=String(row['启用']||'').trim()!=='否';
-      html+='<button class="btn btn-outline btn-xs" type="button" onclick="mdOpenEdit(\''+rid+'\')">编辑</button> ';
-      html+='<button class="btn btn-outline btn-xs" type="button" onclick="mdToggle(\''+rid+'\','+(on?'false':'true')+')">'+(on?'停用':'启用')+'</button> ';
-      html+='<button class="btn btn-outline btn-xs" type="button" onclick="mdDelete(\''+rid+'\')">删除</button>';
-    }else{
-      html+='<span style="color:var(--color-text-tertiary)">只读</span>';
-    }
-    html+='</td></tr>';
+    html+='<td>'+(sys?mdActionButtons(rid,row,false):'<span style="color:var(--color-text-tertiary)">只读</span>')+'</td>';
+    html+='</tr>';
   });
   tbody.innerHTML=html;
 }
-function mdFormHtml(row){
-  var fields=MD_FIELDS[MD_TAB];
+function mdFormHtml(row,fields){
   var html='';
   fields.forEach(function(f){
     var val=row?(row[f.key]||''):'';
@@ -2163,11 +2237,43 @@ function mdFormHtml(row){
   });
   return html;
 }
+function mdNextPrimaryOrder(){
+  var nums=[0];
+  mdCatRows().forEach(function(r){
+    if(mdIsPrimaryRow(r)){var n=parseFloat(r['排序']);if(!isNaN(n))nums.push(n);}
+  });
+  return Math.max.apply(null,nums)+1;
+}
+function mdNextSubOrder(parent){
+  var nums=[0];
+  mdCatRows().forEach(function(r){
+    if(!mdIsPrimaryRow(r)&&String(r['一级分类']||'').trim()===parent){
+      var n=parseFloat(r['排序']);if(!isNaN(n))nums.push(n);
+    }
+  });
+  return Math.max.apply(null,nums)+1;
+}
+function mdNextOrderFor(kind){
+  var rows=[];
+  if(kind==='markets')rows=MD_SNAPSHOT&&MD_SNAPSHOT.markets||[];
+  else if(kind==='dicts'){(MD_SNAPSHOT&&MD_SNAPSHOT.dictGroups||[]).forEach(function(g){rows=rows.concat(g.items||[]);});}
+  var nums=[0];
+  rows.forEach(function(r){var n=parseFloat(r['排序']);if(!isNaN(n))nums.push(n);});
+  return Math.max.apply(null,nums)+1;
+}
 function mdOpenCreate(){
   if(!(CURRENT_USER&&CURRENT_USER.role==='sysadmin')||MD_DEGRADED)return;
-  MD_RECORD_ID=null;
-  document.getElementById('md-modal-title').textContent='新增（'+({categories:'产品分类',markets:'市场',dicts:'字典'})[MD_TAB]+'）';
-  document.getElementById('md-modal-form').innerHTML=mdFormHtml(null);
+  MD_EDIT_ID=null;MD_EDIT_ROW=null;
+  var title,body;
+  if(MD_TAB==='categories'){
+    title='新增一级分类';
+    body=mdFormHtml(null,[{key:'一级分类',label:'分类名称',required:true}]);
+  }else{
+    title='新增（'+({markets:'市场',dicts:'字典'})[MD_TAB]+'）';
+    body=mdFormHtml(null,MD_FIELDS[MD_TAB].filter(function(f){return f.key!=='排序';}));
+  }
+  document.getElementById('md-modal-title').textContent=title;
+  document.getElementById('md-modal-form').innerHTML=body;
   document.getElementById('modal-masterdata').classList.add('show');
 }
 function mdOpenEdit(rid){
@@ -2175,14 +2281,73 @@ function mdOpenEdit(rid){
   var row=null;
   mdRows().forEach(function(r){if(r.record_id===rid)row=r;});
   if(!row)return;
-  MD_RECORD_ID=rid;
-  document.getElementById('md-modal-title').textContent='编辑';
-  document.getElementById('md-modal-form').innerHTML=mdFormHtml(row);
+  MD_EDIT_ID=rid;MD_EDIT_ROW=row;
+  var title,fields;
+  if(MD_TAB==='categories'){
+    var primary=mdIsPrimaryRow(row);
+    title=primary?'编辑一级分类':'编辑二级分类';
+    fields=primary?[
+      {key:'一级分类',label:'分类名称',required:true},
+      {key:'排序',label:'大类间排序（数字）'},
+      {key:'启用',label:'启用',select:['是','否']}
+    ]:[
+      {key:'二级类型',label:'二级分类名称',required:true},
+      {key:'英文名称',label:'英文名称'},
+      {key:'排序',label:'组内排序（数字）'},
+      {key:'启用',label:'启用',select:['是','否']}
+    ];
+  }else{
+    title='编辑';
+    fields=MD_FIELDS[MD_TAB];
+  }
+  document.getElementById('md-modal-title').textContent=title;
+  document.getElementById('md-modal-form').innerHTML=mdFormHtml(row,fields);
   document.getElementById('modal-masterdata').classList.add('show');
 }
 function mdCloseModal(){
   document.getElementById('modal-masterdata').classList.remove('show');
-  MD_RECORD_ID=null;
+  MD_EDIT_ID=null;MD_EDIT_ROW=null;
+}
+function mdSnapshotClone(){
+  return JSON.parse(JSON.stringify(MD_SNAPSHOT||{categories:[],markets:[],dictGroups:[]}));
+}
+function mdRestore(snap){
+  MD_SNAPSHOT=snap;
+  MD_DEGRADED=false;
+  mdRefreshMarketMeta();
+  mdRender();
+}
+function mdRollback(quiet){
+  if(MD_BACKUP){
+    MD_SNAPSHOT=MD_BACKUP;
+    MD_BACKUP=null;
+    mdRefreshMarketMeta();
+    mdRender();
+  }
+  if(!quiet)showToast('操作失败，已还原','error');
+}
+function mdApiCall(method,url,body,onLocalFail){
+  MD_BACKUP=mdSnapshotClone();
+  return fetch(url,{
+    method:method,
+    headers:Object.assign({'Content-Type':'application/json'},accAuthHeaders()),
+    body:body?JSON.stringify(body):undefined
+  })
+    .then(function(r){return r.json().then(function(d){return {status:r.status,data:d};});})
+    .then(function(res){
+      if(res.status===200&&res.data&&res.data.ok){
+        MD_BACKUP=null;
+        mdFetch().then(function(){mdRender();});
+        return {ok:true};
+      }
+      mdRollback(false);
+      showToast((res.data&&res.data.message)||'保存失败','error');
+      return {ok:false};
+    })
+    .catch(function(){
+      mdRollback(false);
+      return {ok:false};
+    });
 }
 function mdSave(){
   var inputs=document.querySelectorAll('#md-modal-form [data-mdkey]');
@@ -2190,68 +2355,272 @@ function mdSave(){
   for(var i=0;i<inputs.length;i++){
     fields[inputs[i].getAttribute('data-mdkey')]=inputs[i].value;
   }
-  var defs=MD_FIELDS[MD_TAB];
+  var defs;
+  if(MD_EDIT_ID){
+    defs=(MD_TAB==='categories')?(mdIsPrimaryRow(MD_EDIT_ROW)?[
+      {key:'一级分类',label:'分类名称',required:true}
+    ]:[
+      {key:'二级类型',label:'二级分类名称',required:true}
+    ]):MD_FIELDS[MD_TAB];
+  }else{
+    defs=(MD_TAB==='categories')?[{key:'一级分类',label:'分类名称',required:true}]:MD_FIELDS[MD_TAB].filter(function(f){return f.key!=='排序';});
+  }
   for(var j=0;j<defs.length;j++){
     if(defs[j].required&&!String(fields[defs[j].key]||'').trim()){
       showToast('请填写'+defs[j].label,'error');return;
     }
   }
-  var url=MD_RECORD_ID?('/api/master-data/'+MD_TAB+'/'+encodeURIComponent(MD_RECORD_ID)):('/api/master-data/'+MD_TAB);
-  fetch(url,{
-    method:MD_RECORD_ID?'PUT':'POST',
+  if(MD_EDIT_ID){mdSaveEdit(fields);return;}
+  // ---- 乐观新增：先上屏，后台写 ----
+  var kind=MD_TAB;
+  if(kind==='categories'){
+    var name=String(fields['一级分类']||'').trim();
+    var exists=mdCatRows().some(function(r){return String(r['一级分类']||'').trim()===name;});
+    if(exists){showToast('一级分类已存在','error');return;}
+    var order=mdNextPrimaryOrder();
+    var tmp={record_id:'tmp_'+Date.now(),'一级分类':name,'二级类型':'','英文名称':'','排序':String(order),'启用':'是'};
+    MD_BACKUP=mdSnapshotClone();
+    MD_SNAPSHOT.categories.push(tmp);
+    mdRender();
+    mdCloseModal();
+    showToast('已保存','success');
+    fetch('/api/master-data/categories',{
+      method:'POST',
+      headers:Object.assign({'Content-Type':'application/json'},accAuthHeaders()),
+      body:JSON.stringify({fields:{'一级分类':name,'二级类型':'','英文名称':'','启用':'是'}})
+    })
+      .then(function(r){return r.json().then(function(d){return {status:r.status,data:d};});})
+      .then(function(res){
+        if(res.status===200&&res.data&&res.data.ok){
+          MD_BACKUP=null;
+          mdFetch().then(function(){mdRender();});
+        }else{
+          mdRollback(false);
+          showToast((res.data&&res.data.message)||'保存失败','error');
+        }
+      })
+      .catch(function(){mdRollback(false);});
+    return;
+  }
+  // 市场/字典新增（乐观）
+  var order2=mdNextOrderFor(kind);
+  var tmp2={record_id:'tmp_'+Date.now()};
+  Object.keys(fields).forEach(function(k){tmp2[k]=fields[k];});
+  tmp2['排序']=String(order2);tmp2['启用']=tmp2['启用']||'是';
+  MD_BACKUP=mdSnapshotClone();
+  if(kind==='markets'){
+    var dup=(MD_SNAPSHOT.markets||[]).some(function(m){return String(m['市场代码']||'').trim().toUpperCase()===String(fields['市场代码']||'').trim().toUpperCase();});
+    if(dup){showToast('市场代码已存在','error');return;}
+    MD_SNAPSHOT.markets.push(tmp2);
+  }else{
+    var group=(MD_SNAPSHOT.dictGroups||[]).filter(function(g){return g.type===String(fields['字典类型']||'').trim();})[0];
+    if(!group){group={type:String(fields['字典类型']||'').trim(),items:[]};MD_SNAPSHOT.dictGroups.push(group);}
+    group.items.push(tmp2);
+  }
+  var payload={};
+  Object.keys(fields).forEach(function(k){payload[k]=fields[k];});
+  payload['排序']=String(order2);payload['启用']=payload['启用']||'是';
+  mdRender();
+  mdCloseModal();
+  showToast('已保存','success');
+  fetch('/api/master-data/'+kind,{
+    method:'POST',
     headers:Object.assign({'Content-Type':'application/json'},accAuthHeaders()),
-    body:JSON.stringify({fields:fields})
+    body:JSON.stringify({fields:payload})
   })
     .then(function(r){return r.json().then(function(d){return {status:r.status,data:d};});})
     .then(function(res){
       if(res.status===200&&res.data&&res.data.ok){
-        mdCloseModal();
-        showToast('已保存','success');
-        MD_SNAPSHOT=null;
+        MD_BACKUP=null;
         mdFetch().then(function(){mdRender();});
-        return;
+      }else{
+        mdRollback(false);
+        showToast((res.data&&res.data.message)||'保存失败','error');
       }
-      showToast((res.data&&res.data.message)||'保存失败','error');
     })
-    .catch(function(){showToast('网络异常，保存失败','error');});
+    .catch(function(){mdRollback(false);});
+}
+function mdSaveEdit(fields){
+  var kind=MD_TAB;
+  var rid=MD_EDIT_ID;
+  var row=MD_EDIT_ROW;
+  var payload={};
+  Object.keys(fields).forEach(function(k){payload[k]=fields[k];});
+  MD_BACKUP=mdSnapshotClone();
+  // 乐观本地更新
+  var target=null;
+  if(kind==='categories'){
+    target=mdCatRows().filter(function(r){return r.record_id===rid;})[0];
+    var wasPrimary=mdIsPrimaryRow(row);
+    var newName=String(payload['一级分类']||row['一级分类']||'').trim();
+    if(wasPrimary){
+      var oldName=String(row['一级分类']||'').trim();
+      mdCatRows().forEach(function(r){
+        if(String(r['一级分类']||'').trim()===oldName)r['一级分类']=newName;
+      });
+    }
+  }else if(kind==='markets'){
+    target=(MD_SNAPSHOT.markets||[]).filter(function(r){return r.record_id===rid;})[0];
+  }else{
+    (MD_SNAPSHOT.dictGroups||[]).forEach(function(g){(g.items||[]).forEach(function(it){if(it.record_id===rid)target=it;});});
+  }
+  if(target){Object.keys(payload).forEach(function(k){target[k]=payload[k];});}
+  mdRender();
+  mdCloseModal();
+  showToast('已保存','success');
+  // 编辑提交：全字段带上（分类编辑含联动）
+  var submit={};
+  if(kind==='categories'){
+    var primary=mdIsPrimaryRow(row);
+    if(primary){
+      submit['一级分类']=String(payload['一级分类']||'').trim();
+      submit['二级类型']='';
+      if(payload['排序']!==undefined)submit['排序']=payload['排序'];
+      submit['启用']=payload['启用']||row['启用']||'是';
+    }else{
+      submit['一级分类']=row['一级分类'];
+      submit['二级类型']=String(payload['二级类型']||'').trim();
+      submit['英文名称']=String(payload['英文名称']||row['英文名称']||'').trim();
+      if(payload['排序']!==undefined)submit['排序']=payload['排序'];
+      submit['启用']=payload['启用']||row['启用']||'是';
+    }
+  }else{
+    MD_FIELDS[kind].forEach(function(f){submit[f.key]=String(payload[f.key]!==undefined?payload[f.key]:(row[f.key]||'')).trim();});
+  }
+  fetch('/api/master-data/'+kind+'/'+encodeURIComponent(rid),{
+    method:'PUT',
+    headers:Object.assign({'Content-Type':'application/json'},accAuthHeaders()),
+    body:JSON.stringify({fields:submit})
+  })
+    .then(function(r){return r.json().then(function(d){return {status:r.status,data:d};});})
+    .then(function(res){
+      if(res.status===200&&res.data&&res.data.ok){
+        MD_BACKUP=null;
+        mdFetch().then(function(){mdRender();});
+      }else{
+        mdRollback(false);
+        showToast((res.data&&res.data.message)||'保存失败','error');
+      }
+    })
+    .catch(function(){mdRollback(false);});
 }
 function mdToggle(rid,turnOn){
   var row=null;
   mdRows().forEach(function(r){if(r.record_id===rid)row=r;});
   if(!row)return;
-  var fields={};
-  fields['启用']=turnOn?'是':'否';
+  MD_BACKUP=mdSnapshotClone();
+  row['启用']=turnOn?'是':'否';
+  mdRefreshMarketMeta();
+  mdRender();
+  showToast(turnOn?'已启用':'已停用','success');
   fetch('/api/master-data/'+MD_TAB+'/'+encodeURIComponent(rid),{
     method:'PUT',
     headers:Object.assign({'Content-Type':'application/json'},accAuthHeaders()),
-    body:JSON.stringify({fields:fields})
+    body:JSON.stringify({fields:{'启用':turnOn?'是':'否'}})
   })
     .then(function(r){return r.json().then(function(d){return {status:r.status,data:d};});})
     .then(function(res){
       if(res.status===200&&res.data&&res.data.ok){
-        showToast(turnOn?'已启用':'已停用','success');
-        MD_SNAPSHOT=null;
+        MD_BACKUP=null;
         mdFetch().then(function(){mdRender();});
-        return;
+      }else{
+        mdRollback(false);
+        showToast((res.data&&res.data.message)||'操作失败','error');
       }
-      showToast((res.data&&res.data.message)||'操作失败','error');
     })
-    .catch(function(){showToast('网络异常','操作失败','error');});
+    .catch(function(){mdRollback(false);});
 }
 function mdDelete(rid){
   if(!confirm('确认删除该条主数据？删除后依赖它的取值点将回退兜底值。'))return;
-  fetch('/api/master-data/'+MD_TAB+'/'+encodeURIComponent(rid),{method:'DELETE',headers:accAuthHeaders()})
+  var idx=-1,list=null,key=null;
+  if(MD_TAB==='categories'){list=MD_SNAPSHOT.categories;key='record_id';}
+  else if(MD_TAB==='markets'){list=MD_SNAPSHOT.markets;}
+  else{list=[];(MD_SNAPSHOT.dictGroups||[]).forEach(function(g){(g.items||[]).forEach(function(it){list.push(it);});});}
+  for(var i=0;i<list.length;i++){if(list[i].record_id===rid){idx=i;break;}}
+  if(idx<0)return;
+  var row=list[idx];
+  if(MD_TAB==='categories'&&mdIsPrimaryRow(row)){
+    var pname=String(row['一级分类']||'').trim();
+    var childCount=mdCatRows().filter(function(r){return String(r['一级分类']||'').trim()===pname&&!mdIsPrimaryRow(r);}).length;
+    if(childCount>0&&!confirm('该一级分类下还有 '+childCount+' 条二级分类，一并删除？'))return;
+    MD_BACKUP=mdSnapshotClone();
+    for(var j=list.length-1;j>=0;j--){
+      if(String(list[j]['一级分类']||'').trim()===pname)list.splice(j,1);
+    }
+  }else{
+    MD_BACKUP=mdSnapshotClone();
+    list.splice(idx,1);
+    if(MD_TAB!=='categories'&&MD_TAB!=='markets'){
+      // 从 dictGroups 里同步移除
+      (MD_SNAPSHOT.dictGroups||[]).forEach(function(g){
+        g.items=(g.items||[]).filter(function(it){return it.record_id!==rid;});
+      });
+    }
+  }
+  mdRefreshMarketMeta();
+  mdRender();
+  showToast('已删除','success');
+  fetch('/api/master-data/'+MD_TAB+'/'+encodeURIComponent(rid),{
+    method:'DELETE',
+    headers:accAuthHeaders()
+  })
     .then(function(r){return r.json().then(function(d){return {status:r.status,data:d};});})
     .then(function(res){
       if(res.status===200&&res.data&&res.data.ok){
-        showToast('已删除','success');
-        MD_SNAPSHOT=null;
+        MD_BACKUP=null;
         mdFetch().then(function(){mdRender();});
-        return;
+      }else{
+        mdRollback(false);
+        showToast((res.data&&res.data.message)||'删除失败','error');
       }
-      showToast((res.data&&res.data.message)||'删除失败','error');
     })
-    .catch(function(){showToast('网络异常，删除失败','error');});
+    .catch(function(){mdRollback(false);});
+}
+function mdInlineOpen(parentEnc){
+  var parent=decodeURIComponent(parentEnc||'');
+  MD_INLINE_PARENT=parent;
+  mdRender();
+  var el=document.getElementById('md-inline-name');
+  if(el)el.focus();
+}
+function mdInlineCancel(){
+  MD_INLINE_PARENT=null;
+  mdRender();
+}
+function mdInlineSave(parentEnc){
+  var parent=decodeURIComponent(parentEnc||'');
+  var nameEl=document.getElementById('md-inline-name');
+  var enEl=document.getElementById('md-inline-en');
+  var name=String(nameEl?nameEl.value:'').trim();
+  if(!name){showToast('请填写二级分类名称','error');return;}
+  var en=String(enEl?enEl.value:'').trim();
+  var dup=mdCatRows().some(function(r){return String(r['二级类型']||'').trim()===name;});
+  if(dup){showToast('二级分类已存在','error');return;}
+  var order=mdNextSubOrder(parent);
+  MD_BACKUP=mdSnapshotClone();
+  MD_SNAPSHOT.categories.push({record_id:'tmp_'+Date.now(),'一级分类':parent,'二级类型':name,'英文名称':en,'排序':String(order),'启用':'是'});
+  MD_INLINE_PARENT=null;
+  mdRender();
+  showToast('已保存','success');
+  fetch('/api/master-data/categories',{
+    method:'POST',
+    headers:Object.assign({'Content-Type':'application/json'},accAuthHeaders()),
+    body:JSON.stringify({fields:{'一级分类':parent,'二级类型':name,'英文名称':en,'启用':'是'}})
+  })
+    .then(function(r){return r.json().then(function(d){return {status:r.status,data:d};});})
+    .then(function(res){
+      if(res.status===200&&res.data&&res.data.ok){
+        MD_BACKUP=null;
+        mdFetch().then(function(){mdRender();});
+      }else{
+        mdRollback(false);
+        showToast((res.data&&res.data.message)||'保存失败','error');
+      }
+    })
+    .catch(function(){mdRollback(false);});
+}
+function renderAccountMarketCells(){
+  if(typeof loadAccounts==='function' && document.getElementById('accounts-tbody')) renderAccounts();
 }
 function mdBootstrap(){
   mdFetch().then(function(){
@@ -2259,6 +2628,7 @@ function mdBootstrap(){
   });
 }
 mdBootstrap();
+
 
 var ACCOUNT_MARKET_RECORD = null;
 function openAccountMarket(recordId){
