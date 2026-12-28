@@ -214,11 +214,16 @@ def ensure_and_seed():
                 _feishu_api("POST", f"/bitable/v1/apps/{_atk}/tables/{tid}/records", payload)
             rows = _fetch_rows(tid, cols)
         elif name == DICT_TABLE:
-            # 字典表按组补缺：种子中「字典类型+值代码」不存在的补写（判型角色旧组不补）
-            have = {(str(r.get("字典类型") or "").strip(), str(r.get("值代码") or "").strip()) for r in rows}
+            # 字典表按组补缺：种子行「值代码或值名称」任一在同组已出现即视为已有，不补。
+            # （值代码被管理员改过时，值名称仍在——不误回补；滚动部署并发双写由下面去重复核兜底）
+            have = set()
+            for r in rows:
+                g = str(r.get("字典类型") or "").strip()
+                have.add((g, str(r.get("值代码") or "").strip()))
+                have.add((g, str(r.get("值名称") or "").strip()))
             added = False
             for values in seed:
-                if (values[0], values[1]) in have:
+                if (values[0], values[1]) in have or (values[0], values[2]) in have:
                     continue
                 if values[0] == "判型角色":
                     continue
@@ -227,6 +232,21 @@ def ensure_and_seed():
                 added = True
             if added:
                 rows = _fetch_rows(tid, cols)
+                # 去重复核：同组「值名称+值代码」完全一致的行只留最早一条（防部署竞态双写）
+                seen = {}
+                for r in rows:
+                    key = (str(r.get("字典类型") or "").strip(),
+                           str(r.get("值代码") or "").strip(),
+                           str(r.get("值名称") or "").strip())
+                    if not key[2] and not key[1]:
+                        continue
+                    if key in seen:
+                        try:
+                            _feishu_api("DELETE", f"/bitable/v1/apps/{_atk}/tables/{tid}/records/{r.get('record_id')}")
+                        except Exception as e:
+                            print(f"[master-data] 去重删除失败: {e}")
+                    else:
+                        seen[key] = r
         if name == CATEGORIES_TABLE:
             _repair_categories(tid, cols)
             rows = _fetch_rows(tid, cols)
