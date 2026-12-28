@@ -117,18 +117,63 @@ def is_china_manufacturer_host(host, extra=None):
                for mark in china_vendor_marks(extra))
 
 
+# 角色名 → 判定 的兜底映射（飞书「判型角色」表读不到时用，值=2026-12-28 迁移时的线上行为）。
+# 运行时判定事实源：飞书判型角色表（服务启动时合成快照），本常量仅兜底。
+_ROLE_VERDICT_FALLBACK = {
+    '兽用设备经销商': '直接相关',
+    '兽用设备制造商': '直接相关',
+    '非兽用设备商': '不相关',
+    '物资与耗材商': '不相关',
+    '药品商': '不相关',
+    '医疗机构': '不相关',
+    '平台与目录站': '不相关',
+    # 线上表实值=不相关（人工名单命中档）。注意：子域前缀推断档在代码里固定待确认，不走表
+    '中国厂商海外站': '不相关',
+    '无法辨析': '待确认',
+    '中国同行': '不相关',
+    '境外同行': '不相关',
+    '境外厂商站': '待确认',
+}
+
+
+def _role_verdict_map():
+    """从飞书「判型角色」表合成 角色名→判定 快照；读不到时退回兜底常量。
+
+    只在 Judge 构造时调用一次（判型过程不碰飞书）。
+    走 business.judge_config 的 20 秒表缓存，与配置中心页面看的是同一份数据。
+    「启用」为否的行不进表——判型分支查不到时走代码内默认判定。
+    """
+    mapping = dict(_ROLE_VERDICT_FALLBACK)
+    try:
+        from app.business import fetch_judge_config
+        cfg = fetch_judge_config()
+        for row in cfg.get('判型角色') or []:
+            name = str(row.get('角色名') or '').strip()
+            verdict = str(row.get('判定') or '').strip()
+            enabled = row.get('启用')
+            if enabled is False:
+                continue
+            if name and verdict in ('直接相关', '待确认', '不相关'):
+                mapping[name] = verdict
+    except Exception as e:  # 飞书挂/表结构异常：兜底，判型照跑
+        print('[judge] 判型角色表读取失败，判定用兜底映射: %s' % e)
+        return dict(_ROLE_VERDICT_FALLBACK)
+    return mapping
+
+
 class Judge:
     def __init__(self, market=None, market_path=MARKET_PATH, rules_path=RULES_PATH):
         """market 传了就用传进来的，没传就读 tr_market.yaml。
 
         传进来的 market 结构跟 yaml 一致，由 config_builder 从飞书表构建。
         规则定义固定读 rules.yaml，不从飞书覆盖。
+        判定映射（角色名→判定）从飞书判型角色表合成，读不到退兜底常量。
         """
         if market is None:
             market = yaml.safe_load(open(market_path, encoding='utf-8'))
         self.market = market
         self.rules = yaml.safe_load(open(rules_path, encoding='utf-8'))
-        self.roles = {r['key']: r for r in self.rules['roles']}
+        self.role_verdicts = _role_verdict_map()  # 角色名→判定，飞书判型角色表合成
         self.kw = self.market.get('judge_keywords') or {}
 
         self.dirs = [norm(x) for x in self.market.get('directories', [])]
@@ -315,7 +360,7 @@ class Judge:
         # 配置 china_vendor_domains 和常量取并集，配置读不到时常量仍生效。
         if is_china_manufacturer_host(dom, self.china_vendor):
             out.update({
-                'role': '中国厂商海外站', 'verdict': '不相关', 'step': 0,
+                'role': '中国厂商海外站', 'verdict': self.role_verdicts['中国厂商海外站'], 'step': 0,
                 'evidence': '中国厂商外贸站',
                 'evidence_source': 'domain',
             })
@@ -326,7 +371,7 @@ class Judge:
         # 目录站、内容站、政府教育协会的官网打不打开都不影响结论
         if out['domain_type'] in ('目录站', '内容站', '政府/教育/协会'):
             out.update({
-                'role': '平台与目录站', 'verdict': '不相关', 'step': 3,
+                'role': '平台与目录站', 'verdict': self.role_verdicts['平台与目录站'], 'step': 3,
                 'evidence': '域名类型为%s，不需要看官网内容' % out['domain_type'],
                 'evidence_source': 'domain',
             })
@@ -369,6 +414,7 @@ class Judge:
         china_dom = any(d.startswith(s) or ('.' + s) in d for s in self.china_subdomain)
         china_hits, china_n = self.count(all_text, self.kw.get('china_overseas') or [])
         if china_dom:
+            # 子域前缀是推断性证据（机器翻译站），历史语义=待确认（留人工复核），不跟表走
             out.update({
                 'role': '中国厂商海外站', 'verdict': '待确认', 'step': 2,
                 'evidence': '域名 %s 带海外市场前缀，是中国厂商自建站' % dom,
@@ -431,7 +477,7 @@ class Judge:
                 ev = ev + '；' + note
             if foreign:
                 out.update({
-                    'role': '境外厂商站', 'verdict': '待确认', 'step': 4,
+                    'role': '境外厂商站', 'verdict': self.role_verdicts['境外厂商站'], 'step': 4,
                     'evidence': ev + '；页面无土耳其本地信息，疑似境外厂商自建站',
                     'evidence_source': src,
                 })
@@ -453,7 +499,7 @@ class Judge:
         f_plat_hits, f_plat_n = self.count(all_text, self.kw.get('platform') or [])
         if f_plat_n >= 2:
             out.update({
-                'role': '平台与目录站', 'verdict': '不相关', 'step': 4,
+                'role': '平台与目录站', 'verdict': self.role_verdicts['平台与目录站'], 'step': 4,
                 'evidence': '平台特征词命中 %d 次：%s'
                             % (f_plat_n, '、'.join(sorted(f_plat_hits)[:5])),
                 'evidence_source': 'home',
@@ -464,7 +510,7 @@ class Judge:
         f_cl_hits, f_cl_n = self.count(head_text, self.kw.get('clinic') or [])
         if f_cl_n >= 1:
             out.update({
-                'role': '医疗机构', 'verdict': '不相关', 'step': 4,
+                'role': '医疗机构', 'verdict': self.role_verdicts['医疗机构'], 'step': 4,
                 'evidence': '标题与分类名显示是诊疗机构：%s'
                             % '、'.join(sorted(f_cl_hits)[:5]),
                 'evidence_source': 'home',
@@ -474,7 +520,7 @@ class Judge:
         # 实验动物设备不是兽用诊疗设备，先排除
         if 'deney hayvanı' in norm(all_text):
             out.update({
-                'role': '非兽用设备商', 'verdict': '不相关', 'step': 4,
+                'role': '非兽用设备商', 'verdict': self.role_verdicts['非兽用设备商'], 'step': 4,
                 'evidence': '页面在卖实验动物笼具与单元，不是兽用诊疗设备',
                 'evidence_source': 'product',
             })
@@ -495,7 +541,7 @@ class Judge:
 
         if dominant(ph_n):
             out.update({
-                'role': '药品商', 'verdict': '不相关', 'step': 4,
+                'role': '药品商', 'verdict': self.role_verdicts['药品商'], 'step': 4,
                 'evidence': '开头药品词命中 %d 次，全文设备词仅 %d 次：%s'
                             % (ph_n, dev_n, '、'.join(sorted(ph_hits)[:5])),
                 'evidence_source': 'home',
@@ -504,7 +550,7 @@ class Judge:
 
         if dominant(co_n):
             out.update({
-                'role': '物资与耗材商', 'verdict': '不相关', 'step': 4,
+                'role': '物资与耗材商', 'verdict': self.role_verdicts['物资与耗材商'], 'step': 4,
                 'evidence': '开头耗材词命中 %d 次，全文设备词仅 %d 次：%s'
                             % (co_n, dev_n, '、'.join(sorted(co_hits)[:5])),
                 'evidence_source': 'home',
@@ -513,7 +559,7 @@ class Judge:
 
         if dominant(li_n):
             out.update({
-                'role': '物资与耗材商', 'verdict': '不相关', 'step': 4,
+                'role': '物资与耗材商', 'verdict': self.role_verdicts['物资与耗材商'], 'step': 4,
                 'evidence': '畜牧设备词命中 %d 次，不属于兽用医疗设备：%s'
                             % (li_n, '、'.join(sorted(li_hits)[:5])),
                 'evidence_source': 'home',
@@ -522,7 +568,7 @@ class Judge:
 
         if dominant(cl_n):
             out.update({
-                'role': '医疗机构', 'verdict': '不相关', 'step': 4,
+                'role': '医疗机构', 'verdict': self.role_verdicts['医疗机构'], 'step': 4,
                 'evidence': '开头医疗机构特征词命中 %d 次，全文设备词仅 %d 次：%s'
                             % (cl_n, dev_n, '、'.join(sorted(cl_hits)[:5])),
                 'evidence_source': 'home',
@@ -574,7 +620,7 @@ class Judge:
             m_co = any(w in meta_text for w in (self.kw.get('consumable') or []))
             if m_dev and m_vet and not m_co and len(home_txt) < 3000:
                 out.update({
-                    'role': '兽用设备经销商', 'verdict': '直接相关', 'step': 4,
+                    'role': '兽用设备经销商', 'verdict': self.role_verdicts['兽用设备经销商'], 'step': 4,
                     'evidence': '首页描述自述卖兽医医疗设备：%s'
                                 % ((home[0].get('meta') or '')[:80] if home else ''),
                     'evidence_source': 'home',
@@ -584,7 +630,7 @@ class Judge:
         # 4.3 有设备但看不出兽用
         if dev_n >= 2 and vet_n == 0:
             out.update({
-                'role': '非兽用设备商', 'verdict': '不相关', 'step': 4,
+                'role': '非兽用设备商', 'verdict': self.role_verdicts['非兽用设备商'], 'step': 4,
                 'evidence': '设备词命中 %d 次但无兽用标志（%s）'
                             % (dev_n, '、'.join(sorted(dev_hits)[:6])),
                 'evidence_source': 'product' if p_dev_n else 'home',
@@ -594,28 +640,28 @@ class Judge:
         # 4.4 有兽用但没设备，按剩下的角色线索收口
         if ph_n >= 2:
             out.update({
-                'role': '药品商', 'verdict': '不相关', 'step': 4,
+                'role': '药品商', 'verdict': self.role_verdicts['药品商'], 'step': 4,
                 'evidence': '药品词命中 %d 次：%s' % (ph_n, '、'.join(sorted(ph_hits)[:5])),
                 'evidence_source': 'home',
             })
             return out
         if co_n >= 2:
             out.update({
-                'role': '物资与耗材商', 'verdict': '不相关', 'step': 4,
+                'role': '物资与耗材商', 'verdict': self.role_verdicts['物资与耗材商'], 'step': 4,
                 'evidence': '耗材词命中 %d 次：%s' % (co_n, '、'.join(sorted(co_hits)[:5])),
                 'evidence_source': 'home',
             })
             return out
         if cl_n >= 2:
             out.update({
-                'role': '医疗机构', 'verdict': '不相关', 'step': 4,
+                'role': '医疗机构', 'verdict': self.role_verdicts['医疗机构'], 'step': 4,
                 'evidence': '医疗机构特征词命中 %d 次：%s' % (cl_n, '、'.join(sorted(cl_hits)[:5])),
                 'evidence_source': 'home',
             })
             return out
         if li_n >= 2:
             out.update({
-                'role': '物资与耗材商', 'verdict': '不相关', 'step': 4,
+                'role': '物资与耗材商', 'verdict': self.role_verdicts['物资与耗材商'], 'step': 4,
                 'evidence': '畜牧设备词命中 %d 次，不属于兽用医疗设备：%s'
                             % (li_n, '、'.join(sorted(li_hits)[:5])),
                 'evidence_source': 'home',
@@ -624,7 +670,7 @@ class Judge:
 
         # 4.5 都没有
         out.update({
-            'role': '非兽用设备商', 'verdict': '不相关', 'step': 4,
+            'role': '非兽用设备商', 'verdict': self.role_verdicts['非兽用设备商'], 'step': 4,
             'evidence': '页面未见兽用医疗设备词，设备词命中 %d 次，兽用标志 %d 次' % (dev_n, vet_n),
             'evidence_source': 'product' if p_dev_n else 'home',
         })

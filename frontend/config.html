@@ -749,6 +749,7 @@ button.acc-market-tag{border:none;cursor:pointer;font-family:inherit}
           <select id="judge-market" class="judge-filter" aria-label="市场" onchange="judgeMarketPick()"><option value="TR">土耳其</option></select>
         </label>
         <input type="text" id="judge-search" placeholder="搜索..." oninput="judgeRenderTable()">
+        <button class="btn btn-outline" id="judge-preview-btn" type="button" onclick="judgePreview()" title="用122家网页快照重跑当前判型规则，对比上次结果">试跑</button>
         <label class="judge-filter-label" for="judge-filter-cat">分类：
           <select id="judge-filter-cat" class="judge-filter" aria-label="分类" onchange="judgeRenderTable()"><option value="">全部</option></select>
         </label>
@@ -3205,6 +3206,8 @@ function judgeSyncTitle(){
   if(marketLabel) marketLabel.style.display = judgeMarketPage() ? '' : 'none';
   var createBtn = document.getElementById('judge-create-btn');
   if(createBtn) createBtn.style.display = judgeWriteAllowed() ? '' : 'none';
+  var pvBtn = document.getElementById('judge-preview-btn');
+  if(pvBtn) pvBtn.style.display = (judgeWriteAllowed() && !judgeMarketPage()) ? '' : 'none';
 }
 function judgeMarkNav(){
   var current = document.querySelector('.sidebar-nav .nav-item[data-judge="'+judgeCurrent+'"]');
