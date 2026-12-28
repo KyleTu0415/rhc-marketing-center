@@ -1720,7 +1720,7 @@ def normalize_pi(data: dict | None) -> dict:
     seen = False
     for item in raw.get("lines") or []:
         row = dict(item or {}) if isinstance(item, dict) else {}
-        model = str(row.get("description") or row.get("model") or "").strip()
+        model = _pi_english_line(str(row.get("description") or row.get("model") or "").strip())
         amount = pi_line_amount(row.get("qty"), row.get("unit_price"))
         row["model"] = model
         row["description"] = model
@@ -1796,6 +1796,52 @@ def next_pi_no(saved_numbers=None, when=None) -> str:
     return f"{prefix}{max_seq + 1:03d}"
 
 
+_PI_PRODUCT_NAME_EN = {
+    "动物专用麻醉机": "Veterinary Anesthesia Machine",
+    "动物麻醉工作站": "Veterinary Anesthesia Workstation",
+    "动物用麻醉呼吸机": "Veterinary Anesthesia Ventilator",
+    "核磁兼容型动物麻醉机": "MRI-Compatible Veterinary Anesthesia Machine",
+    "动物呼吸机": "Veterinary Ventilator",
+    "异宠麻醉机": "Exotic Animal Anesthesia Machine",
+    "大动物麻醉工作站": "Large Animal Anesthesia Workstation",
+    "实验室用麻醉机": "Laboratory Anesthesia Machine",
+    "双气源（氧气&空气）设备": "Dual Gas Source (Oxygen & Air) Equipment",
+    "空气泵": "Air Pump",
+    "注射泵（SA系列）": "Syringe Pump (SA Series)",
+    "注射泵（SP系列）": "Syringe Pump (SP Series)",
+    "兽用监护仪": "Veterinary Patient Monitor",
+    "麻醉机": "Anesthesia Machine",
+    "辅助设备": "Auxiliary Equipment",
+    "氧气源": "Oxygen Supply",
+    "便携式麻醉机": "Portable Anesthesia Machine",
+}
+
+
+_PI_EN_SORTED = sorted(_PI_PRODUCT_NAME_EN.items(), key=lambda kv: -len(kv[0]))
+
+
+def _pi_english_line(text: str) -> str:
+    """PI 行文本里的已知中文产品名子串替换为英文（键长降序防『麻醉机』先切『动物专用麻醉机』）。"""
+    out = str(text or "")
+    for zh, en in _PI_EN_SORTED:
+        if zh in out:
+            out = out.replace(zh, en)
+    return re.sub(r"  +", " ", out).strip()
+
+
+def _pi_english_name(name: str) -> str:
+    """PI 单产品描述必须英文：映射主数据中文名；未映射的中文一律丢弃，只留英文型号。"""
+    text = str(name or "").strip()
+    if not text:
+        return ""
+    mapped = _PI_PRODUCT_NAME_EN.get(text)
+    if mapped:
+        return mapped
+    if _CJK.search(text):
+        return ""  # 未登记的新中文产品名：不进 PI，避免中文渗出（新上市产品请补映射表）
+    return text
+
+
 def prepare_pi_draft(
     *,
     customer_name: str = "",
@@ -1816,7 +1862,9 @@ def prepare_pi_draft(
             [{"product_model": str(product.get("product_model") or product.get("model") or model)}],
         )
         unit = _explicit_unit_price(product, linked)
-        name = str(product.get("product_name") or product.get("name") or model).strip() or model
+        name = _pi_english_name(
+            str(product.get("product_name") or product.get("name") or model).strip() or model
+        ) or model
         if name == model or name.lower().startswith(model.lower()):
             description = name
         else:
