@@ -164,9 +164,9 @@ def _pad_lines(lines) -> list[dict]:
     return rows
 
 
-def _item_cols() -> tuple[int, int, int, int, int]:
-    no_w, qty_w, unit_w, amt_w = 40, 84, 128, 96
-    return (no_w, CONTENT_W - no_w - qty_w - unit_w - amt_w, qty_w, unit_w, amt_w)
+def _item_cols() -> tuple[int, int, int, int, int, int]:
+    no_w, qty_w, uom_w, unit_w, amt_w = 40, 72, 56, 112, 96
+    return (no_w, CONTENT_W - no_w - qty_w - uom_w - unit_w - amt_w, qty_w, uom_w, unit_w, amt_w)
 
 
 def _payment_rows(data: dict) -> tuple[tuple[str, str], ...]:
@@ -231,7 +231,7 @@ class _Pager:
 
     def draw_item_header(self) -> None:
         cols = _item_cols()
-        headers = ("#", "Model No. & Description", "Quantity\n(Units)", "Unite Price\n(USD)", "Total Price\n(USD)")
+        headers = ("#", "Model No. & Description", "Quantity", "Unit", "Unit Price\n(USD)", "Total Price\n(USD)")
         row_h = 52
         self.ensure(row_h)
         x = MARGIN
@@ -439,6 +439,7 @@ def render_pi_template_pdf(confirmed: dict) -> bytes:
             str(index),
             str(row.get("description") or row.get("model") or ""),
             str(row.get("qty") or ""),
+            str(row.get("uom") or ""),
             str(row.get("unit_price") or ""),
             str(row.get("amount") or ""),
         )
@@ -449,7 +450,7 @@ def render_pi_template_pdf(confirmed: dict) -> bytes:
         row_h = max(40, max(heights))
         pager.ensure(row_h)
         x = MARGIN
-        aligns = ("center", "left", "center", "center", "center")
+        aligns = ("center", "left", "center", "center", "center", "center")
         for width, value, align in zip(cols, values, aligns):
             box = (x, pager.y, x + width, pager.y + row_h)
             _draw_box(pager.draw, box)

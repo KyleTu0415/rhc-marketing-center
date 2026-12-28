@@ -245,6 +245,8 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 .pi-items .pi-col-no,.pi-items col.pi-col-no{width:36px;text-align:center;padding:1px}
 .pi-items .pi-col-qty,.pi-items col.pi-col-qty{width:72px}
 .pi-items .pi-col-unit,.pi-items col.pi-col-unit{width:120px}
+.pi-items .pi-col-uom,.pi-items col.pi-col-uom{width:64px}
+.pi-items select.pi-uom{width:100%;height:100%;border:1px solid var(--color-border-light);border-radius:4px;background:#fff;font-size:12px;padding:2px;text-align:center}
 .pi-items .pi-col-amt,.pi-items col.pi-col-amt{width:84px}
 .pi-items td.pi-col-qty,.pi-items td.pi-col-unit,.pi-items td.pi-col-amt,.pi-items td.pi-col-no{text-align:center}
 .pi-row-index{display:flex;align-items:center;justify-content:center;width:100%;min-height:24px;border:none;background:transparent;cursor:pointer;font:inherit;color:inherit;padding:0}
@@ -1161,6 +1163,56 @@ function showAntibotGuide(opts){
 function switchPage(pageId,el){document.querySelectorAll('.page').forEach(function(p){p.classList.remove('active')});var t=document.getElementById('page-'+pageId);if(t){t.classList.remove('active');void t.offsetWidth;t.classList.add('active')}document.querySelectorAll('.sidebar-nav .nav-item').forEach(function(n){n.classList.remove('active')});if(el)el.classList.add('active');var ca=document.querySelector('.content-area');if(ca)ca.scrollTop=0;if(pageId==='signals'){loadPublicPool(false);}if(pageId==='mycustomers'){loadMyCustomers();}}
 document.querySelectorAll('.sidebar-nav .nav-item').forEach(function(item){item.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();item.click()}})});
 /* ===== 产品清单（内置兜底，均为 RHC 真实在售产品；接口可用时以 /api/products 返回为准） ===== */
+var PI_UOM_OPTIONS=['台','套','件','千克','升','升每分钟'];  /* 兜底=主数据计量单位组；/api/master-data 可用时覆盖 */
+function piUomSelect(i, value){
+  var cur=String(value||'').trim();
+  var html='<select class="pi-uom" id="pi-line-uom-'+i+'" onchange="onPiFieldInput()">';
+  PI_UOM_OPTIONS.forEach(function(u){
+    var v=String(u).trim();
+    html+='<option value="'+esc(v)+'"'+(v===cur?' selected':'')+'>'+esc(v)+'</option>';
+  });
+  if(cur && PI_UOM_OPTIONS.map(function(u){return String(u).trim()}).indexOf(cur)===-1){
+    html+='<option value="'+esc(cur)+'" selected>'+esc(cur)+'</option>';
+  }
+  return html+'</select>';
+}
+function piUomValue(i){
+  var el=document.getElementById('pi-line-uom-'+i);
+  return el ? String(el.value||'') : '';
+}
+function loadPiUomOptions(){
+  fetch('/api/master-data',{cache:'no-store'})
+    .then(function(r){return r.json()})
+    .then(function(md){
+      if(!md||!md.ok)return;
+      var opts=[];
+      (md.dictGroups||[]).forEach(function(g){
+        if(g.type!=='计量单位')return;
+        (g.items||[]).forEach(function(it){
+          var name=String(it['值名称']||'').trim();
+          if(name && opts.indexOf(name)===-1)opts.push(name);
+        });
+      });
+      if(opts.length){
+        PI_UOM_OPTIONS=opts;
+        if(window.__piLineCount){
+          for(var i=0;i<window.__piLineCount;i++){
+            var sel=document.getElementById('pi-line-uom-'+i);
+            if(!sel)continue;
+            var cur=sel.value;
+            sel.innerHTML='';
+            PI_UOM_OPTIONS.forEach(function(u){
+              var v=String(u).trim();
+              sel.innerHTML+='<option value="'+esc(v)+'">'+esc(v)+'</option>';
+            });
+            var has=PI_UOM_OPTIONS.map(function(u){return String(u).trim()}).indexOf(cur)===-1;
+            if(cur && has)sel.innerHTML+='<option value="'+esc(cur)+'" selected>'+esc(cur)+'</option>';
+            sel.value=cur;
+          }
+        }
+      }
+    }).catch(function(){});
+}
 var PRODUCTS=[
   {model:'V5 Plus',name:'兽用麻醉工作站',desc:'旗舰工作站，12.1寸可翻转触摸屏，200g-160kg小动物，CE/ISO 13485',weight:'200g - 160kg',screen:'12.1-inch tiltable touchscreen',tidal:'2ml - 1600ml',specs:'12.1寸可翻转触摸屏；潮气量2-1600ml；适用200g-160kg小动物；CE/ISO 13485认证'},
   {model:'X35VET',name:'兽用麻醉机',desc:'主力机型，10.2寸屏，5-150kg，电动电控涡轮驱动无需驱动气',weight:'5kg - 150kg',screen:'10.2-inch',tidal:'10ml - 1600ml',specs:'10.2寸屏幕；潮气量10-1600ml；适用5-150kg动物；电动电控涡轮驱动，无需驱动气'},
@@ -2034,10 +2086,10 @@ function piInvoiceDate(){
   return today.getDate()+' '+months[today.getMonth()]+' '+today.getFullYear();
 }
 function emptyPiLine(){
-  return {model:'',description:'',qty:'',unit_price:'',amount:''};
+  return {model:'',description:'',qty:'',uom:'台',unit_price:'',amount:''};
 }
 function namedPiLines(models){
-  return (models||[]).map(function(model){return {model:model,description:model,qty:'1',unit_price:'',amount:''}});
+  return (models||[]).map(function(model){return {model:model,description:model,qty:'1',uom:'台',unit_price:'',amount:''}});
 }
 function piDefaults(){
   return {
@@ -2165,6 +2217,7 @@ function recalcPiDraft(draft){
       model:model,
       description:model,
       qty:String(row.qty||''),
+      uom:String(row.uom||''),
       unit_price:String(row.unit_price||''),
       amount:piLineAmount(row.qty, row.unit_price)
     };
@@ -2207,6 +2260,7 @@ function renderPiEditor(draft){
       '<td class="pi-col-no"><button type="button" class="pi-row-index" onclick="removePiLine('+i+')" title="删除这一行"><span class="pi-row-num">'+(i+1)+'</span><span class="pi-row-minus">-</span></button></td>'+
       '<td>'+piAreaField('pi-line-model-'+i, line.description||line.model||'', 2)+'</td>'+
       '<td class="pi-col-qty">'+piAreaField('pi-line-qty-'+i, line.qty||'', 1)+'</td>'+
+      '<td class="pi-col-uom">'+piUomSelect(i, line.uom||'')+'</td>'+
       '<td class="pi-col-unit">'+piAreaField('pi-line-unit-'+i, line.unit_price||'', 1)+'</td>'+
       '<td class="pi-col-amt"><div class="pi-amount pi-static" id="pi-line-amount-'+i+'">'+esc(line.amount||'')+'</div></td>'+
     '</tr>';
@@ -2251,21 +2305,22 @@ function renderPiEditor(draft){
         piMetaRow('Destination Port:', piAreaField('pi-destination', data.destination_port, 1))+
       '</table>'+
       '<table class="pi-items">'+
-        '<colgroup><col class="pi-col-no"><col><col class="pi-col-qty"><col class="pi-col-unit"><col class="pi-col-amt"></colgroup>'+
+        '<colgroup><col class="pi-col-no"><col><col class="pi-col-qty"><col class="pi-col-uom"><col class="pi-col-unit"><col class="pi-col-amt"></colgroup>'+
         '<thead>'+
-          '<tr><th class="pi-bar" colspan="5">ITEMS:</th></tr>'+
+          '<tr><th class="pi-bar" colspan="6">ITEMS:</th></tr>'+
           '<tr>'+
             '<th class="pi-col-no">#</th>'+
             '<th>Model No. &amp; Description</th>'+
-            '<th class="pi-col-qty">Quantity<br>(Units)</th>'+
-            '<th class="pi-col-unit">Unite Price<br>(USD)</th>'+
+            '<th class="pi-col-qty">Quantity</th>'+
+            '<th class="pi-col-uom">Unit</th>'+
+            '<th class="pi-col-unit">Unit Price<br>(USD)</th>'+
             '<th class="pi-col-amt">Total Price<br>(USD)</th>'+
           '</tr>'+
         '</thead>'+
         '<tbody>'+rows+
-          '<tr><td class="pi-total-blank" colspan="3"></td><td class="pi-total-lab">Sub-Total</td><td class="pi-total-amt" id="pi-subtotal">'+esc(piMoneyText(data.subtotal, true))+'</td></tr>'+
-          '<tr><td class="pi-total-blank" colspan="3"></td><td class="pi-total-lab">Freight Cost</td><td class="pi-total-amt">'+piAreaField('pi-freight', data.freight_cost, 1)+'</td></tr>'+
-          '<tr><td class="pi-total-blank" colspan="3"></td><td class="pi-total-lab">Grand Total US$</td><td class="pi-total-amt" id="pi-grand">'+esc(piMoneyText(data.grand_total, true))+'</td></tr>'+
+          '<tr><td class="pi-total-blank" colspan="4"></td><td class="pi-total-lab">Sub-Total</td><td class="pi-total-amt" id="pi-subtotal">'+esc(piMoneyText(data.subtotal, true))+'</td></tr>'+
+          '<tr><td class="pi-total-blank" colspan="4"></td><td class="pi-total-lab">Freight Cost</td><td class="pi-total-amt">'+piAreaField('pi-freight', data.freight_cost, 1)+'</td></tr>'+
+          '<tr><td class="pi-total-blank" colspan="4"></td><td class="pi-total-lab">Grand Total US$</td><td class="pi-total-amt" id="pi-grand">'+esc(piMoneyText(data.grand_total, true))+'</td></tr>'+
         '</tbody>'+
       '</table>'+
       '<div class="pi-words" id="pi-amount-words">TOTAL AMOUNT: SAY US DOLLARS '+esc(data.amount_words||'ZERO')+' ONLY.</div>'+
@@ -2490,6 +2545,7 @@ function readPiEditor(){
       model:model,
       description:model,
       qty:(document.getElementById('pi-line-qty-'+i)||{}).value||'',
+      uom:piUomValue(i),
       unit_price:(document.getElementById('pi-line-unit-'+i)||{}).value||'',
       amount:piLineAmount((document.getElementById('pi-line-qty-'+i)||{}).value||'', (document.getElementById('pi-line-unit-'+i)||{}).value||'')
     });
@@ -3531,6 +3587,7 @@ loadFollowupSettings().then(function(){
   loadCurrentUser().then(function(){ loadPublicPool(false); });
   loadMyCustomers();
   loadLibProductOptions();
+  loadPiUomOptions();
 });
 function loadLibProductOptions(){
   fetch('/api/master-data',{cache:'no-store'})
