@@ -146,6 +146,15 @@ def _ensure_fields(tid, schema):
 
 def _create_table(name, fields):
     """新建飞书表，返回 table_id。"""
+    # select 字段 options 为空时（运行时动态字典接管校验），建表仍带兜底选项，
+    # 保证飞书表格侧手动编辑不因空选项卡死；运行期合法范围见 _judge_select_options。
+    fields = [dict(f) for f in fields]
+    for f in fields:
+        prop = f.get("property") or {}
+        opts = prop.get("options") or []
+        name_ = str(f.get("field_name") or "")
+        if (f.get("type") == 3 or prop) and not opts and name_ in _JUDGE_SELECT_FALLBACK:
+            f["property"] = dict(prop, options=[{"name": v} for v in _JUDGE_SELECT_FALLBACK.get(name_, [])])
     from app.main import FEISHU_ATK
     _tid_cache.pop(name, None)
     resp = _feishu_api("POST", f"/bitable/v1/apps/{FEISHU_ATK}/tables",
@@ -1457,11 +1466,8 @@ def add_exclusion(company: str, domain: str, reason: str) -> str:
 JUDGE_KEYWORDS_FIELDS = [
     {"field_name": "词条", "type": 1},
     {"field_name": "词类", "type": 3,
-     "property": {"options": [
-         {"name": "兽医标记"}, {"name": "设备"}, {"name": "配件"}, {"name": "耗材"},
-         {"name": "药品"}, {"name": "畜牧"}, {"name": "诊所"}, {"name": "平台"},
-         {"name": "中国海外"}, {"name": "制造商"},
-     ]}},
+     "property": {"options": []},   # 运行时与主数据字典「判型词类」组合并，永不窄于兜底
+    },
     {"field_name": "启用", "type": 7},
     {"field_name": "备注", "type": 1},
 ]
@@ -1469,9 +1475,8 @@ JUDGE_KEYWORDS_FIELDS = [
 JUDGE_TERMS_FIELDS = [
     {"field_name": "词条", "type": 1},
     {"field_name": "词类", "type": 3,
-     "property": {"options": [
-         {"name": "角色组合"}, {"name": "英文词"}, {"name": "竞品型号"}, {"name": "动物"},
-     ]}},
+     "property": {"options": []},   # 运行时与主数据字典「搜索词类」组合并，永不窄于兜底
+    },
     {"field_name": "启用", "type": 7},
     {"field_name": "备注", "type": 1},
 ]
@@ -1479,9 +1484,8 @@ JUDGE_TERMS_FIELDS = [
 JUDGE_DOMAINS_FIELDS = [
     {"field_name": "域名", "type": 1},
     {"field_name": "名单类型", "type": 3,
-     "property": {"options": [
-         {"name": "本地域名"}, {"name": "品牌域名"}, {"name": "内容黑名单"}, {"name": "目录站"},
-     ]}},
+     "property": {"options": []},   # 运行时与主数据字典「域名名单类型」组合并，永不窄于兜底
+    },
     {"field_name": "启用", "type": 7},
     {"field_name": "备注", "type": 1},
 ]
@@ -1491,9 +1495,8 @@ JUDGE_ROLES_FIELDS = [
     {"field_name": "角色标识", "type": 1},
     {"field_name": "角色名", "type": 1},
     {"field_name": "判定", "type": 3,
-     "property": {"options": [
-         {"name": "直接相关"}, {"name": "待确认"}, {"name": "不相关"},
-     ]}},
+     "property": {"options": []},   # 运行时与主数据字典「信号判定」组合并，永不窄于兜底
+    },
     {"field_name": "定义", "type": 1},
     {"field_name": "判据", "type": 1},
     {"field_name": "排序", "type": 2},
@@ -1504,9 +1507,8 @@ JUDGE_RULES_FIELDS = [
     {"field_name": "规则编号", "type": 1},
     {"field_name": "规则名", "type": 1},
     {"field_name": "判定", "type": 3,
-     "property": {"options": [
-         {"name": "直接相关"}, {"name": "待确认"}, {"name": "不相关"},
-     ]}},
+     "property": {"options": []},   # 运行时与主数据字典「信号判定」组合并，永不窄于兜底
+    },
     {"field_name": "判据", "type": 1},
     {"field_name": "典型案例", "type": 1},
     {"field_name": "排序", "type": 2},
@@ -1754,11 +1756,64 @@ def _judge_primary_tuple(row, primary):
     return tuple(_judge_key_part(row.get(name)) for name in primary)
 
 
-def _judge_write_fields(schema, fields, keep_empty_text=False):
-    """把前端字段收成飞书字段。未知字段丢掉。单选不在选项里抛 ValueError。"""
+# select 字段兜底：字典组不可用时永不窄于现状
+_JUDGE_SELECT_FALLBACK = {
+    "词类": ["兽医标记", "设备", "配件", "耗材", "药品", "畜牧", "诊所", "平台", "中国海外", "制造商",
+             "角色组合", "英文词", "竞品型号", "动物"],
+    "名单类型": ["本地域名", "品牌域名", "内容黑名单", "目录站"],
+    "判定": ["直接相关", "待确认", "不相关"],
+}
+
+
+def _judge_select_options(field_name):
+    """select 可选值：主数据字典组（判型词类/搜索词类/域名名单类型/信号判定）∪ 兜底。
+
+    读不到字典时用代码兜底；字典加新值即生效，永不窄于现状。
+    """
+    field_name = str(field_name or "").strip()
+    group_map = {
+        "词类": ("判型词类", "搜索词类"),      # 两个词表共用兜底全集，由表已有行值保真
+        "名单类型": ("域名名单类型",),
+        "判定": ("信号判定",),
+    }
+    groups = group_map.get(field_name)
+    if not groups:
+        return list(_JUDGE_SELECT_FALLBACK.get(field_name, []))
+    names = []
+    try:
+        from app import master_data as _md
+        data, _degraded = _md.load_all()
+        for r in data.get("dicts") or []:
+            g = str(r.get("字典类型") or "").strip()
+            if g not in groups:
+                continue
+            if str(r.get("启用") or "").strip() == "否":
+                continue
+            name = str(r.get("值名称") or "").strip()
+            if name and name not in names:
+                names.append(name)
+    except Exception as e:
+        print(f"[judge-select] 字典读取失败，用代码兜底: {e}")
+    for fb in _JUDGE_SELECT_FALLBACK.get(field_name, []):
+        if fb not in names:
+            names.append(fb)
+    return names
+
+
+def _judge_write_fields(schema, fields, keep_empty_text=False, rows=None):
+    """把前端字段收成飞书字段。未知字段丢掉。单选不在选项里抛 ValueError。
+
+    单选合法范围 = 主数据字典组 ∪ 代码兜底 ∪ 本表已有值（历史数据保真）。
+    """
     if not isinstance(fields, dict):
         raise ValueError("字段格式不正确")
     allowed = {f["field_name"]: f for f in schema}
+    existing = {}
+    for row in (rows or []):
+        for name in allowed:
+            val = _judge_key_part(row.get(name))
+            if val:
+                existing.setdefault(name, set()).add(val)
     out = {}
     for name, value in fields.items():
         fdef = allowed.get(name)
@@ -1776,7 +1831,8 @@ def _judge_write_fields(schema, fields, keep_empty_text=False):
             out[name] = num
         elif typ == 3:
             text = _judge_key_part(value)
-            options = {o["name"] for o in (fdef.get("property") or {}).get("options") or []}
+            options = set(_judge_select_options(name))
+            options.update(existing.get(name) or ())
             if text not in options:
                 raise ValueError(f"{name}不在可选范围内")
             out[name] = text
@@ -1822,7 +1878,7 @@ def _feishu_write_ok(resp, action):
 def create_judge_record(table_key: str, fields: dict) -> str:
     """新增一条判型配置。返回 record_id。主键重复抛 ValueError。"""
     spec, tid, rows = _judge_rows(table_key)
-    payload = _judge_write_fields(spec["schema"], fields, keep_empty_text=False)
+    payload = _judge_write_fields(spec["schema"], fields, keep_empty_text=False, rows=rows)
     _judge_require_primary(payload, spec["primary"])
     if "启用" not in payload:
         payload["启用"] = True
@@ -1848,7 +1904,7 @@ def update_judge_record(table_key: str, record_id: str, fields: dict) -> None:
     record_id = (record_id or "").strip()
     if not record_id or not any(row.get("record_id") == record_id for row in rows):
         raise ValueError("记录不存在")
-    payload = _judge_write_fields(spec["schema"], fields, keep_empty_text=True)
+    payload = _judge_write_fields(spec["schema"], fields, keep_empty_text=True, rows=rows)
     if not payload:
         raise ValueError("没有要修改的内容")
     from app.main import FEISHU_ATK
