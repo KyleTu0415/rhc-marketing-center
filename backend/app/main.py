@@ -8002,7 +8002,7 @@ async def api_admin_reset_search(request: Request):
 
 @app.get("/api/leads/search/markets")
 async def api_leads_search_markets(request: Request):
-    """全网搜索的复选框。选项来自已配置的市场文件，顺序是 TR、MX，其后是新增文件。"""
+    """全网搜索的复选框。市场身份来自主数据_市场表（已开通且启用），has_terms 标记是否已部署词表。"""
     token = _get_token_from_request(request)
     user_info = _verify_token(token) if token else None
     if not user_info:
