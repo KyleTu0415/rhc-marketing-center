@@ -3530,7 +3530,23 @@ renderStylePanel();
 loadFollowupSettings().then(function(){
   loadCurrentUser().then(function(){ loadPublicPool(false); });
   loadMyCustomers();
+  loadLibProductOptions();
 });
+function loadLibProductOptions(){
+  fetch('/api/master-data',{cache:'no-store'})
+    .then(function(r){return r.json()})
+    .then(function(md){
+      if(!md||!md.ok)return;
+      var cats=(md.categories||[]).filter(function(c){return !String(c['二级类型']||'').trim();})
+        .sort(function(a,b){return (parseInt(a['排序'],10)||99)-(parseInt(b['排序'],10)||99);});
+      if(!cats.length)return;
+      LIB_PRODUCT_OPTIONS=cats.map(function(c){
+        var label=String(c['一级分类']||'').trim();
+        return {value:encodeURIComponent(label),label:label};
+      });
+      renderLibPreferences();
+    }).catch(function(){});
+}
 fetch('/api/products',{cache:'no-store'})
   .then(function(r){if(!r.ok)throw new Error('products '+r.status);return r.json()})
   .then(function(d){
@@ -4112,11 +4128,10 @@ var LIB_REGION_OPTIONS = [
   {value:'china',label:'国内'},{value:'asia',label:'亚太'}
 ];
 var LIB_PRODUCT_OPTIONS = [
-  {value:'anesthesia-workstation',label:'麻醉工作站'},{value:'ventilator',label:'呼吸机'},
-  {value:'v5-plus',label:'V5 Plus'},{value:'x35vet',label:'X35VET'},
-  {value:'portable-anesthesia',label:'便携麻醉设备'},{value:'monitor',label:'监护仪'},
-  {value:'infusion-pump',label:'注射泵/输液泵'}
-];
+  {value:'animal-anesthesia',label:'动物麻醉解决方案'},{value:'anesthesia-equipment',label:'麻醉设备'},
+  {value:'respiratory-therapy',label:'呼吸治疗设备'},{value:'accessories',label:'配套设备'}
+];  /* 兜底=主数据分类表4个一级分类；/api/master-data 可用时动态覆盖 */
+
 var LIB_CUSTOMER_OPTIONS = [
   {value:'animal-hospital',label:'动物医院'},{value:'clinic',label:'兽医诊所'},
   {value:'research',label:'科研院所'},{value:'education',label:'教育机构'},
