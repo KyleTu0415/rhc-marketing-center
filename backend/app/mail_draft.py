@@ -13,7 +13,7 @@ from datetime import date, datetime, timedelta, timezone
 TZ = timezone(timedelta(hours=8))
 SIGN_OFF = "Sales Team, RHC Medical"
 INQUIRY_RULE = (
-    "开头保留称呼和简短寒暄；先根据客户沟通内容列出每一问，不要只靠固定关键词；"
+    "开头保留称呼和简短寒暄；逐问覆盖客户沟通内容里的每一问，不要只靠固定关键词；"
     "每一问单独成段，先写转写后的问题，换行后再写解答；同一封信里同一种开头最多出现一次；"
     "有依据才写入，没有依据的解答留空；中文资料先译成英文，译不出来就留空；"
     "结尾保留下一步和落款 Sales Team, RHC Medical；不要写 attached，也不要写附件已附上"
@@ -407,10 +407,14 @@ def _build_prompt(facts: dict, rule_text: str, style_text: str) -> str:
         + "\n"
         + (
             "询盘回复必须遵守：" + INQUIRY_RULE + "。"
-            "先列出客户沟通内容里的每一问，包括 Electrical compatibility、Vaporizer and circuits、Delivery、Documents 这类问法。"
-            "每一问单独成段，不要照抄客户原话，也不要每问都用 Regarding what you mentioned about。"
+            "覆盖客户来信里的每一问（包括 Electrical compatibility、Vaporizer and circuits、Delivery、Documents 这类问法），"
+            "每问先写转写后的问题小标题、单独一行，下面写解答。"
+            "不要照抄客户原话，也不要每问都用 Regarding what you mentioned about。"
             "可以改写措辞，但不能删掉已列出的问题，也不能补上没有依据的内容。"
-            "没有依据的解答留空。不要编造价格、交期、库存、电压、质保、认证、案例或附件。\n"
+            "事实里没有依据的问题（报价、交期、起订量、标准配置等）不要单独成段空转，合并为一句需与工厂确认后另复。"
+            "不要编造价格、交期、库存、电压、质保、认证、案例或附件。"
+            "全部解答完成后写结束语，落款 " + SIGN_OFF + "，落款之后立即结束：不要输出任何后续内容，"
+            "包括任何 Regarding 或 Concerning 开头的问题清单、引用原文、签名或附注。\n"
             if (facts or {}).get("type") == "inquiry" else ""
         )
         + "语气说明：\n"
@@ -1323,11 +1327,64 @@ def classify_reply(mail: dict) -> tuple[str, bool]:
         raise DraftError("这封信不能生成回复")
     body = str(mail.get("body") or "").strip()
     if body:
-        return body, False
+        return _strip_quoted_history(body), False
     summary = str(mail.get("summary") or "").strip()
     if summary:
         return summary, True
     raise DraftError("这封信没有正文")
+
+
+_REPLY_CUT_RE = [
+    re.compile(r"于\s*\d{4}年.{0,40}写道"),
+    re.compile(r"(?i)\bwrote\s*[:：]?\s*$"),
+    re.compile(r"[-—―]{5,}"),
+]
+_HEADER_LINE_RE = re.compile(r"(?i)^(发件人|收件人|发送时间|主题|from|to|sent|subject|date)\s*[:：]")
+_BARE_EMAIL_RE = re.compile(r"^[\w.+-]+@[\w-]+\.[\w.]+$")
+_SIGNOFF_RE = re.compile(r"(?i)^(best regards|kind regards|best wishes|regards|sales team)"
+                         r"([,，.。\s]*[\w .,&]*)?$")
+
+
+def _looks_like_signature(stripped: str) -> bool:
+    """尾部签名行：公司名/职位/裸邮箱/电话/Sales Team 收尾。"""
+    if not stripped:
+        return True
+    if _BARE_EMAIL_RE.fullmatch(stripped):
+        return True
+    if _HEADER_LINE_RE.match(stripped):
+        return True
+    if re.search(r"(有限公司|集团|Co\.,?\s?Ltd|Ltd\.?|Inc\.?|GmbH|S\.A\.)", stripped, re.I):
+        return True
+    if re.match(r"[\u4e00-\u9fff]{2,4}\s*(市场专员|销售经理|总经理|经理|专员|主管|工程师|市场部)", stripped):
+        return True
+    if re.match(r"(?i)^(tel|phone|mobile|telp|whatsapp|微信|电话|邮箱|web|www\.)", stripped):
+        return True
+    if re.fullmatch(r"\+?[\d\s-]{7,}", stripped):
+        return True
+    if _SIGNOFF_RE.match(stripped):
+        return True
+    return False
+
+
+def _strip_quoted_history(text: str) -> str:
+    """截掉回信引用链：引用行、发件人头、分隔线，只留最新一层正文（尾部签名块一并剥掉）。
+    引用链会混进「每一问」提取，是询盘回复结尾出现 Regarding 垃圾尾巴的根源。"""
+    lines = str(text or "").splitlines()
+    kept: list[str] = []
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith(">") or stripped.startswith("＞"):
+            break
+        if any(pattern.search(stripped) for pattern in _REPLY_CUT_RE):
+            break
+        if _HEADER_LINE_RE.match(stripped):
+            continue
+        kept.append(line)
+    popped = 0
+    while kept and popped < 8 and _looks_like_signature(kept[-1].strip()):
+        kept.pop()
+        popped += 1
+    return "\n".join(kept).strip()
 
 
 def prepare_reply_draft(

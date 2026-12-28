@@ -3707,7 +3707,7 @@ async def api_mails_reply_draft(req: MailReplyDraftRequest, request: Request):
                     api_key,
                     base_url,
                     model,
-                    "列出客户沟通内容里问到的每一项，每行一项，用简短英文，不要回答。\n" + letter,
+                    "列出这封最新来信正文里客户问到的每一项，每行一项，用简短英文，不要回答；引用的历史邮件、发件人头、签名和落款都不算问题。\n" + letter,
                 ),
                 timeout=60,
             )
