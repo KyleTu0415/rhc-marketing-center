@@ -53,66 +53,60 @@ verdicts:
 # definition 通用，换市场不动。
 # criteria 是官网判据，含当地语言关键词，换市场必须重写。
 # ============================================================
+# 角色名与判定以飞书「判型角色」表（判型配置页）为唯一事实源，改表全系统自动跟随；
+# 本段只留判据文档。verdict 字段已移除（2026-12-28）：此前文档值与线上表不一致，
+# 曾把线上「不相关」误导成「待确认」，是 ROLE-08 冒烟事故的根源。
 roles:
   - key: vet_device_dealer
     name: 兽用设备经销商
-    verdict: 直接相关
     definition: 代理或经销兽用医疗设备，有安装售后能力
     criteria:
       tr: anestezi、monitör、ultrason、röntgen、operasyon masası 分类页；品牌墙；kurulum／eğitim／teknik servis
 
   - key: vet_device_manufacturer
     name: 兽用设备制造商
-    verdict: 直接相关
     definition: 自有工厂生产兽用医疗设备，自有品牌或贴牌。三段判定只看生产证据强弱，不影响三档结论
     criteria:
       tr: 硬词 fabrika、imalat、üretim tesisi、kendi üretim、yerli üretim 命中 ≥1 次即判制造商；硬词 0 次但泛词 üretim、üretici、ar-ge 命中 ≥3 次，仍判制造商但证据注明生产证据偏弱、可能贴牌；两类都不满足判经销商
 
   - key: non_vet_device
     name: 非兽用设备商
-    verdict: 不相关
     definition: 卖医疗设备、实验室设备或检测设备，但不做兽用
     criteria:
       tr: 产品是牙科、透析、放疗、检验、介入、实验室器材、工程检测设备；官网无 veteriner 分类
 
   - key: material_consumable
     name: 物资与耗材商
-    verdict: 不相关
     definition: 卖耗材、器械、畜牧物资与畜牧设备，不卖兽用医疗设备
     criteria:
       tr: sarf malzeme、toptan、stok；手套、缝合线、注射器、喂奶桶、耳标钳、挤奶机，无兽用医疗设备分类页
 
   - key: pharma
     name: 药品商
-    verdict: 不相关
     definition: 卖兽药、疫苗、饲料添加剂
     criteria:
       tr: ilaç、aşı、antibiyotik、yem katkı；有注册许可表述，无设备页
 
   - key: medical_institution
     name: 医疗机构
-    verdict: 不相关
     definition: 医院、诊所、兽医服务中心，是买方
     criteria:
       tr: hastane、klinik、poliklinik；有预约挂号入口
 
   - key: platform_directory
     name: 平台与目录站
-    verdict: 不相关
     definition: 撮合平台、二手商、政府、协会、学校、媒体、目录、个人站
     criteria:
       tr: pazar yeri、ikinci el；.gov.tr／.edu.tr／.org.tr；新闻、黄页、论坛、搜索引擎
 
   - key: china_overseas
     name: 中国厂商海外站
-    verdict: 待确认
     definition: 中国公司自己建的土耳其语站，是同行不是客户
     criteria:
       tr: tr 或 turkish 子域，强调自有工厂与产能，不在土耳其本地备货
 
   - key: unidentifiable
     name: 无法辨析
-    verdict: 待确认
     definition: 官网打不开、内容为空、域名过期、域名未提供，看不出这家是什么，不猜主营。反爬拦截和需登录也落在这一档，但那是对方拒绝，不重试
     criteria:
       tr: 反爬拦截、需登录或付费、DNS 解析失败、页面空白、只有联系方式页、域名未提供。前两类见抓取承诺，不重试；DNS、超时、证书错误、乱码可以重试

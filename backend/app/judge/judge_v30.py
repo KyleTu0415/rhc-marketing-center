@@ -10,7 +10,7 @@
   V3.1  域名类型看页面内容；首页设备证据加耗材压制
 
 规则来源：
-  判据内容、角色定义                 rules.yaml（与本文件同目录）
+  判据文档                           rules.yaml（与本文件同目录，仅文档，运行时不读）
   关键词、域名名单、市场参数         tr_market.yaml，或由调用方传入的 market
 
 判定顺序固定，不能反：
@@ -39,7 +39,6 @@ import yaml
 JUDGE_VERSION = 'V3.1'
 JUDGE_DIR = os.path.dirname(os.path.abspath(__file__))
 MARKET_PATH = os.path.join(JUDGE_DIR, 'tr_market.yaml')
-RULES_PATH = os.path.join(JUDGE_DIR, 'rules.yaml')
 SNAPSHOT_PATH = os.path.join(JUDGE_DIR, 'pages_v30.json')
 
 # 政府、教育、协会域名的兜底后缀。市场 judge_keywords 没有 gov_suffix 时用这些。
@@ -204,17 +203,16 @@ def role_is(key, role):
 
 
 class Judge:
-    def __init__(self, market=None, market_path=MARKET_PATH, rules_path=RULES_PATH):
+    def __init__(self, market=None, market_path=MARKET_PATH):
         """market 传了就用传进来的，没传就读 tr_market.yaml。
 
         传进来的 market 结构跟 yaml 一致，由 config_builder 从飞书表构建。
-        规则定义固定读 rules.yaml，不从飞书覆盖。
-        判定映射（角色名→判定）从飞书判型角色表合成，读不到退兜底常量。
+        角色名与判定映射从飞书判型角色表合成（_role_maps），读不到退兜底常量。
+        rules.yaml 仅判据文档，运行时不读。
         """
         if market is None:
             market = yaml.safe_load(open(market_path, encoding='utf-8'))
         self.market = market
-        self.rules = yaml.safe_load(open(rules_path, encoding='utf-8'))
         self.role_names, self.role_verdicts = _role_maps()  # 标识→角色名 / 标识→判定，飞书判型角色表合成
         self.kw = self.market.get('judge_keywords') or {}
 
