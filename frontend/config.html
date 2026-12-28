@@ -2962,6 +2962,16 @@ loadEmailConfig();
 loadFeedbackQueue();
 
 // ============ 判型配置 ============
+// 四组下拉选项常量必须先声明再进入 JUDGE_TABLES：spec 的 options 按引用绑定这些数组，
+// 后续字典加载用 judgeReplaceOptions 原地更新，表格 spec 与弹窗下拉保持同一数组对象。
+var JUDGE_VERDICT_OPTIONS = ['直接相关','待确认','不相关'];
+var JUDGE_KEYWORD_TYPE_OPTIONS = ['兽医标记','设备','配件','耗材','药品','畜牧','诊所','平台','中国海外','制造商'];
+var JUDGE_TERM_TYPE_OPTIONS = ['角色组合','英文词','竞品型号','动物'];
+var JUDGE_DOMAIN_TYPE_OPTIONS = ['本地域名','品牌域名','内容黑名单','目录站'];
+function judgeReplaceOptions(target, src){
+  target.length = 0;
+  for(var i=0;i<src.length;i++) target.push(src[i]);
+}
 var JUDGE_TABLES = {
   keywords: {
     name: '判型词表',
@@ -3049,21 +3059,18 @@ function judgeLoadVerdictOptions(){
           if(name && map[g.type].indexOf(name)===-1) map[g.type].push(name);
         });
       });
-      if(map['信号判定'].length) JUDGE_VERDICT_OPTIONS=map['信号判定'];
+      if(map['信号判定'].length) judgeReplaceOptions(JUDGE_VERDICT_OPTIONS, map['信号判定']);
       if(map['判型词类'].length || map['搜索词类'].length){
         // 两个词表共用：并集保真（写库侧同款策略）
         var merged=(map['判型词类'].concat(map['搜索词类']));
         var uniq=[]; merged.forEach(function(v){ if(uniq.indexOf(v)===-1) uniq.push(v); });
-        JUDGE_KEYWORD_TYPE_OPTIONS=uniq;
-        JUDGE_TERM_TYPE_OPTIONS=uniq;
+        judgeReplaceOptions(JUDGE_KEYWORD_TYPE_OPTIONS, uniq);
+        judgeReplaceOptions(JUDGE_TERM_TYPE_OPTIONS, uniq);
       }
-      if(map['域名名单类型'].length) JUDGE_DOMAIN_TYPE_OPTIONS=map['域名名单类型'];
+      if(map['域名名单类型'].length) judgeReplaceOptions(JUDGE_DOMAIN_TYPE_OPTIONS, map['域名名单类型']);
     }).catch(function(){});
 }
-var JUDGE_VERDICT_OPTIONS = ['直接相关','待确认','不相关'];
-var JUDGE_KEYWORD_TYPE_OPTIONS = ['兽医标记','设备','配件','耗材','药品','畜牧','诊所','平台','中国海外','制造商'];
-var JUDGE_TERM_TYPE_OPTIONS = ['角色组合','英文词','竞品型号','动物'];
-var JUDGE_DOMAIN_TYPE_OPTIONS = ['本地域名','品牌域名','内容黑名单','目录站'];
+
 var judgeCurrent = 'keywords';
 var judgeMarket = 'TR';
 var judgeMarketSeq = 0;
@@ -3380,10 +3387,11 @@ function judgeFieldInput(field, value, disabled){
   var req = field.required ? ' data-required="1"' : '';
   var dis = disabled ? ' disabled' : '';
   if(field.type==='select'){
+    var opts = field.options || [];
     var html = '<select data-judge-field="'+escHtml(field.name)+'" data-judge-type="select"'+req+dis+'>';
     html += '<option value="">请选择</option>';
-    for(var i=0;i<field.options.length;i++){
-      var opt = field.options[i];
+    for(var i=0;i<opts.length;i++){
+      var opt = opts[i];
       html += '<option value="'+escHtml(opt)+'"'+(opt===value?' selected':'')+'>'+escHtml(opt)+'</option>';
     }
     return html + '</select>';
@@ -3421,8 +3429,8 @@ function judgeOpenForm(recordId){
   btn.textContent = '保存';
   document.getElementById('judge-modal').classList.add('open');
 }
-function judgeOpenCreate(){ if(!judgeWriteAllowed()) return; judgeOpenForm(null); }
-function judgeOpenEdit(recordId){ if(!judgeWriteAllowed()) return; judgeOpenForm(recordId); }
+function judgeOpenCreate(){ if(!judgeWriteAllowed()){ showToast('仅管理员可新增','error'); return; } judgeOpenForm(null); }
+function judgeOpenEdit(recordId){ if(!judgeWriteAllowed()){ showToast('仅管理员可编辑','error'); return; } judgeOpenForm(recordId); }
 function judgeClose(){
   document.getElementById('judge-modal').classList.remove('open');
   judgeEditing = null;
