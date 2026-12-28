@@ -564,6 +564,8 @@ def _numbered_questions(text: str) -> list[str]:
             continue
         if _skip_chunk(piece) or _is_closing(piece):
             continue
+        if len(re.findall(r"(?m)^\s*\d{1,2}\.\s+\S", piece)) >= 2:
+            continue  # 引导句+编号列表的合并段（无空行分隔）：编号项已提取，整段不当问题
         if "?" in piece or "？" in piece or re.match(r"(?i)(also|additionally|please|could you|can you)\b", piece):
             found.append(re.sub(r"\s+", " ", piece))
     return found
@@ -610,11 +612,30 @@ def _compose_inquiry(facts: dict, missing: list) -> tuple[str, str]:
     questions = list_inquiry_questions(facts.get("inquiry_text") or "")
     seen = {str(item.get("source") or "").casefold() for item in questions}
     used = {str(item.get("heading") or "") for item in questions}
+    covered_topics = {str(q.get("topic") or "") for q in questions}
+    covered_sources = " ".join(str(q.get("source") or "") for q in questions).casefold()
     for extra in facts.get("listed_questions") or []:
         item = str(extra or "").strip()
         if not item or item.casefold() in seen or _skip_chunk(item) or _is_closing(item):
             continue
         topic = _topic_of(item)
+        # listing 缩写与 inquiry_text 已提取的同主题问题不重复成段（Regarding 缩写尾巴来源之一）
+        if topic and topic in covered_topics:
+            continue
+        if not topic:
+            # 无 topic 匹配词的缩写：内容词已被原问题覆盖六成以上视为重复
+            words = [
+                w for w in re.split(r"[^a-z0-9\u4e00-\u9fff]+", item.lower())
+                if len(w) > 3
+            ]
+            if words:
+                hits = sum(1 for w in words if w in covered_sources)
+                if hits >= max(1, (len(words) * 6) // 10):
+                    continue
+            # 碎片项（发件人头被拆出的单词）不当问题
+            if len(item.split()) < 3:
+                continue
+        covered_topics.add(topic)
         heading = _heading_for(item, topic, used)
         used.add(heading)
         seen.add(item.casefold())
@@ -676,6 +697,8 @@ def _skip_chunk(chunk: str) -> bool:
         return True
     if _GREETING_LINE.match(text) and "?" not in text and "？" not in text:
         return True
+    if re.match(r"(?i)^thank(s| you)\b[^?？]{0,150}$", text):
+        return True  # 无问号的感谢寒暄句不当问题
     if re.fullmatch(r"(?i)(we want|we need)\s+(the\s+)?.+", text):
         return True
     if re.fullmatch(r"(?i)(whatsapp|wechat|chat|whatsapp chat|wechat chat)", text):
@@ -899,14 +922,39 @@ def finalize_reply_body(plan: dict, model_body: str = "") -> str:
         if not heading:
             continue
         if heading not in body:
+            if _body_covers(body, question):
+                continue  # LLM 已用编号等其他措辞覆盖该问，不再拼回 canonical 段（防 Regarding 尾巴）
             body = _restore_question(body, canonical, heading)
         elif _section_unsupported(body, heading, facts, question):
             body = _replace_question_answer(body, heading, str(question.get("answer") or ""))
     if SIGN_OFF not in body:
         body = (body.rstrip() + "\n\n" + SIGN_OFF).strip()
-    if any(str(question.get("heading") or "") not in body for question in facts.get("questions") or []):
+    if any(str(question.get("heading") or "") not in body and not _body_covers(body, question)
+           for question in facts.get("questions") or []):
         return format_mail_body(canonical)
     return format_mail_body(body)
+
+
+def _body_covers(body: str, question: dict) -> bool:
+    """正文是否已实质覆盖该问题（heading 字面不同也认）。
+    取问题原文/标签的内容词，六成以上出现在正文即视为已答。"""
+    text = str(body or "").lower()
+    if not text:
+        return False
+    for source in (question.get("source"), question.get("label")):
+        words = [
+            w for w in re.split(r"[^a-z0-9\u4e00-\u9fff]+", str(source or "").lower())
+            if len(w) > 3
+        ]
+        if words:
+            hits = sum(1 for w in words if w in text)
+            if len(words) <= 4:
+                if any(w in text for w in words):
+                    return True
+                continue
+            if hits >= max(2, (len(words) * 6) // 10):
+                return True
+    return False
 
 
 def _restore_question(body: str, canonical: str, heading: str) -> str:
