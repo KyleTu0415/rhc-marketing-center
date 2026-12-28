@@ -571,6 +571,28 @@ def _numbered_questions(text: str) -> list[str]:
     return found
 
 
+_REQUEST_VERB_RE = re.compile(
+    r"(?i)\b(please|could|would|can|may|send|provide|quote|quotation|advise|share|tell|"
+    r"inform|know|need|appreciate|let|confirm|require|interested|looking)\b"
+)
+
+
+def _is_fragment(text: str) -> bool:
+    """名词性碎片（逗号切出的子短语、签名词），不当独立问题。"""
+    t = str(text or "").strip()
+    if not t:
+        return True
+    if "?" in t or "？" in t:
+        return False
+    if _REQUEST_VERB_RE.search(t):
+        return False
+    if _topic_of(t):
+        return False
+    if re.match(r"^[A-Z]", t) and len(t.split()) >= 5:
+        return False
+    return True
+
+
 def list_inquiry_questions(text: str) -> list[dict]:
     """从客户沟通内容列出每一问。不依赖固定关键词。"""
     found = []
@@ -584,7 +606,7 @@ def list_inquiry_questions(text: str) -> list[dict]:
             chunks.extend(_split_asked_items(chunk))
     for item in chunks:
         key = item.casefold()
-        if not item or key in seen or _skip_chunk(item) or _is_closing(item):
+        if not item or key in seen or _skip_chunk(item) or _is_closing(item) or _is_fragment(item):
             continue
         seen.add(key)
         found.append(item)
@@ -616,7 +638,7 @@ def _compose_inquiry(facts: dict, missing: list) -> tuple[str, str]:
     covered_sources = " ".join(str(q.get("source") or "") for q in questions).casefold()
     for extra in facts.get("listed_questions") or []:
         item = str(extra or "").strip()
-        if not item or item.casefold() in seen or _skip_chunk(item) or _is_closing(item):
+        if not item or item.casefold() in seen or _skip_chunk(item) or _is_closing(item) or _is_fragment(item):
             continue
         topic = _topic_of(item)
         # listing 缩写与 inquiry_text 已提取的同主题问题不重复成段（Regarding 缩写尾巴来源之一）
@@ -927,12 +949,31 @@ def finalize_reply_body(plan: dict, model_body: str = "") -> str:
             body = _restore_question(body, canonical, heading)
         elif _section_unsupported(body, heading, facts, question):
             body = _replace_question_answer(body, heading, str(question.get("answer") or ""))
+    body = _trim_trailing_placeholders(body)
     if SIGN_OFF not in body:
         body = (body.rstrip() + "\n\n" + SIGN_OFF).strip()
     if any(str(question.get("heading") or "") not in body and not _body_covers(body, question)
            for question in facts.get("questions") or []):
         return format_mail_body(canonical)
     return format_mail_body(body)
+
+
+_PLACEHOLDER_HEADING_RE = re.compile(r"(?i)^(regarding|concerning|about the)\b[^:\n]{0,90}[:：]\s*$")
+
+
+def _trim_trailing_placeholders(body: str) -> str:
+    """剪掉正文尾部连续的『标题行无内容』占位段（垃圾问题的空壳）。"""
+    lines = str(body or "").splitlines()
+    while lines:
+        last = lines[-1].strip()
+        if not last:
+            lines.pop()
+            continue
+        if _PLACEHOLDER_HEADING_RE.match(last):
+            lines.pop()
+            continue
+        break
+    return "\n".join(lines).rstrip()
 
 
 def _body_covers(body: str, question: dict) -> bool:
@@ -1411,6 +1452,8 @@ def _looks_like_signature(stripped: str) -> bool:
         return True
     if _SIGNOFF_RE.match(stripped):
         return True
+    if re.fullmatch(r"[A-Z][A-Za-z&.\-]{1,30}(?:\s+[A-Z][A-Za-z&.\-]{1,30}){0,2}", stripped):
+        return True  # Kyle / Manager / Innovettex 这类无标点短词行（人名/职位/公司名）
     return False
 
 
