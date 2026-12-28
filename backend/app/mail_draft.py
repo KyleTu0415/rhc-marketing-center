@@ -525,6 +525,7 @@ _ASK_PREFIX = re.compile(
 _GREETING_LINE = re.compile(
     r"(?i)^(hello|hi|dear|thanks|thank you|good morning|good afternoon)\b"
 )
+_GREETING_PREFIX_RE = re.compile(r"(?i)^(?:dear|hello|hi|hey)\s+[^,]{0,60},\s*")
 
 
 def letter_asks_quotation(text: str) -> bool:
@@ -593,6 +594,34 @@ def _is_fragment(text: str) -> bool:
     return True
 
 
+_QUESTION_GATE_RE = re.compile(
+    r"(?i)\A\s*(?:please\b|kindly\b|could\b|can\b|would\b|will\b|may\b|might\b|"
+    r"do you\b|are you\b|is it\b|is there\b|are there\b|"
+    r"what\b|when\b|where\b|which\b|why\b|how\b|who\b|"
+    r"let us know\b|"
+    r"(?:we|i)\s+(?:also\s+)?would\s+(?:also\s+)?(?:appreciate|like\s+you\s+to)\b|"
+    r"(?:we|i)\s+(?:also\s+)?would\s+(?:also\s+)?like\s+to\s+(?:also\s+)?(?:know|see|receive|get|have|request|obtain)\b|"
+    r"we need\b|we want\b|"
+    r"provide\b|send\b|share\b|advise\b|issue\b|quote\b|confirm\b|"
+    r"include\b|arrange\b|deliver\b|inform\b|update\b|"
+    r"in addition,\s*please\b|also,\s*please\b)"
+)
+
+
+def _is_question_like(text: str) -> bool:
+    """疑问句、礼貌请求、明确祈使才算客户的一问；下单确认等陈述句不算。"""
+    t = str(text or "").strip()
+    if not t:
+        return False
+    if "?" in t or "？" in t:
+        return True
+    if _QUESTION_GATE_RE.match(t):
+        return True
+    if re.search(r"(?i)\bplease\b", t):
+        return True
+    return False
+
+
 def list_inquiry_questions(text: str) -> list[dict]:
     """从客户沟通内容列出每一问。不依赖固定关键词。"""
     found = []
@@ -600,13 +629,13 @@ def list_inquiry_questions(text: str) -> list[dict]:
     numbered = _numbered_questions(text)
     chunks = list(numbered)
     if not numbered:
-        for chunk in _communication_chunks(text):
-            if _skip_chunk(chunk):
-                continue
-            chunks.extend(_split_asked_items(chunk))
+        chunks.extend(_communication_chunks(text))
     for item in chunks:
+        item = _GREETING_PREFIX_RE.sub("", str(item)).strip()
         key = item.casefold()
         if not item or key in seen or _skip_chunk(item) or _is_closing(item) or _is_fragment(item):
+            continue
+        if not _is_question_like(item):
             continue
         seen.add(key)
         found.append(item)
@@ -639,6 +668,8 @@ def _compose_inquiry(facts: dict, missing: list) -> tuple[str, str]:
     for extra in facts.get("listed_questions") or []:
         item = str(extra or "").strip()
         if not item or item.casefold() in seen or _skip_chunk(item) or _is_closing(item) or _is_fragment(item):
+            continue
+        if not _is_question_like(item):
             continue
         topic = _topic_of(item)
         # listing 缩写与 inquiry_text 已提取的同主题问题不重复成段（Regarding 缩写尾巴来源之一）
@@ -699,17 +730,48 @@ def _compose_inquiry(facts: dict, missing: list) -> tuple[str, str]:
 
 
 def _communication_chunks(text: str) -> list[str]:
-    chunks = []
-    for line in str(text or "").splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        line = re.sub(r"^\[[^\]]+\]\s*", "", line)
-        line = re.sub(r"^[^:]{1,40}:\s+", "", line) if re.match(r"^[^:]{1,40}:\s+\S", line) else line
-        for bit in re.split(r"(?<=[?？])\s*", line):
+    """段落级解析：合并硬折行（RFC2822 75 字符换行）成完整句，编号列表逐条保持。
+    按行直切会把句中折行碎片当「每一问」，是下单信/长信垃圾问题的根源。"""
+    chunks: list[str] = []
+
+    def push(body: str) -> None:
+        body = re.sub(r"\s+", " ", str(body or "")).strip()
+        if not body:
+            return
+        body = re.sub(r"^\[[^\]]+\]\s*", "", body)
+        for bit in re.split(r"(?<=[.?!？])\s+", body):
             bit = bit.strip()
-            if bit:
-                chunks.append(bit)
+            if not bit:
+                continue
+            if re.match(r"^[^:]{1,40}:\s+\S", bit) and not re.match(r"(?i)^please", bit):
+                bit = re.sub(r"^[^:]{1,40}:\s+", "", bit)
+            for piece in re.split(r"(?<=[?？])\s*", bit):
+                piece = piece.strip()
+                if piece:
+                    chunks.append(piece)
+
+    for para in re.split(r"\n\s*\n", str(text or "")):
+        lines = [ln.strip() for ln in para.splitlines() if ln.strip()]
+        if not lines:
+            continue
+        numbered = [bool(re.match(r"^\d{1,2}\.\s+\S", ln)) for ln in lines]
+        if any(numbered):
+            cur = ""
+            preamble: list[str] = []
+            for ln, is_num in zip(lines, numbered):
+                if is_num:
+                    if cur:
+                        push(cur)
+                    cur = ln
+                elif cur:
+                    cur = cur + " " + ln
+                else:
+                    preamble.append(ln)
+            if cur:
+                push(cur)
+            push(" ".join(preamble))
+        else:
+            push(" ".join(lines))
     return chunks
 
 
@@ -946,14 +1008,23 @@ def finalize_reply_body(plan: dict, model_body: str = "") -> str:
         if heading not in body:
             if _body_covers(body, question):
                 continue  # LLM 已用编号等其他措辞覆盖该问，不再拼回 canonical 段（防 Regarding 尾巴）
+            section = _question_section(canonical, heading)
+            if not section or len(section.splitlines()) <= 1:
+                continue  # canonical 无实际答案：拼回只会留空标题行
             body = _restore_question(body, canonical, heading)
         elif _section_unsupported(body, heading, facts, question):
             body = _replace_question_answer(body, heading, str(question.get("answer") or ""))
     body = _trim_trailing_placeholders(body)
     if SIGN_OFF not in body:
         body = (body.rstrip() + "\n\n" + SIGN_OFF).strip()
-    if any(str(question.get("heading") or "") not in body and not _body_covers(body, question)
-           for question in facts.get("questions") or []):
+    def _needs_restore(question: dict) -> bool:
+        heading = str(question.get("heading") or "")
+        if not heading or heading in body or _body_covers(body, question):
+            return False
+        section = _question_section(canonical, heading)
+        return bool(section) and len(section.splitlines()) > 1
+
+    if any(_needs_restore(question) for question in facts.get("questions") or []):
         return format_mail_body(canonical)
     return format_mail_body(body)
 
@@ -1284,28 +1355,30 @@ def _sentence_blocked(sentence: str, facts: dict) -> bool:
     for item in (facts or {}).get("knowledge") or []:
         certs += "\n" + str(item.get("title") or "") + "\n" + str(item.get("detail") or "")
     previous = str(((facts or {}).get("previous") or {}).get("body") or "")
+    # 客户来信里出现过的术语允许复述：客户自己写的 CIF/30% T/T/FOB 等不是 LLM 幻觉
+    customer_text = previous + "\n" + str((facts or {}).get("inquiry_text") or "")
     order = (facts or {}).get("order") or {}
     confirmed = (facts or {}).get("confirmed_pi") or {}
     repeated = _sentence_in(sentence, previous)
-    if re.search(r"\bCE\b", sentence) and not re.search(r"\bCE\b", certs) and not repeated:
+    if re.search(r"\bCE\b", sentence) and not re.search(r"\bCE\b", certs) and not repeated and not re.search(r"\bCE\b", customer_text):
         return True
-    if re.search(r"\bISO\b", sentence) and not re.search(r"\bISO\b", certs) and not repeated:
+    if re.search(r"\bISO\b", sentence) and not re.search(r"\bISO\b", certs) and not repeated and not re.search(r"\bISO\b", customer_text):
         return True
     trade = str(order.get("trade_terms") or "")
     payment = str(order.get("payment") or "")
     validity = str(order.get("validity") or confirmed.get("validity") or "")
-    if re.search(r"\bFOB\b", sentence, re.I) and not re.search(r"\bFOB\b", trade, re.I) and not repeated:
+    if re.search(r"\bFOB\b", sentence, re.I) and not re.search(r"\bFOB\b", trade, re.I) and not repeated and not re.search(r"\bFOB\b", customer_text, re.I):
         return True
-    if re.search(r"\bCIF\b", sentence, re.I) and not re.search(r"\bCIF\b", trade, re.I) and not repeated:
+    if re.search(r"\bCIF\b", sentence, re.I) and not re.search(r"\bCIF\b", trade, re.I) and not repeated and not re.search(r"\bCIF\b", customer_text, re.I):
         return True
-    if re.search(r"T\s*/\s*T", sentence) and not re.search(r"T\s*/\s*T", payment) and not repeated:
+    if re.search(r"T\s*/\s*T", sentence) and not re.search(r"T\s*/\s*T", payment) and not repeated and not re.search(r"T\s*/\s*T", customer_text):
         return True
-    if re.search(r"30\s*%", sentence) and not re.search(r"30\s*%", payment) and not repeated:
+    if re.search(r"30\s*%", sentence) and not re.search(r"30\s*%", payment) and not repeated and not re.search(r"30\s*%", customer_text):
         return True
-    if re.search(r"15\s*-?\s*days?", sentence, re.I) and not re.search(r"15\s*-?\s*days?", validity, re.I) and not repeated:
+    if re.search(r"15\s*-?\s*days?", sentence, re.I) and not re.search(r"15\s*-?\s*days?", validity, re.I) and not repeated and not re.search(r"15\s*-?\s*days?", customer_text, re.I):
         return True
     pi_no = str(order.get("pi_no") or confirmed.get("pi_no") or "")
-    if re.search(r"\bPI[-–—\s]*\d", sentence, re.I) and not pi_no and not repeated:
+    if re.search(r"\bPI[-–—\s]*\d", sentence, re.I) and not pi_no and not repeated and not re.search(r"\bPI[-–—\s]*\d", customer_text, re.I):
         return True
     amount = str(order.get("amount") or confirmed.get("amount") or "")
     if not amount and not repeated and re.search(r"(\bUSD\b|\bEUR\b|\$\s?\d)", sentence):
