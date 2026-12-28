@@ -8133,6 +8133,24 @@ def _valid_judge_roles():
     return out
 
 
+def _judge_role_name(key):
+    """角色标识→当前角色名（判型角色表 ∪ 兜底）。表里改角色名后，判型回写与展示跟随。"""
+    from app.judge.judge_v30 import role_name
+    return role_name(key)
+
+
+def _judge_role_verdict(key):
+    """角色标识→当前判定（判型角色表 ∪ 兜底）。main.py 人工名单路径与判型引擎同源。"""
+    from app.judge.judge_v30 import role_verdict
+    return role_verdict(key)
+
+
+def _judge_role_is(key, role):
+    """按角色标识识别角色名：当前表名或兜底名任一命中即真（改名过渡期历史名仍认得）。"""
+    from app.judge.judge_v30 import role_is
+    return role_is(key, role)
+
+
 _VERDICT_RANK = {"直接相关": 0, "待确认": 1, "不相关": 2}
 
 def _valid_judge_verdicts():
