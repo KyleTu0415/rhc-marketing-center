@@ -1835,9 +1835,9 @@ async def api_leads_update(record_id: str, req: LeadUpdateRequest, request: Requ
             fields["系统排除"] = req.exclusion.strip()
         if req.verdict is not None:
             verdict = req.verdict.strip()
-            if verdict not in _JUDGE_VERDICTS:
+            if verdict not in _valid_judge_verdicts():
                 return JSONResponse(
-                    {"ok": False, "message": "判型结果仅支持：%s" % "/".join(_JUDGE_VERDICTS)},
+                    {"ok": False, "message": "判型结果仅支持：%s" % "/".join(_valid_judge_verdicts())},
                     status_code=400)
             fields["判型结果"] = verdict
         if req.region is not None:
@@ -8134,6 +8134,33 @@ def _valid_judge_roles():
 
 
 _VERDICT_RANK = {"直接相关": 0, "待确认": 1, "不相关": 2}
+
+def _valid_judge_verdicts():
+    """判定枚举：主数据字典「信号判定」组 ∪ 代码兜底，永不窄于现状。
+
+    改字典即改全系统判定枚举；读不到表时用内置三元组，
+    判型与校验不受飞书故障影响。
+    """
+    verdicts = []
+    try:
+        from app import master_data as _md
+        data, _degraded = _md.load_all()
+        for r in data.get("dicts") or []:
+            if str(r.get("字典类型") or "").strip() != "信号判定":
+                continue
+            if str(r.get("启用") or "").strip() == "否":
+                continue
+            name = str(r.get("值名称") or "").strip()
+            if name:
+                verdicts.append(name)
+    except Exception as e:
+        print(f"[judge-verdicts] 信号判定字典读取失败，用代码兜底: {e}")
+    out = []
+    for v in ("直接相关", "待确认", "不相关") + tuple(verdicts):
+        if v and v not in out:
+            out.append(v)
+    return tuple(out)
+
 _judge_workers = {}
 
 
@@ -8201,7 +8228,7 @@ def _write_judge_fields(record_id: str, verdict: str, role: str, evidence: str,
                         site: str = "", current_site: str = "",
                         company: str = "", fingerprint_country: str = "",
                         region_hits=None):
-    if verdict not in _JUDGE_VERDICTS:
+    if verdict not in _valid_judge_verdicts():
         verdict = "待确认"
     if role not in _valid_judge_roles():
         role = "无法辨析"
@@ -8892,7 +8919,7 @@ def _judge_one_lead(rec: dict, judge):
             region_hits=region_hits,
         )
         _apply_judge_role_exclusion(record_id, home, result.get("role") or "")
-        if verdict not in _JUDGE_VERDICTS:
+        if verdict not in _valid_judge_verdicts():
             verdict = "待确认"
         if verdict == "直接相关" and email_state == "empty":
             try:

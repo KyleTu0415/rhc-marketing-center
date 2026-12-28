@@ -3003,7 +3003,7 @@ var JUDGE_TABLES = {
       {name: '角色标识', type: 'text', required: true},
       {name: '角色名', type: 'text', required: true},
       {name: '判定', type: 'select', required: true, table: false, defaultValue: '不相关',
-       options: ['直接相关','待确认','不相关']},
+       options: JUDGE_VERDICT_OPTIONS},
       {name: '定义', type: 'text'},
       {name: '判据', type: 'text'},
       {name: '排序', type: 'number'},
@@ -3017,7 +3017,7 @@ var JUDGE_TABLES = {
       {name: '规则编号', type: 'text', required: true},
       {name: '规则名', type: 'text', required: true},
       {name: '判定', type: 'select', required: true,
-       options: ['直接相关','待确认','不相关']},
+       options: JUDGE_VERDICT_OPTIONS},
       {name: '判据', type: 'text'},
       {name: '典型案例', type: 'text', table: false},
       {name: '排序', type: 'number'},
@@ -3033,6 +3033,24 @@ var JUDGE_API_KEYS = {
   rules: '判型规则'
 };
 var judgeData = null;
+
+function judgeLoadVerdictOptions(){
+  fetch('/api/master-data',{headers:accAuthHeaders(),cache:'no-store'})
+    .then(function(r){return r.json()})
+    .then(function(md){
+      if(!md || !md.ok) return;
+      var opts=[];
+      (md.dictGroups||[]).forEach(function(g){
+        if(g.type!=='信号判定') return;
+        (g.items||[]).forEach(function(it){
+          var name=String(it['值名称']||'').trim();
+          if(name && opts.indexOf(name)===-1) opts.push(name);
+        });
+      });
+      if(opts.length) JUDGE_VERDICT_OPTIONS=opts;
+    }).catch(function(){});
+}
+var JUDGE_VERDICT_OPTIONS = ['直接相关','待确认','不相关'];  // 主数据「信号判定」组加载后覆盖
 var judgeCurrent = 'keywords';
 var judgeMarket = 'TR';
 var judgeMarketSeq = 0;
@@ -3066,6 +3084,7 @@ function judgeLoad(){
   judgeLoadMarket();
 }
 function judgeLoadFeishu(){
+  judgeLoadVerdictOptions();
   if(judgeLoading) return;
   judgeLoading = true;
   var wrap = document.getElementById('judge-table-wrap');
