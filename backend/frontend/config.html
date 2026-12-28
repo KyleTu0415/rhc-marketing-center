@@ -2968,7 +2968,7 @@ var JUDGE_TABLES = {
     fields: [
       {name: '词条', type: 'text', required: true},
       {name: '词类', type: 'select', required: true,
-       options: ['兽医标记','设备','配件','耗材','药品','畜牧','诊所','平台','中国海外','制造商']},
+       options: JUDGE_KEYWORD_TYPE_OPTIONS},
       {name: '备注', type: 'text'},
       {name: '启用', type: 'checkbox'}
     ]
@@ -2979,7 +2979,7 @@ var JUDGE_TABLES = {
     fields: [
       {name: '词条', type: 'text', required: true},
       {name: '词类', type: 'select', required: true,
-       options: ['角色组合','英文词','竞品型号','动物']},
+       options: JUDGE_TERM_TYPE_OPTIONS},
       {name: '备注', type: 'text'},
       {name: '启用', type: 'checkbox'}
     ]
@@ -2990,7 +2990,7 @@ var JUDGE_TABLES = {
     fields: [
       {name: '域名', type: 'text', required: true},
       {name: '名单类型', type: 'select', required: true,
-       options: ['本地域名','品牌域名','内容黑名单','目录站']},
+       options: JUDGE_DOMAIN_TYPE_OPTIONS},
       {name: '备注', type: 'text'},
       {name: '启用', type: 'checkbox'}
     ]
@@ -3035,22 +3035,34 @@ var JUDGE_API_KEYS = {
 var judgeData = null;
 
 function judgeLoadVerdictOptions(){
+  // 一次拉取主数据，按字典组覆盖四组 select 选项（字典为空时保留代码兜底）
   fetch('/api/master-data',{headers:accAuthHeaders(),cache:'no-store'})
     .then(function(r){return r.json()})
     .then(function(md){
       if(!md || !md.ok) return;
-      var opts=[];
+      var map={'信号判定':[],'判型词类':[],'搜索词类':[],'域名名单类型':[]};
       (md.dictGroups||[]).forEach(function(g){
-        if(g.type!=='信号判定') return;
+        if(!map.hasOwnProperty(g.type)) return;
         (g.items||[]).forEach(function(it){
           var name=String(it['值名称']||'').trim();
-          if(name && opts.indexOf(name)===-1) opts.push(name);
+          if(name && map[g.type].indexOf(name)===-1) map[g.type].push(name);
         });
       });
-      if(opts.length) JUDGE_VERDICT_OPTIONS=opts;
+      if(map['信号判定'].length) JUDGE_VERDICT_OPTIONS=map['信号判定'];
+      if(map['判型词类'].length || map['搜索词类'].length){
+        // 两个词表共用：并集保真（写库侧同款策略）
+        var merged=(map['判型词类'].concat(map['搜索词类']));
+        var uniq=[]; merged.forEach(function(v){ if(uniq.indexOf(v)===-1) uniq.push(v); });
+        JUDGE_KEYWORD_TYPE_OPTIONS=uniq;
+        JUDGE_TERM_TYPE_OPTIONS=uniq;
+      }
+      if(map['域名名单类型'].length) JUDGE_DOMAIN_TYPE_OPTIONS=map['域名名单类型'];
     }).catch(function(){});
 }
-var JUDGE_VERDICT_OPTIONS = ['直接相关','待确认','不相关'];  // 主数据「信号判定」组加载后覆盖
+var JUDGE_VERDICT_OPTIONS = ['直接相关','待确认','不相关'];
+var JUDGE_KEYWORD_TYPE_OPTIONS = ['兽医标记','设备','配件','耗材','药品','畜牧','诊所','平台','中国海外','制造商'];
+var JUDGE_TERM_TYPE_OPTIONS = ['角色组合','英文词','竞品型号','动物'];
+var JUDGE_DOMAIN_TYPE_OPTIONS = ['本地域名','品牌域名','内容黑名单','目录站'];
 var judgeCurrent = 'keywords';
 var judgeMarket = 'TR';
 var judgeMarketSeq = 0;
