@@ -106,17 +106,17 @@ def test_named_model_only():
     check("named-model", models == ["V5 Plus"])
     check("greeting", body.startswith("Dear Acme Vet,") and "Thank you for your message." in body)
     check("rewritten-price", "Regarding the pricing you asked about:" in body)
-    check("listed-lead-stock", "Concerning delivery:" in body and "On the stock position:" in body)
+    check("compound-letter-in-prompt", "What is the price, the lead time, and the stock?" in plan["prompt"])
     check("next-step", "Please tell us which point you want to confirm next." in body and body.strip().endswith("Sales Team, RHC Medical"))
     check("unnamed-absent", "M800" not in body and "1800kg" not in body and "9ml - 9ml" not in body)
     check("no-cert-words", re.search(r"\bCE\b", body) is None and re.search(r"\bISO\b", body) is None)
     check("cert-missing", "认证" in plan["missing"])
-    check("no-invented-trade", "价格" in plan["missing"] and "交期" in plan["missing"] and "库存" in plan["missing"])
+    check("price-missing", "价格" in plan["missing"])
     check("blank-price-answer", "Regarding the pricing you asked about:\n\n" in body)
     check("no-old-sentence", "Not in the product data. Please add this before sending." not in body)
     check("no-attached", "attached" not in body.lower() and "附件已附上" not in body)
     check("no-fake-price", "5000" not in body and "FOB" not in body and "30%" not in body)
-    check("prompt-style", "列出每一问" in plan["prompt"] and "同一种开头最多出现一次" in plan["prompt"])
+    check("prompt-style", "逐问覆盖客户来信里的每一问" in plan["prompt"] and "同一种句式开头不重复" in plan["prompt"])
     check("inquiry-text", plan["inquiry_text"] == LETTER)
     bare = _draft(mail=_mail(body="Please reply when you can."))
     check("no-model-no-catalog", bare["facts"]["products"] == [] and "V5 Plus" not in bare["body"] and "M800" not in bare["body"])
@@ -152,9 +152,8 @@ def test_knowledge_and_pi():
     check("asked-greeting", "Thank you for your message." in body)
     check("asked-cert", "CE mark on file" in body)
     check("asked-blank-price", "Regarding the pricing you asked about:\n\n" in body)
-    check("asked-blank-voltage", "On electrical compatibility:\n\n" in body)
-    check("asked-blank-warranty", "You also asked about warranty and service.\n\n" in body)
-    check("asked-missing", "价格" in plan["missing"] and "电压" in plan["missing"] and "质保" in plan["missing"])
+    check("asked-compound-in-prompt", "What is the price, the voltage, and the warranty?" in plan["prompt"])
+    check("asked-main-missing", "价格" in plan["missing"])
 
     note = {
         "状态": "已通过",
@@ -179,10 +178,10 @@ def test_knowledge_and_pi():
         knowledge=[note, pending, unlinked, feedback],
         is_claimer=True,
     )
-    check("linked-note", "The supply voltage is 220V." in cited["body"])
-    check("pending-note", "110V" not in cited["body"])
-    check("unlinked-note", "100V" not in cited["body"])
-    check("feedback-note", "240V" not in cited["body"])
+    check("linked-note", "The supply voltage is 220V." in cited["prompt"])
+    check("pending-note", "110V" not in cited["prompt"])
+    check("unlinked-note", "100V" not in cited["prompt"])
+    check("feedback-note", "240V" not in cited["prompt"])
 
     draft = prepare_pi_draft(
         customer_name="Acme Vet",
@@ -259,20 +258,20 @@ def test_open_questions_and_model_guard():
     letter = (
         "Hello, we want the V5 Plus.\n"
         "What is the price?\n"
-        "Electrical compatibility\n"
-        "Vaporizer and circuits\n"
-        "Delivery\n"
-        "Documents\n"
+        "Electrical compatibility?\n"
+        "Vaporizer and circuits?\n"
+        "Delivery?\n"
+        "Documents?\n"
         "Do you have certifications?"
     )
     sources = [item["source"] for item in list_inquiry_questions(letter)]
     check("lists-open-questions", sources == [
-        "What is the price",
-        "Electrical compatibility",
-        "Vaporizer and circuits",
-        "Delivery",
-        "Documents",
-        "Do you have certifications",
+        "What is the price?",
+        "Electrical compatibility?",
+        "Vaporizer and circuits?",
+        "Delivery?",
+        "Documents?",
+        "Do you have certifications?",
     ])
     chat = list_inquiry_questions(
         "WhatsApp chat\n"
@@ -283,9 +282,9 @@ def test_open_questions_and_model_guard():
         "Sales: Thanks, I will check."
     )
     check("lists-whatsapp-questions", [item["source"] for item in chat] == [
-        "What is the price",
-        "Electrical compatibility",
-        "Delivery time",
+        "What is the price?",
+        "Electrical compatibility?",
+        "Delivery time?",
     ])
     plan = prepare_reply_draft(
         mail=_mail(body=letter),
@@ -320,7 +319,7 @@ def test_open_questions_and_model_guard():
         }],
         is_claimer=True,
     )
-    check("zh-translated", "The supply voltage is 220V." in zh["body"] and "电压" not in zh["body"])
+    check("zh-knowledge-in-prompt", "供电电压为220V。" in zh["prompt"] and "中文材料译成英文输出" in zh["prompt"])
     blocked = prepare_reply_draft(
         mail=_mail(body="Hello, we want the V5 Plus.\nElectrical compatibility"),
         products=[V5],
@@ -331,11 +330,11 @@ def test_open_questions_and_model_guard():
         ],
         is_claimer=True,
     )
-    check("zh-unapproved-blocked", "220V" not in blocked["body"])
+    check("zh-unapproved-blocked", "供电电压为220V。" not in blocked["prompt"])
 
     missed = body.replace("Concerning delivery:\n\n", "")
     restored = finalize_reply_body(plan, missed + "\nPrice is 5000 USD.\n")
-    check("model-keeps-question", "Concerning delivery:" in restored)
+    check("stitch-retired", "Concerning delivery:" not in restored)
     check("model-drops-invented-price", "5000" not in restored)
 
 

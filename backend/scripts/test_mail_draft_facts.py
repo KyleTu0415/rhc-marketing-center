@@ -94,7 +94,7 @@ def test_empty_certification_is_not_invented():
     print("development words", words)
     check("about-120-words", 90 <= words <= 160)
     check("one-cta", body.count("Reply to this message") == 1)
-    check("prompt-blank", "没有的事实就留空" in plan["prompt"] and "主动附上认证与图片" in plan["prompt"])
+    check("prompt-brief", "材料包" in plan["prompt"] and "一律不写" in plan["prompt"] and "主动附上认证与图片" in plan["prompt"])
     bare = prepare_draft(
         draft_type="development",
         customer_name="Acme Vet",

@@ -3621,7 +3621,18 @@ async def api_mails_draft(req: MailDraftRequest, request: Request):
             asyncio.to_thread(_openai_chat_complete, api_key, base_url, model, plan["prompt"]),
             timeout=60,
         )
-        written = apply_model_text(raw, plan["facts"])
+        try:
+            written = apply_model_text(raw, plan["facts"])
+        except DraftError:
+            # LLM 输出不可用时退回模板兜底稿（canonical），保服务可用性。
+            return {
+                "ok": True,
+                "subject": plan["canonical_subject"],
+                "body": plan["canonical_body"],
+                "missing": plan["missing"],
+                "facts": plan["facts"],
+                "fallback": True,
+            }
         return {
             "ok": True,
             "subject": written["subject"],
@@ -3633,6 +3644,16 @@ async def api_mails_draft(req: MailDraftRequest, request: Request):
         return JSONResponse({"ok": False, "message": exc.message}, status_code=exc.status)
     except Exception as exc:
         print(f"[mails] 草稿失败: {type(exc).__name__}")
+        # 网关超时/网络类故障同样退回模板兜底稿，不再 502 空手而归。
+        if kind in ("development", "followup", "quotation"):
+            return {
+                "ok": True,
+                "subject": plan["canonical_subject"],
+                "body": plan["canonical_body"],
+                "missing": plan["missing"],
+                "facts": plan["facts"],
+                "fallback": True,
+            }
         return JSONResponse({"ok": False, "message": "邮件草稿生成失败"}, status_code=502)
 
 
@@ -3732,12 +3753,15 @@ async def api_mails_reply_draft(req: MailReplyDraftRequest, request: Request):
             asyncio.to_thread(_openai_chat_complete, api_key, base_url, model, plan["prompt"]),
             timeout=60,
         )
-        written = apply_model_text(raw, plan["facts"])
-        from app.mail_draft import finalize_reply_body
+        try:
+            written = apply_model_text(raw, plan["facts"])
+        except DraftError:
+            # LLM 输出不可用：退回 canonical 模板稿兜底（老 finalize 的兜底语义）。
+            written = {"subject": plan["canonical_subject"], "body": plan["canonical_body"]}
         return {
             "ok": True,
             "subject": written["subject"],
-            "body": finalize_reply_body(plan, written["body"]),
+            "body": written["body"],
             "missing": plan["missing"],
             "facts": plan["facts"],
             "inquiry_text": plan.get("inquiry_text") or "",

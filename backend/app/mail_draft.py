@@ -18,6 +18,21 @@ INQUIRY_RULE = (
     "有依据才写入，没有依据的解答留空；中文资料先译成英文，译不出来就留空；"
     "结尾保留下一步和落款 Sales Team, RHC Medical；不要写 attached，也不要写附件已附上"
 )
+
+# LLM 直写模式总纲：类型不作为写作指令，材料决定写什么信。
+_LETTERWRITER_BRIEF = (
+    "你是 RHC Medical（北京瑞尔恒康医疗，兽用麻醉与监护设备厂商）的资深外贸销售。"
+    "下面给你一份材料包，你根据材料自己判断要写哪一类邮件并写出全文。"
+    "判断依据：材料里有客户来信就写询盘回复；有上一封已发邮件就写跟进邮件；"
+    "有 PI 订单数据就写报价发送；两者都没有只有客户名和国家就写首封开发信。"
+    "要求："
+    "1) 只使用材料包里出现的事实。型号、数字、单位、条款按材料原样保留，不得改写、四舍五入或编造。"
+    "2) 材料里没有的价格、交期、库存、认证、案例、附件、贸易条款一律不写，不要暗示存在。"
+    "3) 中文材料译成英文输出，全文不出现中文。"
+    "4) 语气专业克制，像有经验的销售本人，不像模板或机器人；同一封信里同一种句式开头不重复。"
+    "5) 图片只表示资料里有图，正文不要写 attached 或附件已附上。"
+    "6) 结尾保留下一步（明确、单一、轻量），落款 " + SIGN_OFF + "，落款之后立即结束。"
+)
 DRAFT_TYPES = ("inquiry", "development", "followup", "quotation")
 REPLY_KNOWLEDGE_TYPES = ("产品补充", "宣传素材", "质量认证", "客户案例")
 
@@ -119,11 +134,14 @@ def prepare_draft(
         "country": str(country or "").strip(),
         "products": selected,
     }
+    # ===== 上下文装配器：类型只决定装哪组材料，不决定写作 =====
     if kind == "inquiry":
         facts["inquiry_text"] = str(inquiry_text or "").strip()
         facts["knowledge"] = _usable_knowledge(knowledge or [], selected)
         facts["confirmed_pi"] = _confirmed_pi_fact(confirmed_pi)
         facts["listed_questions"] = [str(item or "").strip() for item in (listed_questions or []) if str(item or "").strip()]
+        questions = list_inquiry_questions(facts["inquiry_text"])
+        facts["questions"] = questions or []  # 供前端展示与 missing 提示，写作由 LLM 读原文完成
         subject, body = _compose_inquiry(facts, missing)
     elif kind == "development":
         subject, body = _compose_development(facts, missing)
@@ -145,6 +163,9 @@ def prepare_draft(
     return {
         "subject": subject,
         "body": body,
+        # canonical_* 是 LLM 失败时的兜底模板稿，仅供 fallback 与排查对照。
+        "canonical_subject": subject,
+        "canonical_body": body,
         "missing": missing,
         "facts": facts,
         "prompt": prompt,
@@ -392,35 +413,46 @@ def _split_closing_block(block: str) -> list[str]:
 
 
 def _build_prompt(facts: dict, rule_text: str, style_text: str) -> str:
+    """LLM 直写模式：材料包 + 写作总纲 + 类型补充约束。
+
+    facts 是装配器组装的材料包（含客户来信原文/上一封已发邮件/订单数据等），
+    LLM 自己判断写哪类信。rule_text 仍带四段规则文案里对应类型的补充要求，
+    但它只是约束不是模板——写作主体已经是 LLM。
+    """
     payload = json.dumps(facts, ensure_ascii=False, indent=2)
-    return (
-        "事实：\n"
-        f"{payload}\n\n"
-        "规则文案：\n"
-        f"{str(rule_text or '').strip()}\n\n"
-        "没有的事实就留空。型号、数字和单位按事实原样保留。"
-        "事实里的中文译成英文，译文不要出现中文。"
-        "图片只表示资料里有图，正文不要写 attached，也不要写附件已附上。"
-        "语气只影响措辞，不能写成案例、认证、价格、库存或促销。"
-        "规则文案里有、但事实里没有的认证、价格、附件、贸易条款、付款方式和有效期，不要写。"
-        + MAIL_FORMAT_RULE
-        + "\n"
-        + (
-            "询盘回复必须遵守：" + INQUIRY_RULE + "。"
-            "覆盖客户来信里的每一问（包括 Electrical compatibility、Vaporizer and circuits、Delivery、Documents 这类问法），"
-            "每问先写转写后的问题小标题、单独一行，下面写解答。"
-            "不要照抄客户原话，也不要每问都用 Regarding what you mentioned about。"
-            "可以改写措辞，但不能删掉已列出的问题，也不能补上没有依据的内容。"
-            "事实里没有依据的问题（报价、交期、起订量、标准配置等）不要单独成段空转，合并为一句需与工厂确认后另复。"
-            "不要编造价格、交期、库存、电压、质保、认证、案例或附件。"
-            "全部解答完成后写结束语，落款 " + SIGN_OFF + "，落款之后立即结束：不要输出任何后续内容，"
-            "包括任何 Regarding 或 Concerning 开头的问题清单、引用原文、签名或附注。\n"
-            if (facts or {}).get("type") == "inquiry" else ""
+    kind = str((facts or {}).get("type") or "")
+    type_extra = ""
+    if kind == "inquiry":
+        type_extra = (
+            "这封是询盘回复，额外要求：" + INQUIRY_RULE + "。"
+            "逐问覆盖客户来信里的每一问（包括电气兼容、呼吸回路、交期、单证这类问法），"
+            "先读懂来信再回答：客户陈述的句子（如已确认下单、接受条款）不是问题，按陈述回应；"
+            "寒暄、签名、引用的历史邮件不算问题。"
+            "材料里没有依据的问题合并为一句「需与工厂确认后另复」，不要单独成段空转。"
+            "落款之后立即结束，不要输出任何后续内容。\n"
         )
-        + "语气说明：\n"
+    elif kind == "development":
+        type_extra = "这封是首封开发信：全文约 120 词，价值前置，不用冗长自我介绍，只给一个明确行动号召，首封不带附件。\n"
+    elif kind == "followup":
+        type_extra = "这封是跟进邮件：不催促施压，顺带回应客户此前未答的问题；材料里有上一封邮件就围绕它自然衔接。\n"
+    elif kind == "quotation":
+        type_extra = (
+            "这封是随附形式发票（PI）的报价发送邮件：PI 编号、总金额、币种、贸易条款、"
+            "付款方式和有效期必须按材料原样呈现，不得改写；下一步是回签 PI 或安排定金。\n"
+        )
+    return (
+        _LETTERWRITER_BRIEF
+        + "\n材料包：\n"
+        f"{payload}\n\n"
+        "类型补充约束：\n"
+        f"{str(type_extra or '').strip()}\n"
+        "规则文案（可选补充）：\n"
+        f"{str(rule_text or '').strip()}\n"
+        "语气说明：\n"
         f"{str(style_text or '').strip()}\n\n"
-        "输出第一行以 Subject: 开头，空一行后写正文。"
-        f"落款使用 {SIGN_OFF}。"
+        + MAIL_FORMAT_RULE
+        + "\n输出格式：第一行以 Subject: 开头，空一行后写正文，"
+        f"落款使用 {SIGN_OFF}，落款后立即结束。"
     )
 
 
@@ -993,39 +1025,21 @@ def _confirmed_pi_lines(confirmed: dict) -> list[str]:
 
 
 def finalize_reply_body(plan: dict, model_body: str = "") -> str:
-    """最终正文保留每一问。模型漏问或写出无依据内容时，改回整理后的问答稿。"""
-    canonical = str((plan or {}).get("body") or "")
+    """LLM 直写模式下的正文终版。缝合作业已退役：模型正文过了 guard 闸门即为终版。
+
+    保留函数是为兼容旧调用方（测试脚本）：行为退化为
+    guard_body(模型正文) + 补落款，不再回拼 canonical 模板段。
+    canonical 程稿仍存在 plan["canonical_body"]，仅供排查对照。
+    """
+    canonical = str((plan or {}).get("canonical_body") or str((plan or {}).get("body") or ""))
     facts = (plan or {}).get("facts") or {}
-    body = str(model_body or "").strip() or canonical
-    if body != canonical:
-        body = guard_body(body, facts)
-    if _CJK.search(body) or re.search(r"\battached\b|附件已附上", body, re.I):
+    body = str(model_body or "").strip()
+    if not body:
         body = canonical
-    for question in facts.get("questions") or []:
-        heading = str(question.get("heading") or "")
-        if not heading:
-            continue
-        if heading not in body:
-            if _body_covers(body, question):
-                continue  # LLM 已用编号等其他措辞覆盖该问，不再拼回 canonical 段（防 Regarding 尾巴）
-            section = _question_section(canonical, heading)
-            if not section or len(section.splitlines()) <= 1:
-                continue  # canonical 无实际答案：拼回只会留空标题行
-            body = _restore_question(body, canonical, heading)
-        elif _section_unsupported(body, heading, facts, question):
-            body = _replace_question_answer(body, heading, str(question.get("answer") or ""))
+    body = guard_body(body, facts)
     body = _trim_trailing_placeholders(body)
     if SIGN_OFF not in body:
         body = (body.rstrip() + "\n\n" + SIGN_OFF).strip()
-    def _needs_restore(question: dict) -> bool:
-        heading = str(question.get("heading") or "")
-        if not heading or heading in body or _body_covers(body, question):
-            return False
-        section = _question_section(canonical, heading)
-        return bool(section) and len(section.splitlines()) > 1
-
-    if any(_needs_restore(question) for question in facts.get("questions") or []):
-        return format_mail_body(canonical)
     return format_mail_body(body)
 
 
@@ -1045,79 +1059,6 @@ def _trim_trailing_placeholders(body: str) -> str:
             continue
         break
     return "\n".join(lines).rstrip()
-
-
-def _body_covers(body: str, question: dict) -> bool:
-    """正文是否已实质覆盖该问题（heading 字面不同也认）。
-    取问题原文/标签的内容词，六成以上出现在正文即视为已答。"""
-    text = str(body or "").lower()
-    if not text:
-        return False
-    for source in (question.get("source"), question.get("label")):
-        words = [
-            w for w in re.split(r"[^a-z0-9\u4e00-\u9fff]+", str(source or "").lower())
-            if len(w) > 3
-        ]
-        if words:
-            hits = sum(1 for w in words if w in text)
-            if len(words) <= 4:
-                if any(w in text for w in words):
-                    return True
-                continue
-            if hits >= max(2, (len(words) * 6) // 10):
-                return True
-    return False
-
-
-def _restore_question(body: str, canonical: str, heading: str) -> str:
-    section = _question_section(canonical, heading)
-    if not section:
-        return body
-    marker = "Please tell us which point you want to confirm next."
-    if marker in body:
-        return body.replace(marker, section + "\n" + marker, 1)
-    return (body.rstrip() + "\n\n" + section).strip()
-
-
-def _question_section(body: str, heading: str) -> str:
-    lines = str(body or "").splitlines()
-    for index, line in enumerate(lines):
-        if line.strip() != heading:
-            continue
-        collected = [heading]
-        for follow in lines[index + 1:]:
-            if follow.strip() == "Please tell us which point you want to confirm next.":
-                break
-            if follow.strip() in _OPENERS.values() or follow.strip() in _FALLBACK_OPENERS:
-                break
-            if follow.startswith("On ") and follow.endswith(":"):
-                break
-            collected.append(follow)
-        return "\n".join(collected).strip()
-    return ""
-
-
-def _replace_question_answer(body: str, heading: str, answer: str) -> str:
-    section = _question_section(body, heading)
-    if not section:
-        return body
-    replacement = heading if not answer else heading + "\n" + answer
-    return body.replace(section, replacement, 1)
-
-
-def _section_unsupported(body: str, heading: str, facts: dict, question: dict) -> bool:
-    section = _question_section(body, heading)
-    answer = section[len(heading):].strip() if section.startswith(heading) else section
-    if not answer:
-        return False
-    allowed = str(question.get("answer") or "")
-    if answer == allowed:
-        return False
-    if _sentence_blocked(answer, facts):
-        return True
-    if not allowed and re.search(r"\b\d{3,}\b|\bUSD\b|\bEUR\b|\bCE\b|\bISO\b|\bFOB\b", answer):
-        return True
-    return False
 
 
 def _compose_development(facts: dict, missing: list) -> tuple[str, str]:
@@ -1604,7 +1545,8 @@ def prepare_reply_draft(
     plan["inquiry_text"] = text
     plan["asks_quotation"] = letter_asks_quotation(text)
     plan["named_models"] = named
-    plan["body"] = finalize_reply_body(plan, plan["body"])
+    # LLM 直写模式：正文以模型输出为准，不再缝合 canonical 模板段。
+    plan["canonical_body"] = plan["body"]
     return plan
 
 
