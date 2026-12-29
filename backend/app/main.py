@@ -7572,7 +7572,7 @@ class _DiagList(list):
 
 
 def _run_lead_search(max_results: int = 30, custom_queries: Optional[list] = None,
-                     market_code=None) -> list:
+                     market_code=None, query_cap: Optional[int] = None) -> list:
     """执行主动搜索核心逻辑，返回结构化线索列表。
     custom_queries：管理员显式指定的原始搜索词（用于轮换国家/产品线/意图词做分布校准），
     非空时完全替代默认 query 池（仍统一追加竞品/二手负词）。
@@ -7583,8 +7583,8 @@ def _run_lead_search(max_results: int = 30, custom_queries: Optional[list] = Non
     used_queries = []  # 实际执行过的 query（逐个 append，真实反映轮次；不按配额预填）
     seen_urls = set()
     empty_rounds = 0  # 连续空结果轮次，用于判断是否被搜索引擎限流
-    # 搜索节奏固定为最多 25 个词、间隔 1.1 秒。
-    max_queries = min(len(queries), 25)
+    # 搜索节奏固定为最多 25 个词、间隔 1.1 秒。query_cap 是管理员设置的本轮词量上限。
+    max_queries = min(len(queries), 25, (query_cap or 25))
     _open_search_task_log(max_queries, 1)
     gap = 1.1
     deep_search_triggered = False
@@ -7939,6 +7939,8 @@ def _run_lead_search(max_results: int = 30, custom_queries: Optional[list] = Non
 class LeadSearchRequest(BaseModel):
     max_results: Optional[int] = 30
     force_refresh: Optional[bool] = False
+    # 仅管理员：本轮搜索词量上限（1-25；空=用词池全部词）
+    query_cap: Optional[int] = None
     # 仅管理员：显式指定本轮搜索词（轮换国家/产品线/意图词做分布校准），非空时替代默认词池
     queries: Optional[list] = None
     # 仅管理员：充值后「强制跑一轮」——先复位 Brave 熔断再搜
@@ -8033,8 +8035,11 @@ async def api_leads_search(request: Request, req: Optional[LeadSearchRequest] = 
     max_results = 30
     force_refresh = False
     custom_queries = None
+    query_cap = None
     if req:
         max_results = min(req.max_results or 30, 2000)
+        if req.query_cap:
+            query_cap = max(1, min(int(req.query_cap), 25))
         force_refresh = req.force_refresh or False
         if req.queries:
             # 自定义 query 仅管理员可用（用于分布校准），普通销售忽略此项
@@ -8097,7 +8102,7 @@ async def api_leads_search(request: Request, req: Optional[LeadSearchRequest] = 
     threading.Thread(target=_run_lead_search_job,
                      args=(max_results,),
                      kwargs={"custom_queries": custom_queries, "round_id": round_id,
-                             "market_codes": market_codes},
+                             "market_codes": market_codes, "query_cap": query_cap},
                      daemon=True).start()
     from app.operation_log import search_log_summary
     _record_operation(user_info, "全网搜索", "", search_log_summary(selection_key))
@@ -9223,7 +9228,8 @@ def _merge_search_diags(diags):
 
 
 def _run_lead_search_job(max_results: int = 30, custom_queries: Optional[list] = None,
-                         round_id: int = 0, market_code=None, market_codes=None):
+                         round_id: int = 0, market_code=None, market_codes=None,
+                         query_cap: Optional[int] = None):
     """后台执行完整搜索管线（全网搜索→去重→写入飞书→启动判型）。
     一次点击只跑一轮。勾选的市场按已排好的顺序串行，进度仍是一条。
     round_id：轮次代号，过期轮次只更新飞书、不写全局状态，避免与新轮串台。"""
@@ -9267,7 +9273,7 @@ def _run_lead_search_job(max_results: int = 30, custom_queries: Optional[list] =
             raw = _run_lead_search(
                 max_results,
                 custom_queries=custom_queries if len(codes) == 1 else None,
-                market_code=code)
+                market_code=code, query_cap=query_cap)
             if _stale():
                 print(f"[search] 轮次{round_id}已过期（当前{_current()}），放弃全局结果写入")
                 return
