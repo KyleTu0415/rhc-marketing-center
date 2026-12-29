@@ -6505,33 +6505,19 @@ function confirmImportRows(){
 function getSearchSettings(){
   try{
     var raw=localStorage.getItem('rhc_search_settings');
-    if(!raw) return {query_cap:0,max_results:0,queries:[]};
-    var d=JSON.parse(raw);
-    return {
-      query_cap:parseInt(d.query_cap||0,10)||0,
-      max_results:parseInt(d.max_results||0,10)||0,
-      queries:Array.isArray(d.queries)?d.queries.slice(0,25):[]
-    };
-  }catch(e){ return {query_cap:0,max_results:0,queries:[]}; }
+    var d=raw?JSON.parse(raw):{};
+    return { query_cap:parseInt(d.query_cap||0,10)||0 };
+  }catch(e){ return {query_cap:0}; }
 }
 function searchSettingsHint(){
   var cfg=getSearchSettings();
-  var bits=[];
-  if(cfg.query_cap) bits.push('词量 '+cfg.query_cap);
-  if(cfg.max_results) bits.push('结果量 '+cfg.max_results);
-  if(cfg.queries&&cfg.queries.length) bits.push('自定义词 '+cfg.queries.length+' 条');
-  return bits.length?('（已生效：'+bits.join(' / ')+'）'):'（当前为默认策略）';
+  return cfg.query_cap?('（已生效：本轮词量 '+cfg.query_cap+'）'):'（当前：跑满词池，最多 50 词）';
 }
 function openSearchSettings(){
   var overlay=document.getElementById('search-settings-overlay');
   if(!overlay) return;
-  var cfg=getSearchSettings();
   var qc=document.getElementById('search-query-cap');
-  var mr=document.getElementById('search-max-results');
-  var ta=document.getElementById('search-custom-queries');
-  if(qc) qc.value=cfg.query_cap||'';
-  if(mr) mr.value=cfg.max_results||'';
-  if(ta) ta.value=(cfg.queries||[]).join('\n');
+  if(qc) qc.value=getSearchSettings().query_cap||'';
   var hint=document.getElementById('search-settings-hint');
   if(hint) hint.textContent=searchSettingsHint();
   overlay.classList.add('show');
@@ -6542,33 +6528,19 @@ function closeSearchSettings(){
 }
 function saveSearchSettings(){
   var qc=parseInt((document.getElementById('search-query-cap')||{}).value||'',10);
-  var mr=parseInt((document.getElementById('search-max-results')||{}).value||'',10);
-  var ta=String((document.getElementById('search-custom-queries')||{}).value||'');
-  if(isNaN(qc)||qc<0||qc>25){ showToast('搜索词量需为 0-25（0 或留空=不限制）','error'); return; }
-  if(isNaN(mr)||mr<0||mr>2000){ showToast('本轮结果量需为 0-2000（0 或留空=默认 30）','error'); return; }
-  var queries=[];
-  (ta.split(/[\n;；]+/)||[]).forEach(function(line){
-    var w=String(line||'').replace(/\s+/g,' ').trim();
-    if(w) queries.push(w);
-  });
-  if(queries.length>25){ showToast('自定义搜索词最多 25 条，当前 '+queries.length+' 条','error'); return; }
-  var seen={},uniq=[];
-  queries.forEach(function(w){ var k=w.toLowerCase(); if(!seen[k]){ seen[k]=1; uniq.push(w); } });
-  localStorage.setItem('rhc_search_settings',JSON.stringify({
-    query_cap:qc||0, max_results:mr||0, queries:uniq
-  }));
+  if(isNaN(qc)||qc<0||qc>50){ showToast('搜索词量需为 0-50（0 或留空=跑满词池）','error'); return; }
+  localStorage.setItem('rhc_search_settings',JSON.stringify({ query_cap:qc||0 }));
   var hint=document.getElementById('search-settings-hint');
   if(hint) hint.textContent=searchSettingsHint();
-  showToast(uniq.length?('已保存：自定义词 '+uniq.length+' 条'+(qc?('，词量上限 '+qc):'')+(mr?('，结果量 '+mr):'')):'已保存搜索设置','success');
+  showToast(qc?('已保存：本轮词量上限 '+qc):'已保存：跑满词池（最多 50 词）','success');
   closeSearchSettings();
 }
 function clearSearchSettings(){
   localStorage.removeItem('rhc_search_settings');
+  var qc=document.getElementById('search-query-cap');
+  if(qc) qc.value='';
   var hint=document.getElementById('search-settings-hint');
   if(hint) hint.textContent=searchSettingsHint();
-  ['search-query-cap','search-max-results','search-custom-queries'].forEach(function(id){
-    var el=document.getElementById(id); if(el) el.value='';
-  });
   showToast('已恢复默认搜索策略','success');
 }
 function mountAdminSearchCard(){
@@ -6699,15 +6671,9 @@ function searchNewLeads() {
   // 1) 启动后台搜索任务（立即返回）。部署重启窗口可能连接被拒/502/503，自动重连最多 5 次
   var START_MAX_RETRY=5, START_GAP=3000, startAttempt=0;
   function startSearch(){
-    var body={target_markets:['南美','非洲','欧洲','东南亚'], industry:'veterinary', limit:10, markets:checkedSearchMarkets()};
+    var body={target_markets:['南美','非洲','欧洲','东南亚'], industry:'veterinary', markets:checkedSearchMarkets()};
     var cfg=getSearchSettings();
     if(cfg.query_cap) body.query_cap=cfg.query_cap;
-    if(cfg.max_results) body.max_results=cfg.max_results;
-    if(cfg.queries&&cfg.queries.length){
-      body.queries=cfg.queries;
-      var mkts=checkedSearchMarkets();
-      if(mkts&&mkts.length) body.market=mkts[0];
-    }
     fetch('/api/leads/search', {
       method:'POST',
       headers:{'Authorization':'Bearer '+token,'Content-Type':'application/json'},
@@ -7038,25 +7004,13 @@ function sendCustomerEmail(){
   </div>
 </div>
 <div id="search-settings-overlay" class="import-overlay" onclick="if(event.target===this)closeSearchSettings()">
-  <div class="import-box" role="dialog" aria-modal="true" aria-label="搜索设置" style="max-width:560px">
+  <div class="import-box" role="dialog" aria-modal="true" aria-label="搜索设置" style="max-width:480px">
     <div class="cd-modal-header"><div class="cd-modal-title">搜索设置</div><button type="button" class="cd-modal-close" onclick="closeSearchSettings()">×</button></div>
     <div class="cd-modal-body">
-      <div style="display:flex;gap:16px;flex-wrap:wrap">
-        <label style="flex:1;min-width:200px">
-          <div style="font-size:13px;margin-bottom:4px">搜索词量（本轮最多执行的词数）</div>
-          <input id="search-query-cap" type="number" min="0" max="25" step="1" placeholder="留空 = 不限制（最多 25）" style="width:100%;height:34px;padding:0 10px;border:1px solid #d1d5db;border-radius:8px">
-          <div style="font-size:12px;color:#6b7280;margin-top:4px">1-25；留空按词池全部词跑</div>
-        </label>
-        <label style="flex:1;min-width:200px">
-          <div style="font-size:13px;margin-bottom:4px">本轮结果量（目标线索量）</div>
-          <input id="search-max-results" type="number" min="0" max="2000" step="1" placeholder="留空 = 默认 30" style="width:100%;height:34px;padding:0 10px;border:1px solid #d1d5db;border-radius:8px">
-          <div style="font-size:12px;color:#6b7280;margin-top:4px">调大后原始结果止损线同步抬高，能跑更多词</div>
-        </label>
-      </div>
-      <label style="display:block;margin-top:14px">
-        <div style="font-size:13px;margin-bottom:4px">自定义搜索词（每行一个，最多 25 条）</div>
-        <textarea id="search-custom-queries" rows="7" placeholder="每行一个搜索词，留空使用默认词池&#10;填入后本轮完全替代默认词池（仍自动追加竞品排除负词）&#10;例：veterinary anesthesia machine distributor Istanbul" style="width:100%;padding:8px 10px;border:1px solid #d1d5db;border-radius:8px;font-family:inherit;font-size:13px"></textarea>
-        <div style="font-size:12px;color:#6b7280;margin-top:4px">仅管理员可设；填入后按勾选的第一个市场判型</div>
+      <label style="display:block">
+        <div style="font-size:13px;margin-bottom:4px">搜索词量（本轮最多执行的词数）</div>
+        <input id="search-query-cap" type="number" min="0" max="50" step="1" placeholder="留空 = 跑满词池" style="width:100%;height:34px;padding:0 10px;border:1px solid #d1d5db;border-radius:8px">
+        <div style="font-size:12px;color:#6b7280;margin-top:4px">一词 = 一次 SerpAPI 搜索（1 credit），与返回条数无关；1-50，留空跑满词池。搜索词由词库统一管理，新增/调整走词表配置。</div>
       </label>
       <div id="search-settings-hint" style="margin-top:10px;font-size:12px;color:#374151"></div>
     </div>

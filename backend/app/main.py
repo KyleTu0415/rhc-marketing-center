@@ -4770,7 +4770,7 @@ def _persist_drop_logs(search_diag: dict, round_id: int):
         return 0
 
 
-_SEARCH_ROUND_CAP = 25
+_SEARCH_ROUND_CAP = 50
 # 槽位造词替换原来的 role_combo。这三组手写词仍进同一轮，和槽位词共用 25 条上限。
 _RETAINED_TERM_GROUPS = ("english", "competitor_model", "animal")
 
@@ -7583,10 +7583,11 @@ def _run_lead_search(max_results: int = 30, custom_queries: Optional[list] = Non
     used_queries = []  # 实际执行过的 query（逐个 append，真实反映轮次；不按配额预填）
     seen_urls = set()
     empty_rounds = 0  # 连续空结果轮次，用于判断是否被搜索引擎限流
-    # 搜索节奏固定为最多 25 个词、间隔 1.1 秒。query_cap 是管理员设置的本轮词量上限。
-    max_queries = min(len(queries), 25, (query_cap or 25))
+    # 一词 = 一次 SerpAPI 请求（1 credit），与返回条数无关；词量上限 50。
+    # query_cap 是管理员设置的本轮词量上限（0/None=跑满词池）。
+    max_queries = min(len(queries), 50, (query_cap or 50))
     _open_search_task_log(max_queries, 1)
-    gap = 1.1
+    gap = 0.3
     deep_search_triggered = False
     try:
         _lead_search_job["total_queries"] = max_queries
@@ -7660,8 +7661,6 @@ def _run_lead_search(max_results: int = 30, custom_queries: Optional[list] = Non
             empty_rounds += 1
         else:
             empty_rounds = 0
-        if len(all_raw) >= max_results * 2:
-            break
         if empty_rounds >= 5:
             break
         if not free_mode and i < max_queries - 1:
@@ -7696,8 +7695,6 @@ def _run_lead_search(max_results: int = 30, custom_queries: Optional[list] = Non
             bare_dq = _bare_search_term(dq)
             added_dq = _ingest(results, source_query=bare_dq, full_query=dq)
             _log_search_word(bare_dq, added_dq)
-            if len(all_raw) >= max_results * 3:
-                break
             if j < max_deep - 1:
                 time.sleep(gap)
         if all_raw:
@@ -8039,7 +8036,7 @@ async def api_leads_search(request: Request, req: Optional[LeadSearchRequest] = 
     if req:
         max_results = min(req.max_results or 30, 2000)
         if req.query_cap:
-            query_cap = max(1, min(int(req.query_cap), 25))
+            query_cap = max(1, min(int(req.query_cap), 50))
         force_refresh = req.force_refresh or False
         if req.queries:
             # 自定义 query 仅管理员可用（用于分布校准），普通销售忽略此项
