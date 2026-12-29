@@ -4772,29 +4772,88 @@ def _persist_drop_logs(search_diag: dict, round_id: int):
 
 _SEARCH_ROUND_CAP = 50
 # 槽位造词替换原来的 role_combo。这三组手写词仍进同一轮，和槽位词共用 25 条上限。
-_RETAINED_TERM_GROUPS = ("english", "competitor_model", "animal")
+# native 是现键名；animal 保留兜底旧 yaml。markets.py 会把 legacy animal 合并进
+# native，此处两组都收，避免 yaml 改键后手写词漏搜（曾漏 5 条土语词）。
+_RETAINED_TERM_GROUPS = ("english", "competitor_model", "native", "animal")
 
 
 def _planned_search_terms(market_code=None):
-    """本轮最多 25 条。未指定市场时只读土耳其文件。不使用 role_combo。"""
+    """本轮最多 50 条。未指定市场时只读土耳其文件。不使用 role_combo。"""
     from app.judge.markets import planned_search_terms
     return planned_search_terms(
-        market_code, cap=_SEARCH_ROUND_CAP, groups=_RETAINED_TERM_GROUPS)
+        market_code, cap=10**9, groups=_RETAINED_TERM_GROUPS)
 
 
-def _market_search_terms(market_code=None):
-    """本轮搜索词正文，最多 25 条。"""
-    return [text for _source, text in _planned_search_terms(market_code)]
+# ===== 词条轮换指针 =====
+# 词池 > 本轮上限时（如 TR 87 > 50），按稳定顺序轮转取词：本轮跑过的词排到队尾，
+# 两轮扫满全池；替代原 random.shuffle 瞎扫。指针持久化到 data/search_rotation.json
+# （Railway 临时磁盘，重启即从随机位重新开始，可接受）。
+_SEARCH_ROTATION_FILE = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "search_rotation.json")
+_search_rotation_lock = threading.Lock()
 
 
-def _build_search_queries(custom_queries: Optional[list] = None, market_code=None):
-    """构建搜索词列表。默认是本轮 25 条计划；custom_queries 非空时直接用管理员给的原始词。
-    两种都统一追加负词。"""
+def _load_search_rotation() -> dict:
+    try:
+        with open(_SEARCH_ROTATION_FILE, encoding="utf-8") as handle:
+            data = json.load(handle)
+            return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _save_search_rotation(state: dict) -> None:
+    try:
+        os.makedirs(os.path.dirname(_SEARCH_ROTATION_FILE), exist_ok=True)
+        with open(_SEARCH_ROTATION_FILE, "w", encoding="utf-8") as handle:
+            json.dump(state, handle, ensure_ascii=False)
+    except Exception:
+        pass
+
+
+def _market_search_terms(market_code=None, cap: Optional[int] = None):
+    """本轮搜索词正文，最多 cap 或 _SEARCH_ROUND_CAP 条（词池不足时全量）。
+    cap 即管理员词量设置：指针按实际取词数前移，保证小词量轮也不漏扫。
+
+    全池统一轮换（替代原随机洗牌瞎扫）：
+    1. 手写词（english/competitor_model/native）在前、slot 组合词在后，
+       各组内按稳定顺序排列（markets.py 规划时有 random.shuffle，跨调用
+       顺序不稳定，必须先固化基线）；
+    2. 从轮换指针处开窗取 cap 条，跑过的词自然轮空；
+    3. 指针前移真正消费的词数——池 87 上限 50 时，两轮扫满全池且
+       轮内零重复（第1轮 0-49，第2轮 50-86+回绕 0-12，第3轮回绕起点）。
+    """
+    full = _planned_search_terms(market_code)
+    cap_eff = max(1, min(int(cap or 0) or _SEARCH_ROUND_CAP, _SEARCH_ROUND_CAP))
+    if len(full) <= cap_eff:
+        return [t for _s, t in full]
+    handwritten = sorted((t for s, t in full if s != "slot"), key=str.casefold)
+    slots = sorted((t for s, t in full if s == "slot"), key=str.casefold)
+    pool = handwritten + slots  # 手写词在前：池头优先人工验证词
+    mkey = str(market_code or "TR")
+    with _search_rotation_lock:
+        state = _load_search_rotation()
+        offset = int((state.get(mkey) or {}).get("offset") or 0)
+        if not (0 <= offset < len(pool)):
+            offset = 0
+        take_n = min(cap_eff, len(pool))
+        window = [pool[(offset + i) % len(pool)] for i in range(take_n)]
+        offset = (offset + take_n) % len(pool)
+        state[mkey] = {"offset": offset, "pool_total": len(pool),
+                       "updated_at": time.strftime("%Y-%m-%d %H:%M:%S")}
+        _save_search_rotation(state)
+    return window
+
+
+def _build_search_queries(custom_queries: Optional[list] = None, market_code=None,
+                          cap: Optional[int] = None):
+    """构建搜索词列表。默认按词池轮换取词；custom_queries 非空时直接用管理员给的原始词。
+    cap（管理员词量设置）透传给轮换窗口。两种都统一追加负词。"""
     # 统一追加：头部竞品 -site: 排除 + 二手/翻新精确短语排除
     _neg_suffix = f"{_COMPETITOR_SITE_SUFFIX} {_SECONDHAND_SUFFIX}"
     if custom_queries:
         return [f"{q} {_neg_suffix}" for q in custom_queries if str(q).strip()]
-    return [f"{term} {_neg_suffix}" for term in _market_search_terms(market_code)]
+    return [f"{term} {_neg_suffix}" for term in _market_search_terms(market_code, cap=cap)]
 
 
 # 主动获客抓取层诊断（最近一次搜索各引擎真实状态），供API返显到界面
@@ -7577,7 +7636,8 @@ def _run_lead_search(max_results: int = 30, custom_queries: Optional[list] = Non
     custom_queries：管理员显式指定的原始搜索词（用于轮换国家/产品线/意图词做分布校准），
     非空时完全替代默认 query 池（仍统一追加竞品/二手负词）。
     诊断计数挂在返回列表对象的 _search_diag 属性上（_DiagList 支持自定义属性）。"""
-    queries = _build_search_queries(custom_queries=custom_queries, market_code=market_code)
+    queries = _build_search_queries(custom_queries=custom_queries, market_code=market_code,
+                                   cap=query_cap)
     search_locale = _search_locale(market_code)
     all_raw = []  # [{title, url, snippet}]
     used_queries = []  # 实际执行过的 query（逐个 append，真实反映轮次；不按配额预填）
