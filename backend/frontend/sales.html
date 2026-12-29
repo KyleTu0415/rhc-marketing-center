@@ -5962,7 +5962,9 @@ var assignSalesOptions=[];
 function allLeadsAssignHtml(ld){
   var id=String((ld&&ld.record_id)||'');
   if(!id) return '-';
-  var opts='<option value="">选择销售</option>'+assignSalesOptions.map(function(s){
+  var claimed=String(normalizeLead(ld).claimer||'').trim();
+  var first=claimed?'<option value="__revoke__">撤销分配</option>':'<option value="">选择销售</option>';
+  var opts=first+assignSalesOptions.map(function(s){
     return '<option value="'+esc(s.username)+'">'+esc(s.name||s.username)+'</option>';
   }).join('');
   return '<select data-assign-id="'+esc(id)+'" onchange="onAllLeadsAssignChange(this)" style="max-width:120px;height:28px">'+opts+'</select>';
@@ -5991,6 +5993,13 @@ function onAllLeadsAssignChange(sel){
   var recordId=sel?String(sel.getAttribute('data-assign-id')||''):'';
   var username=sel?String(sel.value||''):'';
   if(!recordId||!username){ if(sel) sel.value=''; return; }
+  if(username==='__revoke__'){
+    var current=allLeadsCurrentClaimer(recordId);
+    var ok=confirm('收回「'+(current||'当前销售')+'」的客户归属？撤销后这条客户回到公海未认领状态，跟进数据保留。');
+    if(!ok){ sel.value=''; return; }
+    revokeLeadClaimer(recordId, sel);
+    return;
+  }
   var current=allLeadsCurrentClaimer(recordId);
   if(allLeadsSameClaimer(current, username)){
     sel.value='';
@@ -6016,6 +6025,26 @@ function loadAssignSales(){
       }
     })
     .catch(function(){});
+}
+function revokeLeadClaimer(recordId, sel){
+  fetch('/api/leads/'+encodeURIComponent(recordId)+'/unassign',{
+    method:'POST',
+    headers:Object.assign({'Content-Type':'application/json'}, authHeaders())
+  }).then(function(r){return r.json().then(function(d){return {status:r.status,data:d||{}};});})
+    .then(function(res){
+      if(res.status!==200||!(res.data&&res.data.ok)){
+        if(sel) sel.value='';
+        showToast((res.data&&res.data.message)||'收回失败','error');
+        return;
+      }
+      showToast((res.data&&res.data.message)||'已收回客户归属','success');
+      loadAllLeads();
+      loadPublicPool(true,0);
+    })
+    .catch(function(){
+      if(sel) sel.value='';
+      showToast('网络错误，请稍后重试','error');
+    });
 }
 function assignLeadClaimer(recordId, username, sel){
   if(!username){ if(sel) sel.value=''; return; }

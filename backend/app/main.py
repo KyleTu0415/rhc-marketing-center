@@ -11333,6 +11333,33 @@ async def api_leads_assign_claimer(record_id: str, req: AssignClaimerRequest, re
     return {"ok": True, "claimer": claimer, "claim_time": now_iso}
 
 
+@app.post("/api/leads/{record_id}/unassign")
+async def api_leads_revoke_claimer(record_id: str, request: Request):
+    """撤销分配：收回客户归属，回到公海未认领状态。跟进数据保留。"""
+    token = _get_token_from_request(request)
+    user_info = _verify_token(token) if token else None
+    if not user_info:
+        return JSONResponse({"ok": False, "message": "未登录或登录已过期"}, status_code=401)
+    if not _can_assign_claimer(user_info):
+        return JSONResponse({"ok": False, "message": "仅管理员可收回归属"}, status_code=403)
+    fields = _load_lead_fields(record_id)
+    if fields is None:
+        return JSONResponse({"ok": False, "message": "线索不存在"}, status_code=404)
+    claimer = str(fields.get("认领人") or "").strip()
+    if not claimer:
+        return JSONResponse({"ok": False, "message": "该线索当前没有认领人"}, status_code=400)
+    ok = _update_leads_record(record_id, {
+        "认领状态": "未认领",
+        "认领人": "",
+        "认领时间": "",
+    })
+    if not ok:
+        return JSONResponse({"ok": False, "message": "收回失败"}, status_code=502)
+    _invalidate_leads_cache()
+    _record_operation(user_info, "撤销分配收回归属", record_id, claimer)
+    return {"ok": True, "claimer": "", "message": "已收回「%s」的客户归属，线索回到公海未认领状态" % claimer}
+
+
 @app.get("/api/leads/public")
 async def api_leads_public(request: Request, verdict_filter: str = "all"):
     """信号库。系统管理员和管理员看各市场待认领客户，其他人只看自己的负责市场。"""
