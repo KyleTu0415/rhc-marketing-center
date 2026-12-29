@@ -132,6 +132,9 @@ def _draw_fitted(
     needed = pad * 2 + line_h * max(1, len(lines))
     text_h = line_h * max(1, len(lines))
     y = y0 + max(pad, (y1 - y0 - text_h) // 2)
+    # 水平居中模式同时上下居中：文本块垂直中线对齐格子中线（视觉完全居中）
+    if align == "center":
+        y = y0 + max(0, (y1 - y0 - text_h) // 2)
     max_y = y1 - pad
     for line in lines:
         if y + line_h > max_y + 1:
@@ -453,7 +456,7 @@ def render_pi_template_pdf(confirmed: dict) -> bytes:
         row_h = max(40, max(heights))
         pager.ensure(row_h)
         x = MARGIN
-        aligns = ("center", "left", "center", "center", "center")
+        aligns = ("center", "center", "center", "center", "center")
         for width, value, align in zip(cols, values, aligns):
             box = (x, pager.y, x + width, pager.y + row_h)
             _draw_box(pager.draw, box)
