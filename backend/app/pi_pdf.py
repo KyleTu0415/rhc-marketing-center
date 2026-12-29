@@ -389,8 +389,12 @@ def render_pi_template_pdf(confirmed: dict) -> bytes:
     tw, th = _text_size(title_font, title)
     title_x = (PAGE_W - tw) / 2
     pager.draw.text((title_x, pager.y), title, fill=BLACK, font=title_font)
-    pager.draw.line((title_x, pager.y + th + 4, title_x + tw, pager.y + th + 4), fill=BLACK, width=2)
-    pager.y += th + 24
+    # 下划线离字面底留净距：getbbox 的 (top, bottom) 是相对绘制原点的字面框，
+    # 字面底 = pager.y + bottom；下划线再留 10px 空隙
+    _lt, _lb, _rb, _bb = title_font.getbbox(title)
+    underline_y = pager.y + _bb + 10
+    pager.draw.line((title_x, underline_y, title_x + tw, underline_y), fill=BLACK, width=2)
+    pager.y += _bb + 10 + 16
 
     invoice_left = "\n".join((
         "Company: " + str(data.get("company") or data.get("customer_name") or ""),
