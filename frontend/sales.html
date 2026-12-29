@@ -67,14 +67,8 @@ input:focus,select:focus,textarea:focus{border-color:var(--color-primary);box-sh
 .pool-search-actions{display:flex;align-items:center;gap:12px;flex-shrink:0}
 .pool-market-label{font-size:12px;color:var(--color-text-secondary);display:flex;align-items:center;gap:6px}
 .pool-market-label select{height:28px;border:1px solid var(--color-border);border-radius:6px;background:#fff;padding:0 6px;font-size:12px;color:var(--color-text)}
-.pool-market-menu{position:relative;flex-shrink:0}
-.pool-market-menu>button{display:inline-flex;align-items:center;gap:8px}
-.pool-market-menu>button::after{content:'';width:0;height:0;border-left:4px solid transparent;border-right:4px solid transparent;border-top:5px solid currentColor;opacity:.7}
-.pool-market-panel{display:none;position:absolute;top:calc(100% + 4px);left:0;z-index:5;min-width:168px;max-height:220px;overflow-y:auto;padding:4px 0;background:var(--color-surface);border:1px solid var(--color-border);border-radius:8px;box-shadow:0 8px 24px rgba(15,23,42,.12)}
-.pool-market-menu.is-open .pool-market-panel{display:block}
-.pool-market-panel .search-market-pending{display:flex;align-items:center;padding:4px 12px;color:var(--color-text-muted,#94a3b8);cursor:default;font-size:12px}
-.pool-market-panel label{display:flex;align-items:center;gap:8px;padding:7px 12px;font-size:12px;color:var(--color-text);cursor:pointer;white-space:nowrap}
-.pool-market-panel label:hover{background:var(--color-primary-xlight)}
+.search-launch-markets label{display:flex;align-items:center;gap:8px;padding:2px 0;font-size:12px;color:var(--color-text);cursor:pointer;white-space:nowrap}
+.search-launch-markets .search-market-pending{display:flex;align-items:center;color:var(--color-text-muted,#94a3b8);cursor:default;font-size:12px}
 .pool-search-actions:empty{display:none}
 .pool-search-actions .btn{white-space:nowrap}
 .import-overlay{display:none;position:fixed;inset:0;background:rgba(17,24,39,.5);z-index:10020;align-items:center;justify-content:center;padding:20px}
@@ -6513,88 +6507,47 @@ function searchSettingsHint(){
   var cfg=getSearchSettings();
   return cfg.query_cap?('（已生效：本轮词量 '+cfg.query_cap+'）'):'（当前：跑满词池，最多 50 词）';
 }
-function openSearchSettings(){
-  var overlay=document.getElementById('search-settings-overlay');
+function openSearchLaunch(){
+  var overlay=document.getElementById('search-launch-overlay');
   if(!overlay) return;
   var qc=document.getElementById('search-query-cap');
   if(qc) qc.value=getSearchSettings().query_cap||'';
-  var hint=document.getElementById('search-settings-hint');
+  var hint=document.getElementById('search-launch-hint');
   if(hint) hint.textContent=searchSettingsHint();
   overlay.classList.add('show');
 }
-function closeSearchSettings(){
-  var overlay=document.getElementById('search-settings-overlay');
+function closeSearchLaunch(){
+  var overlay=document.getElementById('search-launch-overlay');
   if(overlay) overlay.classList.remove('show');
 }
-function saveSearchSettings(){
+function confirmSearchLaunch(){
   var qc=parseInt((document.getElementById('search-query-cap')||{}).value||'',10);
   if(isNaN(qc)||qc<0||qc>50){ showToast('搜索词量需为 0-50（0 或留空=跑满词池）','error'); return; }
+  if(!checkedSearchMarkets().length){ showToast('请至少选择一个搜索市场','error'); return; }
   localStorage.setItem('rhc_search_settings',JSON.stringify({ query_cap:qc||0 }));
-  var hint=document.getElementById('search-settings-hint');
-  if(hint) hint.textContent=searchSettingsHint();
-  showToast(qc?('已保存：本轮词量上限 '+qc):'已保存：跑满词池（最多 50 词）','success');
-  closeSearchSettings();
-}
-function clearSearchSettings(){
-  localStorage.removeItem('rhc_search_settings');
-  var qc=document.getElementById('search-query-cap');
-  if(qc) qc.value='';
-  var hint=document.getElementById('search-settings-hint');
-  if(hint) hint.textContent=searchSettingsHint();
-  showToast('已恢复默认搜索策略','success');
+  closeSearchLaunch();
+  runSearchNow();
 }
 function mountAdminSearchCard(){
   if(document.getElementById('search-new-btn')) return;
   var slot=document.getElementById('pool-search-actions');
   if(!slot) return;
-  slot.innerHTML='<div class="pool-market-menu" id="search-market-menu">'
-    +'<button type="button" class="btn btn-outline btn-sm" id="search-market-summary" aria-expanded="false" aria-haspopup="true" onclick="toggleSearchMarketMenu(event)">全部市场</button>'
-    +'<div class="pool-market-panel" id="search-market-picks"></div>'
-    +'</div>'
-    +'<button class="btn btn-primary btn-sm" id="search-new-btn" onclick="searchNewLeads()">全网搜索</button>'
-    +'<button class="btn btn-outline btn-sm" id="search-settings-btn" onclick="openSearchSettings()" title="搜索词量 / 本轮结果量 / 自定义搜索词">搜索设置</button>'
+  slot.innerHTML='<button class="btn btn-primary btn-sm" id="search-new-btn" onclick="searchNewLeads()">全网搜索</button>'
     +'<button class="btn btn-outline btn-sm" id="import-leads-btn" onclick="openImportModal()">批量导入</button>'
     +'<button class="btn btn-outline btn-sm" id="refresh-pool-btn" onclick="refreshSignalLibrary()" title="刷新信号库">刷新</button>';
-  bindSearchMarketOutside();
-  loadSearchMarkets();
   mountImportButton();
 }
-function bindSearchMarketOutside(){
-  if(window._searchMarketOutsideBound) return;
-  window._searchMarketOutsideBound=true;
-  document.addEventListener('click', function(ev){
-    var menu=document.getElementById('search-market-menu');
-    if(!menu||!menu.classList.contains('is-open')) return;
-    if(ev.target&&menu.contains(ev.target)) return;
-    closeSearchMarketMenu();
-  });
-}
-function toggleSearchMarketMenu(ev){
-  if(ev){ ev.preventDefault(); ev.stopPropagation(); }
-  var menu=document.getElementById('search-market-menu');
-  if(!menu) return;
-  var open=!menu.classList.contains('is-open');
-  menu.classList.toggle('is-open', open);
-  var btn=document.getElementById('search-market-summary');
-  if(btn) btn.setAttribute('aria-expanded', open?'true':'false');
-}
-function closeSearchMarketMenu(){
-  var menu=document.getElementById('search-market-menu');
-  if(!menu) return;
-  menu.classList.remove('is-open');
-  var btn=document.getElementById('search-market-summary');
-  if(btn) btn.setAttribute('aria-expanded','false');
-}
-function loadSearchMarkets(){
-  var box=document.getElementById('search-market-picks');
+function loadSearchLaunchMarkets(){
+  var box=document.getElementById('search-launch-markets');
   if(!box) return;
+  if(box.getAttribute('data-loaded')) return;
+  box.innerHTML='<div style="font-size:12px;color:#6b7280">正在加载市场列表…</div>';
   fetch('/api/leads/search/markets',{headers:authHeaders(),cache:'no-store'})
     .then(function(r){ return r.json().then(function(d){ return {status:r.status,data:d||{}}; }); })
     .then(function(res){
       var items=(res.data&&res.data.items)||[];
       if(res.status!==200||!(res.data&&res.data.ok)||!items.length){
-        box.innerHTML='';
-        updateSearchMarketSummary();
+        box.innerHTML='<div style="font-size:12px;color:#6b7280">市场列表加载失败，请稍后重试</div>';
         return;
       }
       box.innerHTML=items.map(function(item){
@@ -6605,38 +6558,25 @@ function loadSearchMarkets(){
         }
         return '<label><input type="checkbox" name="search-market" value="'+code+'" data-name="'+name+'" checked>'+name+'</label>';
       }).join('');
-      box.onchange=updateSearchMarketSummary;
-      updateSearchMarketSummary();
+      box.setAttribute('data-loaded','1');
     })
-    .catch(function(){ updateSearchMarketSummary(); });
-}
-function updateSearchMarketSummary(){
-  var all=document.querySelectorAll('#search-market-picks input[name="search-market"]');
-  var checked=document.querySelectorAll('#search-market-picks input[name="search-market"]:checked');
-  var el=document.getElementById('search-market-summary');
-  if(!el) return;
-  if(all.length&&checked.length===all.length){
-    el.textContent='全部市场';
-    return;
-  }
-  if(checked.length===1){
-    el.textContent=checked[0].getAttribute('data-name')||checked[0].value;
-    return;
-  }
-  if(!checked.length){
-    el.textContent='未选市场';
-    return;
-  }
-  el.textContent='已选 '+checked.length+' 个市场';
+    .catch(function(){
+      box.innerHTML='<div style="font-size:12px;color:#6b7280">市场列表加载失败，请稍后重试</div>';
+    });
 }
 function checkedSearchMarkets(){
   var codes=[];
-  document.querySelectorAll('#search-market-picks input[name="search-market"]:checked').forEach(function(node){
+  document.querySelectorAll('#search-launch-markets input[name="search-market"]:checked').forEach(function(node){
     if(node.value) codes.push(node.value);
   });
   return codes;
 }
 function searchNewLeads() {
+  // 统一入口：点「全网搜索」先弹搜索设置（市场 + 词量），确认后才开始搜索。
+  loadSearchLaunchMarkets();
+  openSearchLaunch();
+}
+function runSearchNow() {
   var btn = document.getElementById('search-new-btn');
   // 防止重复点击：按钮已禁用时直接返回
   if(btn && btn.disabled) return;
@@ -7003,21 +6943,22 @@ function sendCustomerEmail(){
     </div>
   </div>
 </div>
-<div id="search-settings-overlay" class="import-overlay" onclick="if(event.target===this)closeSearchSettings()">
+<div id="search-launch-overlay" class="import-overlay" onclick="if(event.target===this)closeSearchLaunch()">
   <div class="import-box" role="dialog" aria-modal="true" aria-label="搜索设置" style="max-width:480px">
-    <div class="cd-modal-header"><div class="cd-modal-title">搜索设置</div><button type="button" class="cd-modal-close" onclick="closeSearchSettings()">×</button></div>
+    <div class="cd-modal-header"><div class="cd-modal-title">搜索设置</div><button type="button" class="cd-modal-close" onclick="closeSearchLaunch()">×</button></div>
     <div class="cd-modal-body">
-      <label style="display:block">
+      <div style="font-size:13px;margin-bottom:6px">搜索市场</div>
+      <div id="search-launch-markets" class="search-launch-markets" style="display:flex;flex-wrap:wrap;gap:4px 16px;max-height:132px;overflow-y:auto;border:1px solid #e5e7eb;border-radius:8px;padding:10px"></div>
+      <label style="display:block;margin-top:14px">
         <div style="font-size:13px;margin-bottom:4px">搜索词量（本轮最多执行的词数）</div>
         <input id="search-query-cap" type="number" min="0" max="50" step="1" placeholder="留空 = 跑满词池" style="width:100%;height:34px;padding:0 10px;border:1px solid #d1d5db;border-radius:8px">
         <div style="font-size:12px;color:#6b7280;margin-top:4px">一词 = 一次 SerpAPI 搜索（1 credit），与返回条数无关；1-50，留空跑满词池。搜索词由词库统一管理，新增/调整走词表配置。</div>
       </label>
-      <div id="search-settings-hint" style="margin-top:10px;font-size:12px;color:#374151"></div>
+      <div id="search-launch-hint" style="margin-top:10px;font-size:12px;color:#374151"></div>
     </div>
     <div class="cd-modal-footer">
-      <button type="button" class="btn btn-outline btn-sm" onclick="clearSearchSettings()">恢复默认</button>
-      <button type="button" class="btn btn-outline btn-sm" onclick="closeSearchSettings()">取消</button>
-      <button type="button" class="btn btn-primary btn-sm" onclick="saveSearchSettings()">保存设置</button>
+      <button type="button" class="btn btn-outline btn-sm" onclick="closeSearchLaunch()">取消</button>
+      <button type="button" class="btn btn-primary btn-sm" id="search-launch-btn" onclick="confirmSearchLaunch()">开始搜索</button>
     </div>
   </div>
 </div>
