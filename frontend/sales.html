@@ -4359,6 +4359,7 @@ function loadPublicPool(forceRefresh, _retryAttempt, opts){
   var el=document.getElementById('public-pool-list');
   var stats=document.getElementById('public-pool-stats');
   var renderOpt=opts.scrollMode?{scrollMode:opts.scrollMode}:null;
+  if(forceRefresh){ publicPoolCache=null; try{localStorage.removeItem(POOL_LOCAL_KEY);}catch(e){} }
   if(!publicPoolCache){
     var storedPool=readLocalCache(POOL_LOCAL_KEY);
     if(storedPool&&storedPool.verdict==='all'&&Array.isArray(storedPool.items)){
@@ -5266,6 +5267,7 @@ function goNudgeMail(rid){
 function loadMyCustomers(forceRefresh){
   var el=document.getElementById('mc-list');
   var stats=document.getElementById('mc-stats');
+  if(forceRefresh){ myCustomersCache=null; try{localStorage.removeItem(MC_LOCAL_KEY);}catch(e){} }
   if(!myCustomersCache){
     var storedMine=readLocalCache(MC_LOCAL_KEY);
     if(storedMine&&Array.isArray(storedMine.items)){
@@ -5957,7 +5959,7 @@ function allLeadsAssignHtml(ld){
   var id=String((ld&&ld.record_id)||'');
   if(!id) return '-';
   var claimed=String(normalizeLead(ld).claimer||'').trim();
-  var first=claimed?'<option value="__revoke__">撤销分配</option>':'<option value="">选择销售</option>';
+  var first=claimed?'<option value="__revoke__">暂未认领</option>':'<option value="">选择销售</option>';
   var opts=first+assignSalesOptions.map(function(s){
     return '<option value="'+esc(s.username)+'">'+esc(s.name||s.username)+'</option>';
   }).join('');
@@ -5989,7 +5991,7 @@ function onAllLeadsAssignChange(sel){
   if(!recordId||!username){ if(sel) sel.value=''; return; }
   if(username==='__revoke__'){
     var current=allLeadsCurrentClaimer(recordId);
-    var ok=confirm('收回「'+(current||'当前销售')+'」的客户归属？撤销后这条客户回到公海未认领状态，跟进数据保留。');
+    var ok=confirm('收回「'+(current||'当前销售')+'」的客户归属？这条客户将回到「暂未认领」状态（公海未认领），跟进数据保留。');
     if(!ok){ sel.value=''; return; }
     revokeLeadClaimer(recordId, sel);
     return;
@@ -6031,9 +6033,12 @@ function revokeLeadClaimer(recordId, sel){
         showToast((res.data&&res.data.message)||'收回失败','error');
         return;
       }
-      showToast((res.data&&res.data.message)||'已收回客户归属','success');
+      showToast((res.data&&res.data.message)||'已收回，该客户回到暂未认领状态','success');
+      myCustomersCache=null;
+      try{localStorage.removeItem(MC_LOCAL_KEY);}catch(e){}
       loadAllLeads();
       loadPublicPool(true,0);
+      loadMyCustomers(true);
     })
     .catch(function(){
       if(sel) sel.value='';
